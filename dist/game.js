@@ -98,7 +98,7 @@ $('hud').insertAdjacentHTML('beforeend',button('level-menu-button','关卡 / 试
 $('level-menu-button').onclick=showLevelSelect
 function showLevelSelect(){
  resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V0.6</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V0.7</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -425,6 +425,11 @@ function processEvents(bs){
  }
 }
 const locate=u=>({x:Math.round(u.mesh.position.x),z:Math.round(u.mesh.position.z)})
+const battleStatusText=u=>{
+ const labels={wet:'潮湿',burning:'灼烧',stunned:'麻痹',paralyzed:'麻痹',frozen:'冻结',offBalance:'失衡',exposed:'暴露'};
+ const seen=new Set();
+ return Object.entries(u?.statuses||{}).filter(([id,v])=>v?.turns&&!(id==='paralyzed'&&u.statuses?.stunned?.turns)).map(([id,v])=>{if(seen.has(id))return '';seen.add(id);return (labels[id]||id)+(v.turns>1?v.turns:'')}).filter(Boolean).join(' · ');
+}
 function renderBattle(){
  if(!tacticalBattle)return
  const bs=tacticalBattle.state,b=state.battle,el=$('battle'),u=bs.selected
@@ -444,11 +449,11 @@ function renderBattle(){
  const targetDetail=skill&&planTarget?` · 目标 ${planTarget.name}　${planTarget.hp}/${planTarget.maxHp} HP`:' · 先点选场上目标'
  const skillDetail=skill?`${skill.icon} ${skill.name}　<span class="move-category">${skill.category||'战术'}</span> <span class="move-class">${skill.moveClass||'特殊'}</span>　${skill.element||'无属性'} · 威力 ${skill.damage||'—'} · 命中 ${skill.accuracy??100}% · ${skill.range} 格 · PP ${skill.pp===Infinity?'∞':skill.pp+'/'+skill.maxPP} · ${skill.desc}${skill.status?' · 状态 '+skill.status:''}${skill.environment?' · '+skill.environment:''}${targetDetail}${matchup?' · <b class="matchup '+(matchup.includes('拔群')?'strong':'resist')+'">'+matchup+'</b>':''}`:''
  const targetLine=skill&&!['heal','shield','tideguard','stoneguard','moonheal'].includes(skill.id)
-  ?`<div class="target-lineup" aria-label="选择敌人">${foes.map(v=>{const affinity=skill.element?(v.weak===skill.element?'弱点':v.resist===skill.element?'抗性':'通常'):'无属性';return `<button data-target="${v.id}" class="cmd target-cmd ${b.targetId===v.id?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name}<small>${v.hp}/${v.maxHp} HP · ${affinity}</small></button>`}).join('')}</div>`:''
+  ?`<div class="target-lineup" aria-label="选择敌人">${foes.map(v=>{const affinity=skill.element?(v.weak===skill.element?'弱点':v.resist===skill.element?'抗性':'通常'):'无属性';return `<button data-target="${v.id}" class="cmd target-cmd ${b.targetId===v.id?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name}<small>${v.hp}/${v.maxHp} HP · ${affinity}${battleStatusText(v)?' · '+battleStatusText(v):''}</small></button>`}).join('')}</div>`:''
  el.classList.remove('hidden')
  el.innerHTML=`<div class="turn"><b>${b.title}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat|| (u.type==='敌'?'':getCreatureProfile(u).passiveLabel)}</span></div>
  <div class="dock"><div class="notice">${b.logs[0]||'绿色为移动范围，橙色路径经过火焰。'}</div>
- <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd ${u===v?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name} <small>${v.hp}/${v.maxHp}${v.shield?' 🛡'+v.shield:''}</small></button>`).join('')}</div>
+ <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd ${u===v?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name} <small>${v.hp}/${v.maxHp}${v.shield?' 🛡'+v.shield:''}${battleStatusText(v)?' · '+battleStatusText(v):''}</small></button>`).join('')}</div>
  ${targetLine}
  <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),empty=s.pp<=0,element=s.element?` · ${s.element}`:' · 无属性',pp=s.pp===Infinity?'∞':s.pp+'/'+s.maxPP,moveClass=s.moveClass||'特殊';return `<button title="${s.desc}${s.status?' · 状态 '+s.status:''}${s.environment?' · '+s.environment:''}" data-element="${s.element||'none'}" data-move-class="${moveClass}" data-skill="${i}" class="cmd skill-cmd ${skill?.key===s.key?'picked':''}" ${empty||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${empty?'PP 耗尽':s.category+' · '+moveClass+' · '+s.cost+' AP · '+pp+' PP · '+(s.damage||'—')+' 威力 · 命中 '+(s.accuracy??100)+'%'+element}</small></button>`}).join('')}</div>
  <div class="skill-detail">${skillDetail||'选择招式后查看属性、威力和环境用途'}</div><div class="forecast ${plan&&!plan.ok?'danger':''}">${preview}</div>
@@ -580,7 +585,7 @@ function drawLabels(){
  const m=bs?a.mesh:a,p=project(m.position,bs?1.65:1.93)
  const enemy=bs&&a.team==='enemy'
  const locked=bs&&(enemy?a.id===b.targetId:a===bs.selected)
- const txt=bs?(enemy?a.name+' '+a.hp+' 弱'+(a.weak||'—')+(a.resist?' 抗'+a.resist:'')+(a.stunned?' ❄'+a.stunned:''):a.name):a.userData.label
+ const txt=bs?(enemy?a.name+' '+a.hp+' 弱'+(a.weak||'—')+(a.resist?' 抗'+a.resist:'')+(a.stunned?' ❄'+a.stunned:'')+(battleStatusText(a)?' · '+battleStatusText(a):''):a.name):a.userData.label
  if(txt!==el.textContent)el.textContent=txt
  el.className='tag'+(enemy?' foe':'')+(locked?' locked':'')
  const w=el.offsetWidth

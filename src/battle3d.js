@@ -41,7 +41,42 @@ export function createTacticalBattle({
   const blocked = (a,b) => !!field?.blocked?.(a,b);
   const walkable = p => inBounds(p.x,p.z) && !unitAt(p) &&
     (field?.walk?.(p.x,p.z) ?? !['river','block','vine','rock','gap'].includes(terrainAt(p.x,p.z)));
-  const canAct = u => state.active && state.turn==='player' && u?.team==='player' && u.hp>0;
+  // Elemental consequences are kept as small records so the UI, AI and
+  // encounter logic all read the same state. `stunned` stays as a compatibility
+  // alias for existing encounter data and tests.
+  const statusTurns = (u, id) => Number(u?.statuses?.[id]?.turns || 0);
+  const hasStatus = (u, id) => statusTurns(u, id) > 0;
+  function setStatus(u, id, turns=1, extra={}) {
+    if (!u || turns <= 0) return;
+    u.statuses ||= {};
+    const previous = u.statuses[id]?.turns || 0;
+    u.statuses[id] = { turns:Math.max(previous, Math.round(turns)), ...extra };
+    if (id === 'stunned' || id === 'paralyzed') {
+      u.stunned = Math.max(u.stunned || 0, Math.round(turns));
+      u.statuses.stunned = { turns:u.stunned, source:extra.source || id };
+      u.statuses.paralyzed = { turns:u.stunned, source:extra.source || id };
+    }
+  }
+  function clearStatus(u, id) {
+    if (!u?.statuses) return;
+    delete u.statuses[id];
+    if (id === 'stunned' || id === 'paralyzed') {
+      delete u.statuses.stunned;
+      delete u.statuses.paralyzed;
+      u.stunned = 0;
+    }
+  }
+  function statusWords(u) {
+    const labels = { wet:'潮湿', burning:'灼烧', stunned:'麻痹', paralyzed:'麻痹', frozen:'冻结', offBalance:'失衡', exposed:'暴露' };
+    const words=[], seen=new Set();
+    for (const [id, value] of Object.entries(u?.statuses || {})) {
+      if (!value?.turns || seen.has(id)) continue;
+      if (id==='paralyzed' && seen.has('stunned')) continue;
+      seen.add(id); words.push(`${labels[id] || id}${value.turns>1 ? value.turns : ''}`);
+    }
+    return words;
+  }
+  const canAct = u => state.active && state.turn==='player' && u?.team==='player' && u.hp>0 && !u.stunned && !hasStatus(u,'frozen');
   function log(text) {
     state.logs.push(text);
     if (state.logs.length > 30) state.logs.shift();
@@ -185,6 +220,7 @@ export function createTacticalBattle({
     // Keep PP local to the battle unit. The owning creature is synced only on
     // a successful encounter, so a retry restores the pre-battle loadout.
     state.units.push({...d,team,ref:d,mesh,avatar,bonuses:d.bonuses||{},pp:{...(d.pp||{})},used:new Set(),stunned:0,immune:false,
+      statuses:{},
       cover:false,shield:0,facing:{x:0,z:1},movePath:[],anim:0});
   }
   function animate(u,action) {
@@ -226,9 +262,9 @@ export function createTacticalBattle({
       updateTravel(u,dt);
       const ring=u.avatar?.userData?.ring;
       if (ring?.material?.color) {
-        const statusColor=u.stunned ? '#b8f1ff' : u.shield>0 ? '#9be7ff' : (u.team==='enemy' ? '#ff4255' : colors[u.type] || '#8ef0be');
+        const statusColor=u.stunned ? '#b8f1ff' : hasStatus(u,'frozen') ? '#9be7ff' : hasStatus(u,'burning') ? '#ff8b55' : u.shield>0 ? '#9be7ff' : (u.team==='enemy' ? '#ff4255' : colors[u.type] || '#8ef0be');
         ring.material.color.set(statusColor);
-        ring.scale.setScalar(u.stunned ? 1.16 : u.shield>0 ? 1.08 : 1);
+        ring.scale.setScalar(u.stunned ? 1.16 : hasStatus(u,'frozen') ? 1.12 : hasStatus(u,'burning') ? 1.1 : u.shield>0 ? 1.08 : 1);
       }
       if (u.avatar.userData.state==='attack' && u.anim>=.28) animate(u,'idle');
       u.mesh.userData.state=u.avatar.userData.state;
@@ -244,6 +280,7 @@ export function createTacticalBattle({
     }
   }
   function moveRange(u) {
+    if (hasStatus(u,'frozen') || u.stunned) return 0;
     const p=at(u);
     const bonus=u.type==='风'?1:u.type==='冰' && terrainAt(p.x,p.z)==='ice'?2:0;
     return 4+(u.bonuses.move||0)+bonus;
@@ -361,6 +398,7 @@ export function createTacticalBattle({
       if (a.z>b.z && Math.abs(a.x-b.x)<a.z-b.z) { damage*=.2; notes.push('正面减伤 80%'); }
       else notes.push('侧后破甲');
     }
+    if (hasStatus(t,'offBalance')) { damage*=1.15; notes.push('失衡 +15%'); }
     const delta=height(a)-height(b);
     if (delta>0) { damage*=1.25; notes.push('高地 +25%'); }
     if (delta<0) { damage*=.85; notes.push('低地 −15%'); }
@@ -382,6 +420,35 @@ export function createTacticalBattle({
     log(text);
     feedback({kind:!t.hp?'defeat':!damage && absorbed?'shield':'hit',text,damage,absorbed,
       unitId:t.id,targetId:t.id,pos:at(t),color:!t.hp?'#ff6f83':absorbed?'#9be7ff':'#fff2a3'});
+  }
+  function refreshTerrainStatuses(u) {
+    if (!u || u.hp<=0) return;
+    const p=at(u), tile=terrainAt(p.x,p.z);
+    if (wet(tile)) {
+      setStatus(u,'wet',2,{source:'water'});
+      clearStatus(u,'burning');
+    } else if (tile==='fire') {
+      setStatus(u,'burning',2,{source:'fire'});
+      clearStatus(u,'wet');
+    }
+  }
+  function tickStatuses() {
+    for (const u of state.units) {
+      if (!u.statuses) continue;
+      for (const [id, status] of Object.entries(u.statuses)) {
+        if (id==='stunned' || id==='paralyzed') continue;
+        status.turns--;
+        if (status.turns<=0) delete u.statuses[id];
+      }
+      if (u.stunned>0) {
+        u.statuses.stunned={turns:u.stunned,source:u.statuses.stunned?.source||'control'};
+        u.statuses.paralyzed={turns:u.stunned,source:u.statuses.paralyzed?.source||'雷'};
+      } else {
+        delete u.statuses.stunned;
+        delete u.statuses.paralyzed;
+      }
+      refreshTerrainStatuses(u);
+    }
   }
   function reactionFor(u,s,p,previewOnly) {
     if (!s.element || !field?.react) return {text:'',hits:[]};
@@ -425,7 +492,8 @@ export function createTacticalBattle({
       if (moved) notes.push('击退至 ('+destination.x+', '+destination.z+')');
       if (stun) notes.push('控制 '+stun+' 回合');
       else if (extra?.stun) notes.push('抵抗连续控制');
-      result.hits.push({id:t.id,...(moved?destination:start),from:start,raw,damage,stun,moved,lethal:damage>=t.hp});
+      result.hits.push({id:t.id,...(moved?destination:start),from:start,raw,damage,stun,moved,lethal:damage>=t.hp,
+        statuses:s.element==='冰' ? ['frozen'] : s.element==='雷' ? ['paralyzed'] : []});
       result.damage+=damage;
     }
     const parts=[];
@@ -461,8 +529,9 @@ export function createTacticalBattle({
     const taken=[], start=u.mesh.position.clone();
     for (const p of path) {
       taken.push(p);
-      if (!burning(p)) continue;
       u.mesh.position.set(p.x,height(p),p.z);
+      refreshTerrainStatuses(u);
+      if (!burning(p)) continue;
       applyHit(u,fireDamage,'燃烧');
       if (u.hp<=0) break;
     }
@@ -511,11 +580,21 @@ export function createTacticalBattle({
           hits,chainCount,fireDamage,pos:p,color:colors[s.element]});
         log(reaction.text);
       }
+      // Terrain reactions can affect units even when the move itself has no
+      // direct hit, such as a water cast under an enemy or a fire patch placed
+      // beneath a guarded target.
+      for (const unit of living()) refreshTerrainStatuses(unit);
       for (const hit of result.hits) {
         const t=state.units.find(x=>x.id===hit.id);
         if (hit.moved) reposition(t,[cell(hit)]);
         if (hit.raw) applyHit(t,hit.raw,s.name || s.element || '普攻');
-        if (hit.stun && t.hp) t.stunned=hit.stun;
+        if (hit.stun && t.hp) {
+          setStatus(t,'stunned',hit.stun,{source:s.element||s.name});
+          if (s.element==='雷') setStatus(t,'paralyzed',hit.stun,{source:'雷'});
+        }
+        if (t.hp && s.element==='冰' && hit.damage) setStatus(t,'frozen',Math.max(1,hit.stun||1),{source:'冰'});
+        if (t.hp && s.element==='风' && hit.moved) setStatus(t,'offBalance',1,{source:'风'});
+        refreshTerrainStatuses(t);
         if (hit.moved) feedback({kind:'knockback',text:t.name+' 被推到 ('+hit.x+', '+hit.z+')',
           unitId:t.id,pos:cell(hit),from:hit.from,color:colors.风});
       }
@@ -542,6 +621,12 @@ export function createTacticalBattle({
   function enemyAction(enemy) {
     if (enemy.stunned) {
       enemy.stunned--;
+      if (enemy.stunned) {
+        enemy.statuses.stunned={turns:enemy.stunned,source:enemy.statuses.stunned?.source||'control'};
+        enemy.statuses.paralyzed={turns:enemy.stunned,source:enemy.statuses.paralyzed?.source||'雷'};
+      } else {
+        clearStatus(enemy,'stunned');
+      }
       enemy.immune=!enemy.stunned;
       log(enemy.name+' 受控，本回合无法行动');
       return;
@@ -579,7 +664,7 @@ export function createTacticalBattle({
   function refresh() {
     if (!living('enemy').length) return finish(true);
     if (!living('player').length) return finish(false);
-    if (!canAct(state.selected)) state.selected=living('player')[0];
+    if (!canAct(state.selected)) state.selected=living('player').find(canAct) || living('player')[0];
     updateThreats();
     preview();
     onState(state);
@@ -590,6 +675,7 @@ export function createTacticalBattle({
     for (const enemy of living('enemy')) enemyAction(enemy);
     for (const u of living()) if (burning(at(u))) applyHit(u,fireDamage,'燃烧');
     field?.tick?.();
+    tickStatuses();
     for (const u of state.units) u.used.clear();
     state.turn='player';
     if (living('enemy').length && living('player').length) {
