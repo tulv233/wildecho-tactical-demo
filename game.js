@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createTacticalBattle } from './src/battle3d.js';
 import { createElementState, canTraverse, resetElementState } from './src/elements.js';
-import { createCreatureAvatar, updateCreatureAvatar, updateFollowers, createWildlife, updateWildlife, createRanger, getCreatureProfile, setCreatureEvolution } from './src/creatureWorld.js';
+import { createCreatureAvatar, updateCreatureAvatar, updateFollowers, createWildlife, updateWildlife, createRanger, getCreatureProfile, setCreatureEvolution, markCreatureAbility } from './src/creatureWorld.js';
 import { createProgression, UPGRADE_OPTIONS, EVOLUTION_RULES, restoreCreatureResources } from './src/progression.js';
 
 import {creatureCatalog, enemyCatalog} from './src/catalog.js'
@@ -18,7 +18,7 @@ const freshCreature=id=>{
  }
  return {...c,skills,skillPool:(c.skillPool||[]).map(copySkill),level:1,xp:0,maxHp:c.hp,bond:1,bondMethod:'初见',pp}
 };
-const state={creatures:[freshCreature('emberling'),freshCreature('brookit')],activeId:'emberling',flags:{water:false,ice:false,rock:false,wind:false,fire:false,volt:false},interacted:{},questStep:0,started:Date.now(),battle:null,won:false,currentLevel:0,levelProgress:0,completedLevels:{},runMode:'independent',levelPaths:new Set(),hiddenReward:false,elementTerrain:createElementState({vegetation:['2,8','3,8','4,8','5,8','6,8','7,8']}),survival:null,progression:createProgression(),pendingUpgrades:[],pendingLearns:[]};
+const state={creatures:[freshCreature('emberling'),freshCreature('brookit')],activeId:'emberling',flags:{water:false,ice:false,rock:false,wind:false,fire:false,volt:false},interacted:{},questStep:0,started:Date.now(),battle:null,won:false,currentLevel:0,levelProgress:0,completedLevels:{},runMode:'independent',levelPaths:new Set(),hiddenReward:false,routeResonance:null,elementTerrain:createElementState({vegetation:['2,8','3,8','4,8','5,8','6,8','7,8']}),survival:null,progression:createProgression(),pendingUpgrades:[],pendingLearns:[]};
 const LEVELS=[
   {id:1,title:'初遇伙伴',subtitle:'发现、喂养、救助与招募',goal:'选择一位野生伙伴，按 E 或点击名字结识它。',preset:['emberling'],start:[2,13]},
   {id:2,title:'以弱胜强',subtitle:'空间战术与伙伴分工',goal:'用移动、掩体和属性克制击败钢壳巨兽。',preset:['emberling','mossback','galeowl'],start:[0,1]},
@@ -106,7 +106,7 @@ function showLevelSelect(){
  menu.classList.remove('hidden');$('resume').onclick=()=>menu.classList.add('hidden')
  menu.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level))
  menu.querySelector('[data-survival]').onclick=()=>pickTeam(squads[0].ids,startSurvival,showLevelSelect)
- if($('load'))$('load').onclick=()=>{const cp=records.checkpoint;state.creatures=structuredClone(cp.party);state.progression=createProgression({refreshes:cp.refreshes});state.activeId=state.creatures[0].id;startLevel(cp.index,true)}
+ if($('load'))$('load').onclick=()=>{const cp=records.checkpoint;state.creatures=structuredClone(cp.party);state.progression=createProgression({refreshes:cp.refreshes});state.activeId=state.creatures[0].id;state.previousRoute=cp.previousRoute||'';state.routeResonance=cp.routeResonance||null;startLevel(cp.index,true)}
  $('dex').onclick=showDex
 }
 function showDex(){
@@ -201,7 +201,8 @@ function enter(index,continuous=false,party=null){
  close();menu.classList.add('hidden');resetInput();$('toast-layer').replaceChildren()
  const level=LEVELS[index-1]
  state.currentLevel=index;state.runMode=index?'story':'survival'
- state.levelProgress=0;state.won=false;state.levelPaths=new Set();state.hiddenReward=false;state.route=null;state.crossing=null
+ const carryResonance=continuous&&index===5?state.routeResonance:null
+ state.levelProgress=0;state.won=false;state.levelPaths=new Set();state.hiddenReward=false;state.routeResonance=carryResonance;state.route=null;state.crossing=null
  if(!continuous)resetRun(party||level.preset)
  state.survival=index?null:{wave:0}
  const [x,z]=level?.start||[0,0];player.position.set(x,0,z)
@@ -248,7 +249,7 @@ function completeLevel(index,route){
   // Continuous play carries it into the ruins so the next approach can react.
   state.previousRoute=state.route||route;record('routes',route)
  }else if(index===5)record('routes',route)
- if(index<5)records.checkpoint={index:index+1,party:structuredClone(state.creatures),refreshes:state.progression.state.refreshes}
+ if(index<5)records.checkpoint={index:index+1,party:structuredClone(state.creatures),refreshes:state.progression.state.refreshes,previousRoute:state.previousRoute||'',routeResonance:state.routeResonance||null}
  save();sound(400,1200,.32);updateHUD()
  dialog('CHAPTER　0'+index+'　 /　 已完成',LEVELS[index-1].title,`<p>${route}</p><p>${state.creatures.map(c=>c.icon+c.name+' Lv.'+c.level+(c.id==='moonhare'&&c.recruitTrait?' · '+c.recruitTrait:'')).join('　')}</p>`,
  button('backLevels','选择关卡','secondary')+button('replayLevel','重玩本关','secondary')+(index<5?button('nextLevel','继续下一关','gold'):button('toTrial','挑战五波','gold')))
@@ -277,7 +278,8 @@ function rescue(route){
 }
 function showFinalApproach(){
  const prior=state.previousRoute
- const routeHint=prior==='乘风飞渡'?'你在河谷借风抵达高处，遗迹侧墙留下了一条可辨认的风痕。':prior==='冰桥'?'你留下的冰桥还没有融化，侧面的巡逻路线因此出现了空隙。':prior==='踏浪'?'你沿着积水抵达遗迹后侧，守卫的靴印被水痕冲散了。':prior==='烧藤放桥'?'烧开的藤桥让守卫看见了你的来路，正门戒备更严，但侧墙仍可攀过。':prior==='搬石架桥'?'你搬开的巨石撞开了遗迹外墙的一角，侧门路线已经暴露。':'守卫还不知道你会从哪里来。'
+ const resonanceHint=state.routeResonance?` ${creatureCatalog[state.routeResonance]?.name||'伙伴'}的共鸣让这条路线留下了可利用的破绽。`:''
+ const routeHint=(prior==='乘风飞渡'?'你在河谷借风抵达高处，遗迹侧墙留下了一条可辨认的风痕。':prior==='冰桥'?'你留下的冰桥还没有融化，侧面的巡逻路线因此出现了空隙。':prior==='踏浪'?'你沿着积水抵达遗迹后侧，守卫的靴印被水痕冲散了。':prior==='烧藤放桥'?'烧开的藤桥让守卫看见了你的来路，正门戒备更严，但侧墙仍可攀过。':prior==='搬石架桥'?'你搬开的巨石撞开了遗迹外墙的一角，侧门路线已经暴露。':'守卫还不知道你会从哪里来。')+resonanceHint
  dialog('05　 /　 月茸被困在祭坛','遗迹营救',`<p>${routeHint}</p><p>可以交涉，或让雷、风、岩伙伴带队从侧门绕过两名哨兵。正面战斗会保留完整守卫编制。</p><p>${state.creatures.map(c=>c.icon+c.name).join('　')}</p>`,
  button('edit','编队','secondary')+button('talkApproach','尝试交涉')+button('sideApproach','寻找侧门')+button('frontApproach','正面战斗','gold'))
  $('edit').onclick=()=>manage(showFinalApproach)
@@ -293,6 +295,7 @@ function showFinalApproach(){
 }
 function showWildChoice(a){
  const c=creatureCatalog[a.userData.creatureId],p=getCreatureProfile(c)
+ const lead=active(),resonance=lead?.type===c.type
  const recommended=({brookit:'喂养',voltkit:'救助',galeowl:'挑战'})[c.id]
  const methodText={
   喂养:'分享清凉果，先建立亲和关系。',
@@ -300,7 +303,8 @@ function showWildChoice(a){
   挑战:'接受一场公平的战斗，让它认可你的勇气。'
  }
  const methodButtons=['喂养','救助','挑战'].map(method=>`<button class="btn ${method===recommended?'gold':'secondary'}" data-recruit-method="${method}">${method}${method===recommended?' · 推荐':''}</button>`).join('')
- dialog('01　 /　 野生伙伴',c.icon+' '+c.name,`<p data-wild-readout>${methodText[recommended]}</p><p>${p.passive} · ${p.passiveLabel}　 /　 ${c.explore}</p><p class="bond-line">三种方式都会留下不同的伙伴倾向。观察后再决定。</p>`,button('leave','离开','secondary')+button('observeWild','观察')+methodButtons)
+ const resonanceText=resonance?`<p class="bond-line">${lead.icon} ${lead.name} 感知到同属性回响，结伴时默契会额外提升。</p>`:''
+ dialog('01　 /　 野生伙伴',c.icon+' '+c.name,`<p data-wild-readout>${methodText[recommended]}</p><p>${p.passive} · ${p.passiveLabel}　 /　 ${c.explore}</p><p class="bond-line">三种方式都会留下不同的伙伴倾向。观察后再决定。</p>${resonanceText}`,button('leave','离开','secondary')+button('observeWild','观察')+methodButtons)
  $('leave').onclick=close
  $('observeWild').onclick=()=>modal.querySelector('[data-wild-readout]').textContent=c.desc+' '+p.guide.approach
  modal.querySelectorAll('[data-recruit-method]').forEach(choice=>choice.onclick=()=>{
@@ -332,18 +336,21 @@ function updateRecruitEffects(dt){
 }
 function recruit(method){
  const a=state.wild,c=cloneCreature(a.userData.creatureId)
+ const lead=active(),resonance=lead?.type===c.type
  const bondByMethod={喂养:3,救助:4,挑战:2}
  const storyByMethod={喂养:'它记住了你分享的果实。',救助:'它记住了你伸出的手。',挑战:'它承认了你在战斗中的勇气。'}
  const traitByMethod={喂养:'亲和倾向 · 支援效果 +4',救助:'守护倾向 · 受到伤害 −4%',挑战:'勇斗倾向 · 普攻伤害 +4'}
  const bonusByMethod={喂养:{supportPower:4},救助:{damageReduction:.04},挑战:{basicPower:4}}
- c.bond=bondByMethod[method]||1;c.bondMethod=method;c.bondStory=storyByMethod[method]||'它开始记住你的气息。'
+ c.bond=Math.min(5,(bondByMethod[method]||1)+(resonance?1:0));c.bondMethod=method;c.bondStory=storyByMethod[method]||'它开始记住你的气息。'
  c.recruitTrait=traitByMethod[method]||'初见倾向';c.bonuses={...(c.bonuses||{}),...(bonusByMethod[method]||{})}
+ if(resonance){c.recruitTrait+=' · 元素共鸣';c.bonuses.supportPower=(c.bonuses.supportPower||0)+2;state.levelPaths.add('resonance')}
  record('routes','初遇 · '+method+' · '+c.name)
+ if(resonance)markCreatureAbility(followerActors.find(actor=>actor.userData.creatureId===lead.id),1.15)
  spawnRecruitEffect(a,c.color);a.visible=false;state.creatures.push(c);state.activeId=c.id;record('seen',c.id)
  const third={brookit:'voltkit',voltkit:'brookit',galeowl:'mossback'}[c.id]
  const support=cloneCreature(third);support.bond=1;support.bondMethod='营地支援';state.creatures.push(support)
  grow(55);sound(320,950,.3)
- reward(method+'成功 · '+c.name+' 加入队伍',()=>completeLevel(1,c.name+' '+c.bondStory+' '+creatureCatalog[third].name+' 从营地赶来支援。'))
+ reward(method+'成功 · '+c.name+' 加入队伍'+(resonance?' · 元素共鸣默契 +1':'') ,()=>completeLevel(1,c.name+' '+c.bondStory+' '+creatureCatalog[third].name+' 从营地赶来支援。'))
 }
 function showCamp(){
  const moments={
@@ -372,9 +379,12 @@ function showCamp(){
 }
 function cross(o){
  const id=o.userData.id,f=state.elementTerrain,has=t=>state.creatures.some(c=>c.type===t)
+ const affinity={wild:['火','岩'],river:['水','冰'],cliff:['风'],cave:['稀有']}[id]||[]
+ const lead=state.creatures.find(c=>affinity.includes(c.type))
+ const leadActor=lead&&followerActors.find(a=>a.userData.creatureId===lead.id)
  if(id==='cave'){
  if(!state.route)return showToast('先在对岸打开通路。')
- if(has('岩')){f.react('岩',player.position,{x:-12,z:7});state.hiddenReward=true;record('routes','洞中晶体')}
+ if(has('岩')){f.react('岩',player.position,{x:-12,z:7});state.hiddenReward=true;record('routes','洞中晶体');const leadRock=state.creatures.find(c=>c.type==='岩');markCreatureAbility(followerActors.find(a=>a.userData.creatureId===leadRock?.id),1.2);state.routeResonance=leadRock?.id||null;state.levelPaths.add('resonance')}
  grow(state.hiddenReward?70:50);reward(state.hiddenReward?'苔背找到回响晶体 · +70 XP':'穿过河谷 · +50 XP',()=>completeLevel(4,state.route+(state.hiddenReward?' · 隐藏晶体':'')));return
  }
  const z=o.position.z
@@ -387,8 +397,15 @@ function cross(o){
  state.route=has('火')?'烧藤放桥':'搬石架桥'
  }else if(id==='cliff'&&has('风'))state.route='乘风飞渡'
  else return showToast('需要对应伙伴，可点「编队」换人。')
+ if(lead){
+   state.routeResonance=lead.id
+   state.levelPaths.add('resonance')
+   markCreatureAbility(leadActor,1.2)
+   state.levelProgress=70
+   showToast(lead.name+' 以元素共鸣回应了环境 · 路线更稳',true)
+ } else state.levelProgress=60
  if(id!=='cliff')for(let x=-10;x<=-6;x++)if(f.get(x,z)!=='ice')f.set(x,z,id==='wild'?'plank':'water')
- state.levelProgress=60;state.crossing={from:player.position.clone(),z,t:0};sound(200,630,.4);updateHUD()
+ state.levelProgress=lead?70:60;state.crossing={from:player.position.clone(),z,t:0};sound(200,630,.4);updateHUD()
 }
 
 
@@ -514,7 +531,7 @@ function renderBattle(){
   ?`<div class="target-lineup" aria-label="选择敌人">${foes.map(v=>{const affinity=skill.element?(v.weak===skill.element?'弱点':v.resist===skill.element?'抗性':'通常'):'无属性';return `<button data-target="${v.id}" class="cmd target-cmd ${b.targetId===v.id?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name}<small>${v.hp}/${v.maxHp} HP · ${affinity}${battleStatusText(v)?' · '+battleStatusText(v):''}</small></button>`}).join('')}</div>`:''
  el.classList.remove('hidden')
  el.innerHTML=`<div class="turn"><b>${b.title}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat|| (u.type==='敌'?'':getCreatureProfile(u).passiveLabel)}</span></div>
- <div class="dock"><div class="notice">${b.logs[0]||'绿色为移动范围，橙色路径经过火焰。'}</div>
+  <div class="dock"><div class="notice">${b.logs[0]||'绿色为移动范围，橙色路径经过火焰。'}</div>${b.logs.length>1?`<div class="battle-log" aria-label="较早战斗记录">${b.logs.slice(1,4).map(line=>`<div class="battle-log-line older">${line}</div>`).join('')}</div>`:''}
  <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd ${u===v?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name} <small>${v.hp}/${v.maxHp}${v.shield?' 🛡'+v.shield:''}${battleStatusText(v)?' · '+battleStatusText(v):''}</small></button>`).join('')}</div>
  ${targetLine}
  <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),empty=s.pp<=0,element=s.element?` · ${s.element}`:' · 无属性',pp=s.pp===Infinity?'∞':s.pp+'/'+s.maxPP,moveClass=s.moveClass||'特殊',effect=s.category==='支援'||moveClass==='变化',power=effect?(s.status==='恢复'?'恢复':s.status==='护盾'?'护盾':'效果'):(s.damage||'—')+' 威力';return `<button title="${s.desc}${s.status?' · 状态 '+s.status:''}${s.environment?' · '+s.environment:''}" data-element="${s.element||'none'}" data-move-class="${moveClass}" data-skill="${i}" class="cmd skill-cmd ${skill?.key===s.key?'picked':''}" ${empty||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${empty?'PP 耗尽':s.category+' · '+moveClass+' · '+s.cost+' AP · '+pp+' PP · '+power+' · 命中 '+(s.accuracy??100)+'%'+element}</small></button>`}).join('')}</div>

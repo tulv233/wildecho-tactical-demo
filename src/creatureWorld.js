@@ -260,13 +260,15 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   const {model,head,wings,eyes,legs,badge,tailParts,aura,ears,paws} = u.parts;
   const moving = u.state === 'move';
   const happy = u.state === 'happy';
+  const ability = u.state === 'ability';
   const behavior = u.profile.behavior;
-  u.bob += dt * (moving ? 8 : behavior==='restless' ? 4.7 : behavior==='steady' ? 1.9 : 3);
+  u.bob += dt * (moving ? 8 : ability ? 6.2 : behavior==='restless' ? 4.7 : behavior==='steady' ? 1.9 : 3);
   u.idleTime = u.state === 'idle' ? u.idleTime+dt : 0;
   const wave = Math.sin(u.bob);
   const stride = moving ? Math.sin(u.bob*1.5) : 0;
   const blink = u.idleTime>0 && (u.idleTime % 4.8)>4.62;
   model.position.y = wings.length ? .13+.088*wave : Math.abs(stride)*.07;
+  if (ability) model.position.y += Math.abs(Math.sin((u.abilityTime || 0) * 8)) * .12;
   head.rotation.y = Math.sin(u.bob*.68)*.085;
   head.rotation.x = (u.hostile ? 0 : -.18) + wave*(behavior==='steady' ? .1 : .045);
   head.rotation.z = wave*(behavior==='curious' ? .18 : happy ? .13 : 0);
@@ -309,9 +311,35 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
     model.rotation.x = lunge*.19;
     model.position.z = lunge*.14;
     if (u.attackTime >= .18) u.state='idle';
+  } else if (u.state === 'ability') {
+    u.abilityTime = (u.abilityTime || 0) + dt;
+    const pulse = .5 + .5 * Math.sin(u.abilityTime * 11);
+    u.ring.material.opacity = Math.min(1, u.ringOpacity + .3 * pulse);
+    u.ring.scale.setScalar(1 + .08 * pulse);
+    if (u.aura) {
+      u.aura.visible = true;
+      u.aura.material.opacity = .2 + .18 * pulse;
+      u.aura.scale.setScalar(1 + .16 * pulse);
+    }
+    if (u.abilityTime >= (u.abilityDuration || .9)) {
+      u.state = 'idle';
+      u.abilityTime = 0;
+      u.ring.scale.setScalar(1);
+      if (u.aura && u.evolutionStage <= 1) u.aura.visible = false;
+    }
   } else {
     u.attackTime = 0;
   }
+}
+
+// Exploration actions have a short, readable world response. Callers use this
+// when a companion's elemental affinity actually changes a route or interaction.
+export function markCreatureAbility(actor, duration = .9) {
+  if (!actor?.userData?.isCreatureActor || actor.userData.hostile) return false;
+  actor.userData.state = 'ability';
+  actor.userData.abilityTime = 0;
+  actor.userData.abilityDuration = duration;
+  return true;
 }
 
 export function updateFollowers(followers = [], player, dt = .016, options = {}) {
