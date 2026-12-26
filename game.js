@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createTacticalBattle } from './src/battle3d.js';
+import { createElementState, canTraverse } from './src/elements.js';
+import { createCreatureAvatar, updateCreatureAvatar, updateFollowers, createWildlife, updateWildlife, markCreatureHit } from './src/creatureWorld.js';
 
 const creatureCatalog = {
   emberling:{id:'emberling',name:'焰芽',type:'火',icon:'🔥',color:'#ff7b61',hp:100,atk:25,explore:'烧毁藤蔓',desc:'会把枯枝化成温暖的火星。',skills:[['燎原火花','🔥',1,'对单体造成火焰伤害，并点燃地面'],['余烬护身','🛡️',2,'获得护盾'] ]},
@@ -11,7 +14,7 @@ const creatureCatalog = {
   moonhare:{id:'moonhare',name:'月茸',type:'稀有',icon:'🌙',color:'#e7b8ff',hp:118,atk:30,explore:'感知隐藏通道',desc:'被遗迹囚禁的稀有生物。',skills:[['月光脉冲','☾',1,'对敌人造成神秘伤害'],['星辉庇护','✧',2,'团队护盾'] ]}
 };
 const enemyCatalog=[{id:'mireling',name:'泥沼掠徒',icon:'👹',color:'#d67d6a',hp:82,atk:18},{id:'thornhound',name:'棘牙兽',icon:'🐺',color:'#a8d277',hp:92,atk:20},{id:'ruinwarden',name:'遗迹守卫',icon:'🗿',color:'#d6b56e',hp:125,atk:23}];
-const state={creatures:[{...creatureCatalog.emberling,level:1,xp:0},{...creatureCatalog.brookit,level:1,xp:0}],activeId:'emberling',flags:{water:false,ice:false,rock:false,wind:false,fire:false,volt:false},interacted:{},questStep:0,started:Date.now(),battle:null,won:false};
+const state={creatures:[{...creatureCatalog.emberling,level:1,xp:0},{...creatureCatalog.brookit,level:1,xp:0}],activeId:'emberling',flags:{water:false,ice:false,rock:false,wind:false,fire:false,volt:false},interacted:{},questStep:0,started:Date.now(),battle:null,won:false,elementTerrain:createElementState({vegetation:['2,8','3,8','4,8','5,8','6,8','7,8']})};
 
 const scene=new THREE.Scene();scene.background=new THREE.Color('#0c2524');scene.fog=new THREE.Fog('#0c2524',35,92);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(20,23,25);
@@ -19,6 +22,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(
 const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=12;controls.maxDistance=48;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
 scene.add(new THREE.HemisphereLight('#b6e9d4','#112421',1.25));const sun=new THREE.DirectionalLight('#fff6dc',2.2);sun.position.set(-12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);scene.add(sun);
 const world=new THREE.Group();scene.add(world);const interactables=[];const keys={};
+let tacticalBattle=null; let followerActors=[]; let wildActors=[]; const terrainActors=new Map();
 function mat(color,rough=.9){return new THREE.MeshStandardMaterial({color,roughness:rough});}
 function box(x,y,z,sx,sy,sz,color){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;world.add(m);return m}
 function cyl(x,y,z,r,h,color){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.82,h,9),mat(color));m.position.set(x,y,z);m.castShadow=true;world.add(m);return m}
@@ -46,23 +50,102 @@ function interact(id){if(id==='camp'){showCamp();return}if(id==='wild'){if(state
 function showCamp(){const modal=document.getElementById('modal');modal.innerHTML=`<div class="modal-card"><h2>林间营火</h2><p>在这里可以整理队伍并让伙伴升级。每只伙伴获得 25 XP，满 100 XP 后升级并提升生命值。</p><div class="modal-grid">${state.creatures.map(c=>`<div class="modal-creature"><div class="creature-icon">${c.icon}</div><b>${c.name}</b><div class="creature-type">Lv.${c.level} · ${c.xp}/100</div></div>`).join('')}</div><div class="modal-actions"><button class="btn secondary" id="closeCamp">离开</button><button class="btn gold" id="restCamp">休息并训练</button></div></div>`;modal.classList.remove('hidden');modal.querySelector('#closeCamp').onclick=()=>modal.classList.add('hidden');modal.querySelector('#restCamp').onclick=()=>{state.creatures.forEach(c=>gainXp(c,25));modal.classList.add('hidden');showToast('伙伴们在营火旁成长了。',true);updateHUD()}}
 function gainXp(c,n){c.xp+=n;while(c.xp>=100){c.xp-=100;c.level++;c.hp=Math.min(100,c.hp+8);showToast(`${c.name} 升到了 Lv.${c.level}！`,true)}}
 
-function startBattle(kind){setMobileBattleMode(true);state.battle={kind,round:1,ap:3,selectedId:state.activeId,log:[],units:state.creatures.map(c=>({id:c.id,name:c.name,icon:c.icon,color:c.color,type:c.type,hp:100,maxHp:100,team:true,x:20,y:68,atk:c.atk,stunned:0})),enemies:kind==='ruin'?[{...enemyCatalog[2],x:70,y:32},{...enemyCatalog[0],x:81,y:55}]:[{...enemyCatalog[0],x:70,y:35},{...enemyCatalog[1],x:82,y:60}]};renderBattle();}
-function addLog(t){state.battle.log.unshift(t);if(state.battle.log.length>8)state.battle.log.pop()}
-function renderBattle(){const b=state.battle;if(!b)return;const el=document.getElementById('battle');el.classList.remove('hidden');const units=b.units.filter(u=>u.hp>0);el.innerHTML=`<div class="battle-head"><div><div class="battle-title">${b.kind==='ruin'?'遗迹门厅 · 战术遭遇':'林间突袭 · 野生遭遇'}</div><div class="battle-sub">利用地形与元素反应，先找到破局方式</div></div><div class="battle-round">回合 ${b.round} · 玩家行动</div></div><div class="battle-content"><div class="arena" id="arena">${[...b.units,...b.enemies].map(u=>u.hp>0?`<div class="battle-unit ${u.team?'unit-team':'unit-enemy'}" data-unit="${u.id}" style="left:${u.x}%;top:${u.y}%"><div class="unit-orb" style="color:${u.color};background:${u.color}22">${u.icon}</div><div class="unit-label">${u.name}</div><div class="unit-hp"><span class="${u.hp<35?'low':''}" style="width:${u.hp/u.maxHp*100}%;background:${u.color}"></span></div></div>`:'').join('')}<div id="targets"></div></div><div class="battle-side"><div class="side-panel"><div class="panel-title">行动点 AP</div><div class="ap-row">${[0,1,2].map(i=>`<div class="ap-pip ${i<b.ap?'on':''}"></div>`).join('')}</div><div style="font-size:11px;color:var(--muted);margin-top:7px">当前：${creatureCatalog[b.selectedId]?.name||'伙伴'} · 点击己方单位切换</div></div><div class="side-panel"><div class="panel-title">技能</div><div class="skill-list">${renderSkills()}</div></div><div class="side-panel"><div class="panel-title">战况</div><div class="combat-log">${b.log.map(x=>`<div class="log-line">${x}</div>`).join('')||'<span style="color:#78968c">等待你的指令…</span>'}</div></div></div></div><div class="battle-footer"><button class="btn secondary" id="endTurn">结束回合</button><button class="btn" id="retreat">撤退</button></div>`;el.querySelectorAll('.battle-unit').forEach(x=>x.onclick=()=>{const u=[...b.units,...b.enemies].find(y=>y.id===x.dataset.unit);if(u?.team){b.selectedId=u.id;renderBattle()}});el.querySelector('#endTurn').onclick=endTurn;el.querySelector('#retreat').onclick=()=>{state.battle=null;setMobileBattleMode(false);el.classList.add('hidden');showToast('你暂时撤离了战场。')};el.querySelectorAll('.skill').forEach(x=>x.onclick=()=>useSkill(x.dataset.skill));updateHUD()}
-function renderSkills(){const c=creatureCatalog[state.battle.selectedId];return (c?.skills||[]).map((s,i)=>`<div class="skill ${state.battle.ap<s[2]?'disabled':''}" data-skill="${i}"><div class="skill-icon">${s[1]}</div><div><div class="skill-name">${s[0]}</div><div class="skill-meta">${s[2]} AP · ${s[3]}</div></div></div>`).join('')}
-function useSkill(i){const b=state.battle;if(!b)return;const c=creatureCatalog[b.selectedId];const s=c.skills[i];if(b.ap<s[2])return;const attacker=b.units.find(u=>u.id===b.selectedId);const target=b.enemies.find(e=>e.hp>0);if(!attacker||!target)return;b.ap-=s[2];let dmg=Math.round(attacker.atk*(i===1?1.25:1));let extra='';if(c.type==='水'&&i===0){state.flags.water=true;extra='积水铺开';}if(c.type==='雷'&&i===0){dmg+=state.flags.water?25:0;extra=state.flags.water?'导电反应！伤害跃升':'电弧命中';}if(c.type==='火'&&i===0){state.flags.fire=true;extra='地面燃起余烬';}if(c.type==='风'&&i===0){target.y=Math.max(18,target.y-13);extra='敌人被击退';}if(c.type==='冰'&&i===0){target.stunned=1;extra='目标被冻结';}if(c.type==='岩'&&i===0){attacker.hp=Math.min(attacker.maxHp,attacker.hp+18);extra='岩盾保护了队伍';}if(i===1&&c.type==='水'){attacker.hp=Math.min(attacker.maxHp,attacker.hp+22);extra='溪流回响恢复生命';dmg=0}if(i===1&&c.type==='雷'&&state.flags.water){dmg+=34;extra='水面导电，连锁闪击！'}if(i===1&&c.type==='风'){attacker.x=Math.min(40,attacker.x+12);extra='风之步调整了位置';dmg=0}if(i===1&&c.type==='冰'){state.flags.ice=true;extra='冰面扩散，控制区域';dmg=10}target.hp=Math.max(0,target.hp-dmg);addLog(`<b>${attacker.name}</b> 使用 ${s[0]}${dmg?`，造成 ${dmg} 伤害`:''}${extra?`，${extra}`:''}`);if(target.hp<=0)addLog(`<b>${target.name}</b> 倒下了。`);if(b.enemies.every(e=>e.hp<=0)){winBattle();return}renderBattle();setTimeout(enemyTurn,350)}
-function enemyTurn(){const b=state.battle;if(!b)return;const alive=b.units.filter(u=>u.hp>0);if(!alive.length){loseBattle();return}for(const e of b.enemies.filter(e=>e.hp>0)){const t=alive[Math.floor(Math.random()*alive.length)];if(e.stunned){e.stunned=0;addLog(`${e.name} 从冰冻中恢复。`);continue}const dmg=e.atk;const u=b.units.find(x=>x.id===t.id);u.hp=Math.max(0,u.hp-dmg);addLog(`${e.name} 攻击 ${u.name}，造成 ${dmg} 伤害。`)}b.round++;b.ap=3;if(b.units.every(u=>u.hp<=0)){loseBattle();return}renderBattle()}
-function endTurn(){enemyTurn()}
-function winBattle(){const b=state.battle;state.questStep=Math.max(state.questStep,b.kind==='ruin'?2:1);b.units.forEach(u=>{const c=state.creatures.find(x=>x.id===u.id);if(c)gainXp(c,b.kind==='ruin'?50:35)});if(b.kind==='wild'){state.interacted.wild=true;const candidates=['voltkit','frosthorn','mossback','galeowl'];const id=candidates.find(x=>!state.creatures.some(c=>c.id===x))||'voltkit';state.creatures.push({...creatureCatalog[id],level:1,xp:0});showToast(`${creatureCatalog[id].name} 愿意加入队伍！`,true)}if(b.kind==='ruin'){state.won=true;state.questStep=3;state.creatures.push({...creatureCatalog.moonhare,level:1,xp:0});showToast('月茸获救了！你完成了遗迹任务。',true)}state.battle=null;setMobileBattleMode(false);document.getElementById('battle').classList.add('hidden');updateHUD();setTimeout(()=>{if(state.won)showVictory();else showToast('战斗胜利，伙伴获得经验。',true)},200)}
-function loseBattle(){state.battle=null;setMobileBattleMode(false);document.getElementById('battle').classList.add('hidden');showToast('伙伴们受伤了，回营地休息后再试。');state.creatures.forEach(c=>c.hp=100);}
-function showVictory(){const modal=document.getElementById('modal');modal.innerHTML=`<div class="modal-card"><h2>月光穿过树冠</h2><p>你救出了月茸。焰芽、溪角和新伙伴站在遗迹的石阶上，远处的河面还留着冰与雷交织的光。你可以回到营地训练，也可以重新尝试另一条路线。</p><div class="modal-grid">${state.creatures.slice(-3).map(c=>`<div class="modal-creature"><div class="creature-icon">${c.icon}</div><b>${c.name}</b><div class="creature-type">${c.type}</div></div>`).join('')}</div><div class="modal-actions"><button class="btn gold" id="continue">继续探索</button></div></div>`;modal.classList.remove('hidden');modal.querySelector('#continue').onclick=()=>modal.classList.add('hidden')}
+function battleParty(){return state.creatures.slice(0,3)}
+function battleSkillFor(creature, index){const s=creature?.skills?.[index];if(!s)return null;return {name:s[0],element:creature.type,cost:s[2],damage:Math.round((creature.atk||20)*(index===1?1.2:1)),range:index===1?10:10,push:2}}
+function addBattleLog(text){if(!state.battle)return;state.battle.logs.unshift(text);state.battle.logs=state.battle.logs.slice(0,7);renderBattle()}
+function startBattle(kind){
+  if(tacticalBattle)return;
+  setMobileBattleMode(true); document.getElementById('interaction').classList.add('hidden');
+  followerActors.forEach(a=>a.visible=false);
+  const party=battleParty();
+  const foes=kind==='ruin' ? [{...enemyCatalog[2],id:'ruinwarden-a'},{...enemyCatalog[0],id:'mireling-ruin'}] : [{...enemyCatalog[0],id:'mireling-wild'},{...enemyCatalog[1],id:'thornhound-wild'}];
+  state.battle={kind,logs:[],targetId:null};
+  tacticalBattle=createTacticalBattle({THREE,scene,world,player,party,enemies:foes,
+    onLog:text=>{if(state.battle){state.battle.logs.unshift(text);state.battle.logs=state.battle.logs.slice(0,7);}},
+    onState:()=>{if(state.battle)renderBattle();},
+    onEnd:(won, battleState)=>finishTacticalBattle(won,battleState)
+  });
+  state.battle.controller=tacticalBattle;
+  renderBattle();
+}
+function renderBattle(){
+  const b=state.battle, el=document.getElementById('battle'); if(!b||!tacticalBattle)return;
+  const bs=tacticalBattle.state, selected=bs.selected, selectedCreature=state.creatures.find(c=>c.id===selected?.id)||state.creatures[0];
+  const alive=bs.units.filter(u=>u.hp>0), enemies=bs.units.filter(u=>u.team==='enemy'&&u.hp>0);
+  el.classList.remove('hidden');
+  el.innerHTML=`<div class="battle-head"><div><div class="battle-title">${b.kind==='ruin'?'遗迹门厅 · 原地战术遭遇':'林间河岸 · 原地战术遭遇'}</div><div class="battle-sub">战斗发生在当前森林场景，点击 3D 单位选择，点击地面移动</div></div><div class="battle-round">回合 ${bs.round} · ${bs.turn==='player'?'玩家行动':'敌方行动'}</div></div><div class="battle-content"><div class="battle-side"><div class="side-panel"><div class="panel-title">行动点 AP · ${bs.ap}</div><div class="ap-row">${[0,1,2].map(i=>`<div class="ap-pip ${i<bs.ap?'on':''}"></div>`).join('')}</div><div class="battle-note">当前伙伴：${selected?.name||'—'}<br>己方 ${alive.filter(u=>u.team==='player').length}/${battleParty().length} · 敌人 ${enemies.length}</div></div><div class="side-panel"><div class="panel-title">伙伴</div><div class="battle-party">${battleParty().map(c=>`<button class="battle-creature ${c.id===selected?.id?'active':''}" data-creature="${c.id}">${c.icon} ${c.name}</button>`).join('')}</div></div><div class="side-panel"><div class="panel-title">技能 · 点击后以最近敌人为目标</div><div class="skill-list">${(selectedCreature?.skills||[]).map((s,i)=>{const sk=battleSkillFor(selectedCreature,i);return `<button class="skill ${bs.ap<sk.cost||bs.turn!=='player'?'disabled':''}" data-skill="${i}"><div class="skill-icon">${s[1]}</div><div><div class="skill-name">${s[0]}</div><div class="skill-meta">${s[2]} AP · ${s[3]}</div></div></button>`}).join('')}</div></div><div class="side-panel battle-log"><div class="panel-title">战况</div>${b.logs.map(x=>`<div class="log-line">${x}</div>`).join('')||'<span style="color:#78968c">点击伙伴或技能开始行动。</span>'}</div></div></div><div class="battle-footer"><button class="btn secondary" id="endTurn" ${bs.turn!=='player'?'disabled':''}>结束回合</button><button class="btn" id="retreat">撤退</button></div>`;
+  el.querySelectorAll('[data-creature]').forEach(btn=>btn.onclick=()=>{tacticalBattle.select(btn.dataset.creature);renderBattle()});
+  el.querySelectorAll('[data-skill]').forEach(btn=>{btn.onpointerenter=()=>tacticalBattle.previewSkill(battleSkillFor(selectedCreature,Number(btn.dataset.skill)));btn.onclick=()=>{const sk=battleSkillFor(selectedCreature,Number(btn.dataset.skill));if(tacticalBattle.useSkill({...sk,targetId:b.targetId}))renderBattle()}});
+  el.querySelector('#endTurn').onclick=()=>tacticalBattle.endTurn();
+  el.querySelector('#retreat').onclick=()=>tacticalBattle.finish(false);
+  updateHUD();
+}
+function persistBattleTerrain(bs){
+  if(!bs?.terrain)return;
+  for(const [cell,tile] of bs.terrain.entries()){
+    const [x,z]=cell.split(',').map(Number); const arr=tile.state==='water'?'water':tile.state==='ice'?'frozen':tile.state==='fire'?'burning':tile.state==='rock'?'cover':null;
+    if(arr){state.elementTerrain[arr]=Array.from(new Set([...(state.elementTerrain[arr]||[]),cell]));drawTerrainCell(x,z,tile.state)}
+    if(tile.state==='water')state.flags.water=true;if(tile.state==='ice')state.flags.ice=true;if(tile.state==='fire')state.flags.fire=true;if(tile.state==='rock')state.flags.rock=true;
+  }
+}
+function drawTerrainCell(x,z,type){const key=`${Math.round(x)},${Math.round(z)}`;if(terrainActors.has(key))return;const color=type==='water'?'#63c9ff':type==='fire'?'#ff7b61':type==='ice'?'#9be7ff':'#a98761';const patch=new THREE.Mesh(new THREE.CircleGeometry(1.35,16),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.35}));patch.rotation.x=-Math.PI/2;patch.position.set(Math.round(x),.045,Math.round(z));patch.userData.terrain=true;world.add(patch);terrainActors.set(key,patch)}
+function finishTacticalBattle(won,bs){
+  persistBattleTerrain(bs); const kind=state.battle?.kind; tacticalBattle=null; state.battle=null; followerActors.forEach(a=>a.visible=true); setMobileBattleMode(false); document.getElementById('battle').classList.add('hidden');
+  if(won){state.questStep=Math.max(state.questStep,kind==='ruin'?2:1);battleParty().forEach(c=>gainXp(c,kind==='ruin'?50:35)); if(kind==='wild'){state.interacted.wild=true;const id=['voltkit','frosthorn','mossback','galeowl'].find(x=>!state.creatures.some(c=>c.id===x))||'voltkit';state.creatures.push({...creatureCatalog[id],level:1,xp:0});showToast(`${creatureCatalog[id].name} 愿意加入队伍！`,true);refreshFollowerActors()} if(kind==='ruin'&&!state.won){state.won=true;state.questStep=3;state.creatures.push({...creatureCatalog.moonhare,level:1,xp:0});showToast('月茸获救了！你完成了遗迹任务。',true);refreshFollowerActors()} updateHUD();setTimeout(()=>state.won?showVictory():showToast('战斗胜利，伙伴获得经验。',true),250)}else{state.creatures.forEach(c=>c.hp=100);showToast('伙伴们受伤了，回营地休息后再试。');updateHUD()}
+}
 
 const player=new THREE.Mesh(new THREE.CapsuleGeometry(.55,1.1,6,12),mat('#f2c77e'));player.position.set(-1,.8,12);player.castShadow=true;world.add(player);const playerRing=new THREE.Mesh(new THREE.TorusGeometry(.75,.05,8,24),new THREE.MeshBasicMaterial({color:'#8ef0be'}));playerRing.rotation.x=-Math.PI/2;playerRing.position.y=-.35;player.add(playerRing);
+function refreshFollowerActors(){
+  const wanted=state.creatures.slice(0,3);
+  const existing=new Map(followerActors.map(a=>[a.userData.creatureId,a]));
+  followerActors=[];
+  wanted.forEach((c,i)=>{let actor=existing.get(c.id);if(!actor){actor=createCreatureAvatar(THREE,c,{recruited:true,position:player.position.clone().add(new THREE.Vector3((i-1)*1.4,0,2))});world.add(actor)}actor.userData.recruited=true;actor.userData.wild=false;actor.visible=!tacticalBattle;followerActors.push(actor)});
+}
+function initWildlife(){
+  wildActors=createWildlife(THREE,world,[creatureCatalog.voltkit,creatureCatalog.frosthorn,creatureCatalog.mossback,creatureCatalog.galeowl],{positions:[[7,.2,12],[4,.2,14],[-12,.2,5],[8,.2,-4]]});
+  wildActors.forEach(a=>{a.userData.id='wild';a.userData.label='野生伙伴';interactables.push(a)});
+}
+refreshFollowerActors(); initWildlife();
 function setMobileBattleMode(on){document.getElementById('mobile-controls')?.classList.toggle('battle-mode',on)}
 window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;if(!e.repeat&&!state.battle&&['w','a','s','d'].includes(k)){const step={w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]}[k];player.position.x+=step[0]*.72;player.position.z+=step[1]*.72;player.position.x=Math.max(-24,Math.min(24,player.position.x));player.position.z=Math.max(-18,Math.min(18,player.position.z));}if(k==='e'){const n=nearby();if(n)interact(n.o.userData.id)}});window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
-const joystick=document.getElementById('joystick'), joystickStick=document.getElementById('joystick-stick');let joystickPointer=null;
-function updateJoystick(ev){if(joystickPointer!==ev.pointerId)return;const r=joystick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let x=ev.clientX-cx,y=ev.clientY-cy;const max=r.width*.34,len=Math.hypot(x,y)||1;if(len>max){x=x/len*max;y=y/len*max}joystickStick.style.transform=`translate(${x}px,${y}px)`;keys.a=x<-10;keys.d=x>10;keys.w=y<-10;keys.s=y>10}
-joystick?.addEventListener('pointerdown',e=>{joystickPointer=e.pointerId;joystick.setPointerCapture(e.pointerId);updateJoystick(e)});joystick?.addEventListener('pointermove',updateJoystick);joystick?.addEventListener('pointerup',e=>{if(joystickPointer===e.pointerId){joystickPointer=null;joystickStick.style.transform='translate(0,0)';keys.a=keys.d=keys.w=keys.s=false}});joystick?.addEventListener('pointercancel',e=>{joystickPointer=null;joystickStick.style.transform='translate(0,0)';keys.a=keys.d=keys.w=keys.s=false});document.getElementById('mobile-interact')?.addEventListener('pointerup',()=>{const n=nearby();if(n)interact(n.o.userData.id);else showToast('靠近发光地点再点击互动。')});
-const clock=new THREE.Clock();function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);let dx=(keys.d?1:0)-(keys.a?1:0),dz=(keys.s?1:0)-(keys.w?1:0);if(!state.battle&&(!document.querySelector('#modal:not(.hidden)'))){const len=Math.hypot(dx,dz)||1;player.position.x+=dx/len*dt*5;player.position.z+=dz/len*dt*5;player.position.x=Math.max(-24,Math.min(24,player.position.x));player.position.z=Math.max(-18,Math.min(18,player.position.z));if(dx||dz){player.rotation.y=Math.atan2(dx,dz)}}controls.target.lerp(new THREE.Vector3(player.position.x,0,player.position.z),.06);controls.update();interactPrompt();renderer.render(scene,camera)}animate();updateHUD();
+const joystick=document.getElementById('joystick'), joystickStick=document.getElementById('joystick-stick');let joystickPointer=null;let joystickAxes={x:0,y:0};
+function resetJoystick(){joystickPointer=null;joystickAxes={x:0,y:0};joystickStick.style.transform='translate(0,0)';keys.a=keys.d=keys.w=keys.s=false}
+
+function updateJoystick(ev){if(joystickPointer!==ev.pointerId)return;ev.preventDefault();const r=joystick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let x=ev.clientX-cx,y=ev.clientY-cy;const max=r.width*.34,len=Math.hypot(x,y)||1;if(len>max){x=x/len*max;y=y/len*max}joystickAxes={x:x/max,y:y/max};joystickStick.style.transform=`translate(${x}px,${y}px)`;keys.a=x<-10;keys.d=x>10;keys.w=y<-10;keys.s=y>10}
+joystick?.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();joystickPointer=e.pointerId;joystick.setPointerCapture(e.pointerId);updateJoystick(e)});joystick?.addEventListener('pointermove',updateJoystick);joystick?.addEventListener('pointerup',e=>{if(joystickPointer===e.pointerId){e.preventDefault();resetJoystick()}});joystick?.addEventListener('pointercancel',resetJoystick);window.addEventListener('pointerup',e=>{if(joystickPointer===e.pointerId)resetJoystick()});document.getElementById('mobile-interact')?.addEventListener('pointerup',e=>{e.preventDefault();e.stopPropagation();const n=nearby();if(n)interact(n.o.userData.id);else showToast('靠近发光地点再点击互动。')});
+const raycaster=new THREE.Raycaster(); const pointer=new THREE.Vector2(); const battlePlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+renderer.domElement.addEventListener('pointerdown',e=>{if(!tacticalBattle||e.button!==0)return;const rect=renderer.domElement.getBoundingClientRect();pointer.x=((e.clientX-rect.left)/rect.width)*2-1;pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(pointer,camera);const hits=raycaster.intersectObjects(tacticalBattle.state.units.map(u=>u.mesh),true);if(hits.length){let root=hits[0].object;while(root.parent&&!root.userData?.battleUnitId)root=root.parent;const id=root.userData?.battleUnitId;if(id){const unit=tacticalBattle.state.units.find(u=>u.id===id);if(unit?.team==='player')tacticalBattle.select(id);else if(unit?.team==='enemy'&&state.battle){state.battle.targetId=id;addBattleLog(`已锁定 ${unit.name}`)}renderBattle();return}}if(tacticalBattle.state.turn==='player'){const point=new THREE.Vector3();if(raycaster.ray.intersectPlane(battlePlane,point))tacticalBattle.moveTo(point);renderBattle()}});
+const clock=new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const dt=Math.min(clock.getDelta(),.05);
+  let dx=(keys.d?1:0)-(keys.a?1:0), dz=(keys.s?1:0)-(keys.w?1:0);
+  if(joystickPointer!==null){
+    const yaw=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z);
+    const fx=-Math.sin(yaw),fz=-Math.cos(yaw),rx=Math.cos(yaw),rz=-Math.sin(yaw);
+    dx=joystickAxes.x*rx+(-joystickAxes.y)*fx;
+    dz=joystickAxes.x*rz+(-joystickAxes.y)*fz;
+  }
+  const canExplore=!state.battle&&!document.querySelector('#modal:not(.hidden)');
+  if(canExplore){
+    const len=Math.hypot(dx,dz)||1;
+    const nx=player.position.x+dx/len*dt*5,nz=player.position.z+dz/len*dt*5;
+    if(canTraverse(state.elementTerrain,nx,nz)){player.position.x=nx;player.position.z=nz}
+    player.position.x=Math.max(-24,Math.min(24,player.position.x));
+    player.position.z=Math.max(-18,Math.min(18,player.position.z));
+    if(dx||dz)player.rotation.y=Math.atan2(dx,dz);
+  }
+  refreshFollowerActors();
+  updateFollowers(followerActors,player,dt);
+  followerActors.forEach(a=>updateCreatureAvatar(a,performance.now()/1000,dt));
+  updateWildlife(wildActors,performance.now()/1000,dt,{minX:-24,maxX:24,minZ:-18,maxZ:18});
+  controls.target.lerp(new THREE.Vector3(player.position.x,0,player.position.z),.06);
+  controls.update();
+  if(canExplore)interactPrompt();
+  renderer.render(scene,camera);
+}
+animate();updateHUD();
+
+
 
 
