@@ -111,7 +111,7 @@ function showLevelSelect(){
 }
 function showDex(){
  menu.innerHTML=`<div class="level-card"><div class="level-kicker">FIELD NOTES　 /　 ${records.seen.length} 已结识</div><h1>伙伴图鉴</h1><div class="level-grid">
- ${Object.values(creatureCatalog).map(base=>{const owned=state.creatures.find(v=>v.id===base.id);const c=owned||base;const p=getCreatureProfile(c);const moves=(c.skills||[]).map((_,i)=>skillFor(c,i).name).join(' · ');const evolution=owned?.evolved?`→ ${p.evolutionLabel}`:records.evolved.includes(base.id)?`→ ${p.evolutionLabel}`:'';return `<div class="level-choice"><span>${c.icon}</span><span><b>${c.name} · ${c.explore} ${evolution}</b><small>${p.passive} · ${p.passiveLabel}</small><small>招式　${moves}</small>${owned?`<small class="bond-line">关系　${bondHearts(c)} · ${bondLabel(c)}${c.recruitTrait?' · '+c.recruitTrait:''}</small>`:''}</span><em>${owned?'队伍中':records.seen.includes(base.id)?'已结识':'未结识'}</em></div>`}).join('')}</div><p>路线记录 · ${records.routes.join(' / ')||'尚未发现'}</p>${button('goBack','返回')}</div>`
+ ${Object.values(creatureCatalog).map(base=>{const owned=state.creatures.find(v=>v.id===base.id);const c=owned||base;const p=getCreatureProfile(c);const moves=(c.skills||[]).map((_,i)=>{const s=skillFor(c,i);return s.name+' · '+(s.moveClass||'特殊')}).join(' · ');const evolution=owned?.evolved?`→ ${p.evolutionLabel}`:records.evolved.includes(base.id)?`→ ${p.evolutionLabel}`:'';return `<div class="level-choice"><span>${c.icon}</span><span><b>${c.name} · ${c.explore} ${evolution}</b><small>${p.passive} · ${p.passiveLabel}</small><small>招式　${moves}</small>${owned?`<small class="bond-line">关系　${bondHearts(c)} · ${bondLabel(c)}${c.recruitTrait?' · '+c.recruitTrait:''}</small>`:''}</span><em>${owned?'队伍中':records.seen.includes(base.id)?'已结识':'未结识'}</em></div>`}).join('')}</div><p>路线记录 · ${records.routes.join(' / ')||'尚未发现'}</p>${button('goBack','返回')}</div>`
  $('goBack').onclick=showLevelSelect
 }
 function pickTeam(initial,done,cancel){
@@ -161,7 +161,7 @@ function resolvePendingLearn(done){
  if(!entry)return done()
  const c=entry.creature, incoming=skillFor({...c,skills:[entry.skill]},0)
  const slots=c.skills.map((raw,i)=>skillFor(c,i))
- dialog('伙伴成长　 /　 Lv.'+c.level,incoming.name+' 想要加入招式栏',`<p>${c.name} 学会了 ${incoming.name}。选择一个招式替换，或保留当前四个招式。</p><div class="upgrade-grid">${slots.map((s,i)=>`<button class="upgrade-choice" data-learn-slot="${i}"><b>${s.icon} ${s.name}</b><small>${s.element||'无属性'} · ${s.cost} AP · ${s.desc}</small></button>`).join('')}</div>`,button('skipLearn','暂不学习','secondary'))
+ dialog('伙伴成长　 /　 Lv.'+c.level,incoming.name+' 想要加入招式栏',`<p>${c.name} 学会了 ${incoming.name}。${incoming.moveClass||'特殊'}招式 · ${incoming.status||'无附加状态'}。选择一个招式替换，或保留当前四个招式。</p><div class="upgrade-grid">${slots.map((s,i)=>`<button class="upgrade-choice" data-learn-slot="${i}"><b>${s.icon} ${s.name}</b><small>${s.element||'无属性'} · ${s.moveClass||'特殊'} · ${s.cost} AP · ${s.desc}</small></button>`).join('')}</div>`,button('skipLearn','暂不学习','secondary'))
  modal.querySelectorAll('[data-learn-slot]').forEach(b=>b.onclick=()=>{
   const slot=Number(b.dataset.learnSlot);c.skills[slot]=copySkill(entry.skill);showToast(c.name+' 学会了 '+incoming.name,true);sound(520,980,.24);resolvePendingLearn(done)
  })
@@ -442,7 +442,7 @@ function renderBattle(){
  const planTarget=plan?.target||target
  const matchup=skill?.element&&planTarget?(planTarget.weak===skill.element?'效果拔群 ×2':planTarget.resist===skill.element?'效果减弱 ×0.5':'通常伤害'):''
  const targetDetail=skill&&planTarget?` · 目标 ${planTarget.name}　${planTarget.hp}/${planTarget.maxHp} HP`:' · 先点选场上目标'
- const skillDetail=skill?`${skill.icon} ${skill.name}　<span class="move-category">${skill.category||'战术'}</span>　${skill.element||'无属性'} · 威力 ${skill.damage||'—'} · ${skill.range} 格 · PP ${skill.pp===Infinity?'∞':skill.pp+'/'+skill.maxPP} · ${skill.desc}${skill.environment?' · '+skill.environment:''}${targetDetail}${matchup?' · <b class="matchup '+(matchup.includes('拔群')?'strong':'resist')+'">'+matchup+'</b>':''}`:''
+ const skillDetail=skill?`${skill.icon} ${skill.name}　<span class="move-category">${skill.category||'战术'}</span> <span class="move-class">${skill.moveClass||'特殊'}</span>　${skill.element||'无属性'} · 威力 ${skill.damage||'—'} · 命中 ${skill.accuracy??100}% · ${skill.range} 格 · PP ${skill.pp===Infinity?'∞':skill.pp+'/'+skill.maxPP} · ${skill.desc}${skill.status?' · 状态 '+skill.status:''}${skill.environment?' · '+skill.environment:''}${targetDetail}${matchup?' · <b class="matchup '+(matchup.includes('拔群')?'strong':'resist')+'">'+matchup+'</b>':''}`:''
  const targetLine=skill&&!['heal','shield','tideguard','stoneguard','moonheal'].includes(skill.id)
   ?`<div class="target-lineup" aria-label="选择敌人">${foes.map(v=>{const affinity=skill.element?(v.weak===skill.element?'弱点':v.resist===skill.element?'抗性':'通常'):'无属性';return `<button data-target="${v.id}" class="cmd target-cmd ${b.targetId===v.id?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name}<small>${v.hp}/${v.maxHp} HP · ${affinity}</small></button>`}).join('')}</div>`:''
  el.classList.remove('hidden')
@@ -450,7 +450,7 @@ function renderBattle(){
  <div class="dock"><div class="notice">${b.logs[0]||'绿色为移动范围，橙色路径经过火焰。'}</div>
  <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd ${u===v?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name} <small>${v.hp}/${v.maxHp}${v.shield?' 🛡'+v.shield:''}</small></button>`).join('')}</div>
  ${targetLine}
- <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),empty=s.pp<=0,element=s.element?` · ${s.element}`:' · 无属性',pp=s.pp===Infinity?'∞':s.pp+'/'+s.maxPP;return `<button title="${s.desc}${s.environment?' · '+s.environment:''}" data-element="${s.element||'none'}" data-skill="${i}" class="cmd skill-cmd ${skill?.key===s.key?'picked':''}" ${empty||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${empty?'PP 耗尽':s.cost+' AP · '+pp+' PP · '+(s.damage||'—')+' 威力 · '+s.range+' 格'+element}</small></button>`}).join('')}</div>
+ <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),empty=s.pp<=0,element=s.element?` · ${s.element}`:' · 无属性',pp=s.pp===Infinity?'∞':s.pp+'/'+s.maxPP,moveClass=s.moveClass||'特殊';return `<button title="${s.desc}${s.status?' · 状态 '+s.status:''}${s.environment?' · '+s.environment:''}" data-element="${s.element||'none'}" data-move-class="${moveClass}" data-skill="${i}" class="cmd skill-cmd ${skill?.key===s.key?'picked':''}" ${empty||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${empty?'PP 耗尽':s.category+' · '+moveClass+' · '+s.cost+' AP · '+pp+' PP · '+(s.damage||'—')+' 威力 · 命中 '+(s.accuracy??100)+'%'+element}</small></button>`}).join('')}</div>
  <div class="skill-detail">${skillDetail||'选择招式后查看属性、威力和环境用途'}</div><div class="forecast ${plan&&!plan.ok?'danger':''}">${preview}</div>
  <div class="orders">${button('retreat','撤退','secondary')}${button('move','移动')}${button('endTurn','结束回合',!bs.ap?'gold':'')}${button('commit',skill?'施放':'前往','gold')}</div></div>`
  $('commit').disabled=!plan?.ok

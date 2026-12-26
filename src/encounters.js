@@ -38,6 +38,14 @@ export function skillFor(c,index){
  const b=c.bonuses||{}
  const tacticalMeta=(id,element,role,effect)=>({
   category:(role==='support'||effect==='heal'||effect==='shield'||['heal','shield','tideguard','stoneguard','moonheal'].includes(id))?'支援':id==='basic'?'普通':'战术',
+  // Familiar move labels make the four-slot loadout immediately readable.
+  // They describe presentation while the tactical layer still owns the exact
+  // spatial result of each move.
+  moveClass:(role==='support'||effect==='heal'||effect==='shield'||['heal','shield','tideguard','stoneguard','moonheal','bridge','dash'].includes(id))?'变化':
+    (id==='basic'||['quake','gustpull'].includes(id))?'物理':'特殊',
+  accuracy:100,
+  priority:id==='dash'?1:0,
+  status:({cast:'元素状态',blast:'麻痹',bridge:'冻结地面',emberburst:'灼烧',frostfield:'冻结',voltmark:'导电标记',gustpull:'击退',quake:'压制',dash:'抢位',shield:'护盾',heal:'恢复',tideguard:'护盾',stoneguard:'护盾',moonheal:'恢复'}[id]||''),
   usage:id==='basic'?'可重复':'有限 PP · AP 足够可连续使用',
   environment:({cast:'改变地面元素',blast:'沿积水传导',bridge:'冻结水面开路',emberburst:'扩大燃烧区',frostfield:'冻结范围区域',voltmark:'标记雷击目标',gustpull:'改变单位位置',quake:'制造岩系压制',dash:'跨越障碍'}[id]||''),
   maxPP:movePP(id)

@@ -139,6 +139,25 @@ export function createTacticalBattle({
     if (distance(from,to)>1) return spellBeam(from,to,s,color);
     spellBurst(to,s,color,1.18);
   }
+  // Element chains get a readable path through the shared 3D arena. This is
+  // presentation only, so the deterministic reaction resolver remains the
+  // single source of truth for damage, status and terrain changes.
+  function reactionVisual(s, origin, reaction) {
+    if (!reaction?.hits?.length || !origin) return;
+    const color = colors[s?.element] || '#ffffff';
+    if (s?.element === '雷') {
+      let from = cell(origin);
+      for (const hit of reaction.hits) {
+        const to = cell(hit);
+        spellBeam(from, to, s, color);
+        from = to;
+      }
+    } else if (s?.element === '冰') {
+      for (const hit of reaction.hits) spellBurst(cell(hit), s, color, .88);
+    } else if (s?.element === '风') {
+      for (const hit of reaction.hits) spellBeam(cell(origin), cell(hit), s, color);
+    }
+  }
   function actor(data,team,position) {
     const d = {...data, hp:Number(data.hp ?? 100), maxHp:Number(data.maxHp ?? data.hp ?? 100)};
     const base = String(d.id || team);
@@ -484,6 +503,7 @@ export function createTacticalBattle({
     } else {
       const reaction=reactionFor(u,s,p,false);
       if (reaction.text) {
+        reactionVisual(s,p,reaction);
         const hits=reaction.hits||[];
         const chainCount=s.element==='雷'?hits.length:0;
         const fireDamage=s.element==='风'?hits.reduce((sum,h)=>sum+h.damage,0):0;
