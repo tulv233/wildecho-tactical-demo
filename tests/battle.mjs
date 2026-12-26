@@ -139,6 +139,14 @@ eq(t.state.selected.avatar.position.y,0)
 t.finish(false)
 eq(disposed,1)
 
+// Armor follows a unit's facing, so a side step creates a real flank instead
+// of relying on a fixed north/south attack lane.
+t=start([a],[{...e,armor:true,weak:'火'}],[[0,1]],[[0,0]])
+eq(t.check(skill('火'),pt(0)).damage,8)
+ok(t.moveTo(pt(1,0)))
+eq(t.check(skill('火'),pt(0)).damage,40)
+t.finish(false)
+
 // Elemental spell cues are disposable scene effects and must not survive a
 // short cast animation or contaminate the next encounter.
 t=start([a],[{...e,hp:300}],[[0,0]],[[3,0]])

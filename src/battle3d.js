@@ -31,6 +31,19 @@ export function createTacticalBattle({
   const inBounds = (x,z) => x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
   const terrainAt = (x,z) => field?.get?.(x,z) ?? state.terrain.get(key({x,z}))?.state ?? '';
   const height = p => Number(heightAt(p.x,p.z)) || 0;
+  // Facing is part of the tactical state. A defender's front is the cone in
+  // front of its last movement or attack direction, so flanking an armored
+  // target is a real positional choice instead of a hard-coded world side.
+  const face = (u,p) => {
+    if (!u || !p) return;
+    const dx=p.x-at(u).x, dz=p.z-at(u).z, length=Math.hypot(dx,dz);
+    if (length>.01) u.facing={x:dx/length,z:dz/length};
+  };
+  const frontFacing = (defender,attacker) => {
+    const f=defender?.facing||{x:0,z:1};
+    const dx=at(attacker).x-at(defender).x, dz=at(attacker).z-at(defender).z, length=Math.hypot(dx,dz);
+    return length>.01 && (dx/length)*f.x+(dz/length)*f.z>=.7;
+  };
   const burning = p => terrainAt(p.x,p.z) === 'fire';
   const living = team => state.units.filter(u => u.hp > 0 && (!team || u.team === team));
   const unitAt = (p,team) => state.units.find(u => u.hp>0 && (!team || u.team===team) && !distance(at(u),p));
@@ -229,6 +242,7 @@ export function createTacticalBattle({
   function reposition(u,path) {
     if (!path.length) return;
     const p=path.at(-1);
+    face(u,p);
     u.movePath=[at(u),...path];
     u.mesh.position.set(p.x,height(p),p.z);
     u.travel=0;
@@ -394,7 +408,7 @@ export function createTacticalBattle({
     if (affinity && t.weak===affinity) { damage*=2; notes.push('效果拔群 ×2'); }
     else if (affinity && t.resist===affinity) { damage*=.5; notes.push('效果减弱 ×0.5'); }
     if (t.armor===true) {
-      if (a.z>b.z && Math.abs(a.x-b.x)<a.z-b.z) { damage*=.2; notes.push('正面减伤 80%'); }
+      if (frontFacing(t,u)) { damage*=.2; notes.push('正面减伤 80%'); }
       else notes.push('侧后破甲');
     }
     if (hasStatus(t,'offBalance')) { damage*=1.15; notes.push('失衡 +15%'); }
@@ -563,6 +577,7 @@ export function createTacticalBattle({
     const s=normalizeSkill(rawSkill,u), result=check(s,pos);
     if (!result.ok) return false;
     const p=result.pos;
+    face(u,p);
     state.ap-=s.cost;
     if (s.id!=='basic') u.pp[s.key || s.id]=Math.max(0,(u.pp[s.key || s.id] ?? s.maxPP)-1);
     if (s.id!=='basic') u.used.add(s.key || s.id);
@@ -654,6 +669,7 @@ export function createTacticalBattle({
     if (!target) return;
     const a=at(enemy), b=at(target);
     if (intent.kind==='attack') {
+      face(enemy,b);
       animate(enemy,'attack');
       applyHit(target,intent.raw,enemy.name || '敌人');
       return;

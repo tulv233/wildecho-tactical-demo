@@ -98,7 +98,7 @@ $('hud').insertAdjacentHTML('beforeend',button('level-menu-button','关卡 / 试
 $('level-menu-button').onclick=showLevelSelect
 function showLevelSelect(){
  resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V0.7</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V0.8</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -191,7 +191,7 @@ function reward(reason,done){
  resolvePendingLearn(openReward)
 }
 function resetRun(ids){
- state.creatures=ids.map(cloneCreature);state.activeId=ids[0];state.reserve={}
+ state.creatures=ids.map(cloneCreature);state.activeId=ids[0];state.reserve={};state.previousRoute=''
  state.progression=createProgression({refreshes:2});state.started=Date.now()
  state.pendingLearns=[];state.growth=''
  state.stats={kills:0,chains:0,push:0,fire:0,turns:0}
@@ -243,7 +243,11 @@ function startSurvivalWave(){
 }
 function completeLevel(index,route){
  state.completedLevels[index]=true;state.levelProgress=100
- if(index===4||index===5)record('routes',route)
+ if(index===4){
+  // A route choice is a story flag, not only a line in the completion card.
+  // Continuous play carries it into the ruins so the next approach can react.
+  state.previousRoute=state.route||route;record('routes',route)
+ }else if(index===5)record('routes',route)
  if(index<5)records.checkpoint={index:index+1,party:structuredClone(state.creatures),refreshes:state.progression.state.refreshes}
  save();sound(400,1200,.32);updateHUD()
  dialog('CHAPTER　0'+index+'　 /　 已完成',LEVELS[index-1].title,`<p>${route}</p><p>${state.creatures.map(c=>c.icon+c.name+' Lv.'+c.level).join('　')}</p>`,
@@ -259,12 +263,14 @@ function rescue(route){
  completeLevel(5,route)
 }
 function showFinalApproach(){
- dialog('05　 /　 月茸被困在祭坛','遗迹营救','<p>守卫害怕林火。可以交涉，或让雷、风、岩伙伴带队从侧门绕过两名哨兵。</p><p>'+state.creatures.map(c=>c.icon+c.name).join('　')+'</p>',
+ const prior=state.previousRoute
+ const routeHint=prior==='乘风飞渡'?'你在河谷借风抵达高处，遗迹侧墙留下了一条可辨认的风痕。':prior==='冰桥'?'你留下的冰桥还没有融化，侧面的巡逻路线因此出现了空隙。':prior==='踏浪'?'你沿着积水抵达遗迹后侧，守卫的靴印被水痕冲散了。':prior==='烧藤放桥'?'烧开的藤桥让守卫看见了你的来路，正门戒备更严，但侧墙仍可攀过。':prior==='搬石架桥'?'你搬开的巨石撞开了遗迹外墙的一角，侧门路线已经暴露。':'守卫还不知道你会从哪里来。'
+ dialog('05　 /　 月茸被困在祭坛','遗迹营救',`<p>${routeHint}</p><p>可以交涉，或让雷、风、岩伙伴带队从侧门绕过两名哨兵。正面战斗会保留完整守卫编制。</p><p>${state.creatures.map(c=>c.icon+c.name).join('　')}</p>`,
  button('edit','编队','secondary')+button('talkApproach','尝试交涉')+button('sideApproach','寻找侧门')+button('frontApproach','正面战斗','gold'))
  $('edit').onclick=()=>manage(showFinalApproach)
  $('frontApproach').onclick=()=>startBattle('final')
  $('sideApproach').onclick=()=>{
- if(!state.creatures.some(c=>['雷','风','岩'].includes(c.type)))return showToast('换入闪尾、风鸮或苔背可开启侧门。')
+ if(!state.creatures.some(c=>['雷','风','岩'].includes(c.type))&&!['乘风飞渡','冰桥','踏浪','烧藤放桥','搬石架桥'].includes(state.previousRoute))return showToast('换入闪尾、风鸮或苔背可开启侧门。')
  state.levelPaths.add('hidden');startBattle('final')
  }
  $('talkApproach').onclick=()=>{
@@ -663,9 +669,29 @@ function drag(e){
  axis={x:x/(limit*scale),y:y/(limit*scale)}
  stick.style.transform=`translate(${axis.x*limit}px,${axis.y*limit}px)`
 }
-joystick.onpointerdown=e=>{if(finger!==null)return;e.preventDefault();e.stopPropagation();finger=e.pointerId;joystick.setPointerCapture(finger);drag(e)}
+joystick.onpointerdown=e=>{
+ if(finger!==null||e.isPrimary===false)return
+ e.preventDefault();e.stopPropagation();finger=e.pointerId
+ // Safari can reject capture during an interrupted touch sequence. The
+ // document fallback below keeps the stick responsive when that happens.
+ try{joystick.setPointerCapture(finger)}catch{}
+ drag(e)
+}
 joystick.onpointermove=e=>{e.preventDefault();e.stopPropagation();drag(e)}
 for(const evt of ['pointerup','pointercancel','lostpointercapture'])joystick.addEventListener(evt,e=>{e.preventDefault();e.stopPropagation();if(evt==='lostpointercapture'||e.pointerId===finger)resetInput()})
+window.addEventListener('pointermove',e=>{
+ if(e.pointerId!==finger)return
+ e.preventDefault()
+ drag(e)
+},{passive:false})
+window.addEventListener('pointerup',e=>{
+ if(e.pointerId!==finger)return
+ e.preventDefault();resetInput()
+},{passive:false})
+window.addEventListener('pointercancel',e=>{
+ if(e.pointerId!==finger)return
+ e.preventDefault();resetInput()
+},{passive:false})
 $('mobile-interact').onclick=()=>interact()
 window.addEventListener('blur',resetInput);document.addEventListener('visibilitychange',resetInput)
 window.addEventListener('keydown',e=>{
