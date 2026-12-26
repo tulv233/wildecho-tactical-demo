@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { createField } from '../src/elements.js';
+const f=createField({'0,0':'grass','1,0':'river','2,0':'river','3,0':'rock','0,1':'vegetation'});
+assert.equal(f.walk(0,0),true); assert.equal(f.walk(1,0),false); assert.equal(f.get(3,0),'rock');
+let r=f.react('冰',{x:0,z:0},{x:1,z:0},[]); assert.match(r.text,/冻结/); assert.equal(f.get(1,0),'ice'); assert.equal(f.walk(1,0),true);
+const conduct=createField({'0,0':'water','1,0':'water','2,0':'water'}); const enemy=[{id:'e',x:1,z:0}]; r=conduct.react('雷',{x:0,z:0},{x:1,z:0},enemy); assert.equal(r.hits[0].damage,30); assert.equal(r.hits[0].stun,true);
+const before=f.version; r=f.react('火',{x:0,z:1},{x:0,z:1},[],true); assert.equal(f.get(0,1),'vegetation'); assert.equal(f.version,before);
+f.react('火',{x:0,z:1},{x:0,z:1},[]); assert.equal(f.get(0,1),'fire'); f.tick(); assert.equal(f.get(0,1),'fire'); f.tick(); f.tick(); assert.equal(f.get(0,1),'vegetation');
+f.set(3,0,''); assert.equal(f.blocked({x:0,z:0},{x:3,z:0}),false);
+const w=createField({'1,1':'fire'}); const moved=[{id:'m',x:2,z:1}]; r=w.react('风',{x:1,z:1},{x:2,z:1},moved); assert.equal(r.hits[0].x,4); assert.ok(w.get(3,1)==='fire'||w.get(4,1)==='fire');
+console.log('field tests passed');
