@@ -43,7 +43,7 @@ const nodes={camp:beacon(-1,12,'#8ef0be','营地','camp'),wild:beacon(-4,7,'#ffd
 
 
 
-import {squads,encounter,formation,skillFor,waveCount} from './src/encounters.js'
+import {squads,encounter,formation,skillFor,waveCount,movePP} from './src/encounters.js'
 const $=id=>document.getElementById(id)
 const modal=$('modal'),canvas=renderer.domElement
 const player=createRanger(THREE);world.add(player)
@@ -88,7 +88,7 @@ $('hud').insertAdjacentHTML('beforeend',button('level-menu-button','关卡 / 试
 $('level-menu-button').onclick=showLevelSelect
 function showLevelSelect(){
  resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V0.5</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V0.6</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -394,16 +394,16 @@ function renderBattle(){
  const skill=b.skill
  const name=id=>bs.units.find(v=>v.id===id)?.name
  const threat=bs.threats.filter(t=>t.kind==='attack').map(t=>name(t.enemyId)+' → '+name(t.targetId)+' −'+t.damage).join('　')
- const cast=i=>skillFor(u,i)
+ const cast=i=>{const s=skillFor(u,i),key=s.key||s.id,maxPP=movePP(key);return {...s,maxPP,pp:u.pp?.[key]??maxPP}}
  const plan=b.pos?tacticalBattle.check(skill,b.pos):null
  const preview=plan?.text||(!bs.ap?'行动点已用完，请结束回合':skill?'点击单位或地面选定落点':'点击绿格移动 · 选技能预览 · 点击敌人锁定')
  const status=bs.ap+' / '+bs.maxAP+' AP'
- const skillDetail=skill?`${skill.icon} ${skill.name}　${skill.element||'无属性'} · 威力 ${skill.damage||'—'} · ${skill.range} 格 · ${skill.desc}${skill.environment?' · '+skill.environment:''}`:''
+ const skillDetail=skill?`${skill.icon} ${skill.name}　${skill.element||'无属性'} · 威力 ${skill.damage||'—'} · ${skill.range} 格 · PP ${skill.pp===Infinity?'∞':skill.pp+'/'+skill.maxPP} · ${skill.desc}${skill.environment?' · '+skill.environment:''}`:''
  el.classList.remove('hidden')
  el.innerHTML=`<div class="turn"><b>${b.title}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat|| (u.type==='敌'?'':getCreatureProfile(u).passiveLabel)}</span></div>
  <div class="dock"><div class="notice">${b.logs[0]||'绿色为移动范围，橙色路径经过火焰。'}</div>
  <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd ${u===v?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name} <small>${v.hp}/${v.maxHp}${v.shield?' 🛡'+v.shield:''}</small></button>`).join('')}</div>
- <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),used=u.used.has(s.key||s.id);const element=s.element?` · ${s.element}`:' · 无属性';return `<button title="${s.desc}${s.environment?' · '+s.environment:''}" data-skill="${i}" class="cmd ${skill?.key===s.key?'picked':''}" ${used||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${used?'已用':s.cost+' AP · 威力 '+(s.damage||'—')+' · '+s.range+' 格'+element}</small></button>`}).join('')}</div>
+ <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),used=u.used.has(s.key||s.id),empty=s.pp<=0,element=s.element?` · ${s.element}`:' · 无属性',pp=s.pp===Infinity?'∞':s.pp+'/'+s.maxPP;return `<button title="${s.desc}${s.environment?' · '+s.environment:''}" data-element="${s.element||'none'}" data-skill="${i}" class="cmd skill-cmd ${skill?.key===s.key?'picked':''}" ${used||empty||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${used?'本回合已用':empty?'PP 耗尽':s.cost+' AP · '+pp+' PP · '+(s.damage||'—')+' 威力 · '+s.range+' 格'+element}</small></button>`}).join('')}</div>
  <div class="skill-detail">${skillDetail||'选择招式后查看属性、威力和环境用途'}</div><div class="forecast ${plan&&!plan.ok?'danger':''}">${preview}</div>
  <div class="orders">${button('retreat','撤退','secondary')}${button('move','移动')}${button('endTurn','结束回合',!bs.ap?'gold':'')}${button('commit',skill?'施放':'前往','gold')}</div></div>`
  $('commit').disabled=!plan?.ok

@@ -11,6 +11,10 @@ const waves=[
  ['守林者降临',[[2,260],[5,106],[6,124],[4,101]]]
 ]
 export const waveCount=waves.length
+export function movePP(id){
+ const table={cast:10,blast:6,bridge:8,emberburst:5,frostfield:5,voltmark:6,gustpull:7,quake:5,dash:8,shield:6,heal:6,tideguard:6,stoneguard:6,moonheal:5,basic:Infinity}
+ return table[id] ?? 8
+}
 export function encounter(kind,catalog,hidden=false){
  const wave=Number(kind.split('-')[1])
  const survival=kind.startsWith('survival-')

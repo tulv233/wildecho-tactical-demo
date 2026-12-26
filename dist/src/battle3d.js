@@ -11,6 +11,11 @@ const wet = t => t === 'water' || t === 'river';
 const support = s => ['heal','shield','tideguard','stoneguard','moonheal'].includes(s.id) || s.role === 'support' || s.effect === 'heal' || s.effect === 'shield';
 const no = text => ({ok:false, text, damage:0, hits:[]});
 const fireDamage = 8;
+// A familiar PP budget gives every move a readable long-term limit while the
+// tactical layer still keeps its once-per-round action economy. Basic attacks
+// stay unlimited so the player is never soft-locked by an empty loadout.
+const defaultPP = id => ({cast:10, blast:6, bridge:8, emberburst:5, frostfield:5, voltmark:6, gustpull:7, quake:5, dash:8,
+  shield:6, heal:6, tideguard:6, stoneguard:6, moonheal:5, basic:Infinity}[id] ?? 8);
 // Positions are world coordinates. The combat rectangle follows the encounter,
 // while the shared field, scenery and exploration player stay in place.
 export function createTacticalBattle({
@@ -111,7 +116,7 @@ export function createTacticalBattle({
     mesh.position.set(p.x,height(p),p.z);
     mesh.visible=d.hp>0;
     battleGroup.add(mesh);
-    state.units.push({...d,team,ref:d,mesh,avatar,bonuses:d.bonuses||{},used:new Set(),stunned:0,immune:false,
+    state.units.push({...d,team,ref:d,mesh,avatar,bonuses:d.bonuses||{},pp:{},used:new Set(),stunned:0,immune:false,
       cover:false,shield:0,facing:{x:0,z:1},movePath:[],anim:0});
   }
   function animate(u,action) {
@@ -204,6 +209,8 @@ export function createTacticalBattle({
     s.role ||= support(s) ? 'support' : 'attack';
     s.range=Number(s.range ?? ({basic:1,dash:6,quake:5,bridge:4,emberburst:7,frostfield:6,gustpull:7,voltmark:7}[s.id] ?? 4));
     s.damage=Number(s.damage ?? u.atk ?? 20);
+    s.maxPP=Number(s.maxPP ?? defaultPP(s.id));
+    s.pp=u.pp[s.key] ?? s.maxPP;
     return s;
   }
   function targetFor(s,pos,u) {
@@ -217,7 +224,7 @@ export function createTacticalBattle({
   }
   function invalid(u,s,p) {
     if (!canAct(u)) return '没有可行动的伙伴';
-    if (s.id!=='basic' && u.used.has(s.key || s.id)) return '本回合该技能已使用';
+    if (s.id!=='basic' && (u.used.has(s.key || s.id) || (u.pp[s.key || s.id] ?? defaultPP(s.id)) <= 0)) return u.used.has(s.key || s.id) ? '本回合该技能已使用' : '招式 PP 已耗尽';
     if (state.ap<s.cost) return '行动点不足';
     if (!p || !inBounds(p.x,p.z)) return '目标不在战斗范围内';
     if (distance(at(u),p)>s.range) return '目标超出技能范围';
@@ -399,6 +406,7 @@ export function createTacticalBattle({
     if (!result.ok) return false;
     const p=result.pos;
     state.ap-=s.cost;
+    if (s.id!=='basic') u.pp[s.key || s.id]=Math.max(0,(u.pp[s.key || s.id] ?? s.maxPP)-1);
     if (s.id!=='basic') u.used.add(s.key || s.id);
     animate(u,'attack');
     if (s.id==='dash') {
