@@ -156,6 +156,12 @@ export function createTacticalBattle({
       u.anim+=dt;
       updateCreatureAvatar(u.avatar,now,dt);
       updateTravel(u,dt);
+      const ring=u.avatar?.userData?.ring;
+      if (ring?.material?.color) {
+        const statusColor=u.stunned ? '#b8f1ff' : u.shield>0 ? '#9be7ff' : (u.team==='enemy' ? '#ff4255' : colors[u.type] || '#8ef0be');
+        ring.material.color.set(statusColor);
+        ring.scale.setScalar(u.stunned ? 1.16 : u.shield>0 ? 1.08 : 1);
+      }
       if (u.avatar.userData.state==='attack' && u.anim>=.28) animate(u,'idle');
       u.mesh.userData.state=u.avatar.userData.state;
     }
@@ -276,6 +282,7 @@ export function createTacticalBattle({
     }
     const affinity=s.id==='quake'?'岩':s.element;
     if (affinity && t.weak===affinity) { damage*=2; notes.push('效果拔群 ×2'); }
+    else if (affinity && t.resist===affinity) { damage*=.5; notes.push('效果减弱 ×0.5'); }
     if (t.armor===true) {
       if (a.z>b.z && Math.abs(a.x-b.x)<a.z-b.z) { damage*=.2; notes.push('正面减伤 80%'); }
       else notes.push('侧后破甲');

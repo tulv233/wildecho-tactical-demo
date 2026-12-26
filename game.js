@@ -419,7 +419,9 @@ function renderBattle(){
  const plan=b.pos?tacticalBattle.check(skill,b.pos):null
  const preview=plan?.text||(!bs.ap?'行动点已用完，请结束回合':skill?'点击单位或地面选定落点':'点击绿格移动 · 选技能预览 · 点击敌人锁定')
  const status=bs.ap+' / '+bs.maxAP+' AP'
- const skillDetail=skill?`${skill.icon} ${skill.name}　${skill.element||'无属性'} · 威力 ${skill.damage||'—'} · ${skill.range} 格 · PP ${skill.pp===Infinity?'∞':skill.pp+'/'+skill.maxPP} · ${skill.desc}${skill.environment?' · '+skill.environment:''}`:''
+ const target=skill&&b.targetId?bs.units.find(v=>v.id===b.targetId):null
+ const matchup=skill?.element&&target?(target.weak===skill.element?'效果拔群 ×2':target.resist===skill.element?'效果减弱 ×0.5':'通常伤害'):''
+ const skillDetail=skill?`${skill.icon} ${skill.name}　<span class="move-category">${skill.category||'战术'}</span>　${skill.element||'无属性'} · 威力 ${skill.damage||'—'} · ${skill.range} 格 · PP ${skill.pp===Infinity?'∞':skill.pp+'/'+skill.maxPP} · ${skill.desc}${skill.environment?' · '+skill.environment:''}${matchup?' · <b class="matchup '+(matchup.includes('拔群')?'strong':'resist')+'">'+matchup+'</b>':''}`:''
  el.classList.remove('hidden')
  el.innerHTML=`<div class="turn"><b>${b.title}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat|| (u.type==='敌'?'':getCreatureProfile(u).passiveLabel)}</span></div>
  <div class="dock"><div class="notice">${b.logs[0]||'绿色为移动范围，橙色路径经过火焰。'}</div>
@@ -518,7 +520,7 @@ function updateHUD(){
  const l=LEVELS[state.currentLevel-1]
  $('questText').textContent=l?l.title+' · '+(state.route?'前往对岸晶洞领取奖励':l.goal):'回响生存 · 第 '+state.survival.wave+' / 5 波'
  $('questProgress').style.width=(l?Math.max(8,state.levelProgress):state.survival.wave*20)+'%'
- $('roster').innerHTML=state.creatures.map(c=>{const moves=(c.skills||[]).map((_,i)=>skillFor(c,i).name).join(' · ');const profile=getCreatureProfile(c);return `<button title="${c.name}　${c.type}系　${profile.role||''}　${moves}" data-element="${c.type}" class="creature-card ${c.id===state.activeId?'active':''}" data-id="${c.id}"><div class="creature-top">${c.icon} <b>${c.name}</b></div><div class="creature-type">${c.type}系 · ${profile.role||'伙伴'}</div><div class="mini-bar"><span style="width:${c.hp/c.maxHp*100}%;background:${c.color}"></span></div><div class="creature-level">Lv.${c.level} · ${c.xp} XP</div><div class="bond-line">${bondHearts(c)}</div></button>`}).join('')+(state.currentLevel===4?button('edit','编队'):'')
+ $('roster').innerHTML=state.creatures.map(c=>{const moves=(c.skills||[]).map((_,i)=>skillFor(c,i));const moveNames=moves.map(s=>s.name).join(' · ');const moveIcons=moves.map(s=>`<span title="${s.name}">${s.icon}</span>`).join('');const profile=getCreatureProfile(c);return `<button title="${c.name}　${c.type}系　${profile.role||''}　${moveNames}" data-element="${c.type}" class="creature-card ${c.id===state.activeId?'active':''}" data-id="${c.id}"><div class="creature-top">${c.icon} <b>${c.name}</b></div><div class="creature-type">${c.type}系 · ${profile.role||'伙伴'}</div><div class="mini-bar"><span style="width:${c.hp/c.maxHp*100}%;background:${c.color}"></span></div><div class="creature-level">Lv.${c.level} · ${c.xp} XP</div><div class="creature-moves" aria-label="四个招式">${moveIcons}</div><div class="bond-line">${bondHearts(c)}</div></button>`}).join('')+(state.currentLevel===4?button('edit','编队'):'')
  $('roster').querySelectorAll('[data-id]').forEach(x=>x.onclick=()=>{state.activeId=x.dataset.id;const c=active();showToast(c.name+' · '+getCreatureProfile(c).passiveLabel);updateHUD()})
  const edit=$('roster').querySelector('#edit');if(edit)edit.onclick=()=>{if(!state.crossing)manage(()=>{})}
 }
@@ -543,7 +545,7 @@ function drawLabels(){
  const m=bs?a.mesh:a,p=project(m.position,bs?1.65:1.93)
  const enemy=bs&&a.team==='enemy'
  const locked=bs&&(enemy?a.id===b.targetId:a===bs.selected)
- const txt=bs?(enemy?a.name+' '+a.hp+' 弱'+a.weak+(a.stunned?' ❄'+a.stunned:''):a.name):a.userData.label
+ const txt=bs?(enemy?a.name+' '+a.hp+' 弱'+(a.weak||'—')+(a.resist?' 抗'+a.resist:'')+(a.stunned?' ❄'+a.stunned:''):a.name):a.userData.label
  if(txt!==el.textContent)el.textContent=txt
  el.className='tag'+(enemy?' foe':'')+(locked?' locked':'')
  const w=el.offsetWidth

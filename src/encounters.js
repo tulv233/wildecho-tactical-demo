@@ -27,9 +27,10 @@ export function encounter(kind,catalog,hidden=false){
  final:['遗迹营救',hidden?[[2,144]]:[[2,192],[0,93],[1,95]]]
  }
  const [title,list]=survival?waves[wave-1]:story[kind]
+ const resist=['水','雷','火','火','岩','冰','水'];
  const enemies=list.map(([i,hp],n)=>({...catalog[i], id:kind+'-'+n,type:'敌',hp,maxHp:hp,
   name:survival&&wave===5&&n===0?'森林领主':catalog[i].name,
-  weak:['雷','火','水','雷','冰','岩','火'][i],armor:i===3,
+  weak:['雷','火','水','雷','冰','岩','火'][i],resist:survival ? undefined : resist[i],armor:i===3,
   range:[2,1,4,1,5,4,1][i],atk:catalog[i].atk+(survival?(wave-1)*3:0)}))
  return {title:survival?`第 ${wave}/${waveCount} 波 · ${title}`:title,enemies}
 }
