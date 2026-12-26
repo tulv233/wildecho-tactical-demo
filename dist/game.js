@@ -310,6 +310,7 @@ function recruit(method){
  const bonusByMethod={喂养:{supportPower:4},救助:{damageReduction:.04},挑战:{basicPower:4}}
  c.bond=bondByMethod[method]||1;c.bondMethod=method;c.bondStory=storyByMethod[method]||'它开始记住你的气息。'
  c.recruitTrait=traitByMethod[method]||'初见倾向';c.bonuses={...(c.bonuses||{}),...(bonusByMethod[method]||{})}
+ record('routes','初遇 · '+method+' · '+c.name)
  spawnRecruitEffect(a,c.color);a.visible=false;state.creatures.push(c);state.activeId=c.id;record('seen',c.id)
  const third={brookit:'voltkit',voltkit:'brookit',galeowl:'mossback'}[c.id]
  const support=cloneCreature(third);support.bond=1;support.bondMethod='营地支援';state.creatures.push(support)
