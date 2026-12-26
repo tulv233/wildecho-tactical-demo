@@ -265,11 +265,21 @@ function showFinalApproach(){
 }
 function showWildChoice(a){
  const c=creatureCatalog[a.userData.creatureId],p=getCreatureProfile(c)
- const action=({brookit:'喂养',voltkit:'救助',galeowl:'挑战'})[c.id]
- const text={喂养:'它盯着你包里的清凉果。',救助:'细枝缠住了它的尾巴，焰芽能烧断细枝。',挑战:'一只掠徒冲进了巢穴，帮它击退掠徒。'}[action]
- dialog('01　 /　 野生伙伴',c.icon+' '+c.name,`<p>${text}</p><p>${p.passive} · ${p.passiveLabel}　 /　 ${c.explore}</p>`,button('leave','离开','secondary')+button('observeWild','观察')+button({喂养:'feedWild',救助:'rescueWild',挑战:'challengeWild'}[action],action,'gold'))
- $('leave').onclick=close;$('observeWild').onclick=()=>modal.querySelector('p').textContent=c.desc+' '+p.guide.approach
- modal.querySelector('.gold').onclick=()=>{close();state.wild=a;if(action==='挑战')startBattle('level1-wild');else recruit(action)}
+ const recommended=({brookit:'喂养',voltkit:'救助',galeowl:'挑战'})[c.id]
+ const methodText={
+  喂养:'分享清凉果，先建立亲和关系。',
+  救助:'解决它眼前的困境，让它记住你的保护。',
+  挑战:'接受一场公平的战斗，让它认可你的勇气。'
+ }
+ const methodButtons=['喂养','救助','挑战'].map(method=>`<button class="btn ${method===recommended?'gold':'secondary'}" data-recruit-method="${method}">${method}${method===recommended?' · 推荐':''}</button>`).join('')
+ dialog('01　 /　 野生伙伴',c.icon+' '+c.name,`<p data-wild-readout>${methodText[recommended]}</p><p>${p.passive} · ${p.passiveLabel}　 /　 ${c.explore}</p><p class="bond-line">三种方式都会留下不同的伙伴倾向。观察后再决定。</p>`,button('leave','离开','secondary')+button('observeWild','观察')+methodButtons)
+ $('leave').onclick=close
+ $('observeWild').onclick=()=>modal.querySelector('[data-wild-readout]').textContent=c.desc+' '+p.guide.approach
+ modal.querySelectorAll('[data-recruit-method]').forEach(choice=>choice.onclick=()=>{
+  const method=choice.dataset.recruitMethod
+  close();state.wild=a
+  if(method==='挑战')startBattle('level1-wild');else recruit(method)
+ })
 }
 function spawnRecruitEffect(actor,color){
  const group=new THREE.Group();group.position.copy(actor.position);group.position.y+=.25
