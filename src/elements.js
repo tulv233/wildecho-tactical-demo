@@ -2,22 +2,20 @@
 const BLOCKED = new Set(['river', 'block', 'rock', 'vine', 'gap']);
 const COVER = new Set(['rock', 'block', 'vine']);
 const key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
-const coords = (value) => {
-  if (typeof value === 'string') return value.split(',').map(Number);
-  return [Math.round(value?.x || 0), Math.round(value?.z || 0)];
-};
-const unique = (values) => [...new Set(values)];
-const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
-const radiusCells = (center, radius) => {
+const coords = cell => cell.split(',').map(Number);
+const point = pos => ({ x: Math.round(pos.x), z: Math.round(pos.z) });
+const onWater = value => value === 'water' || value === 'river';
+const flammable = value => ['', 'grass', 'vegetation', 'vine', 'fire'].includes(value);
+const anywhere = () => true;
+const radiusCells = (center, radius, inBounds) => {
   const cells = [];
-  for (let x = center.x - radius; x <= center.x + radius; x += 1) {
-    for (let z = center.z - radius; z <= center.z + radius; z += 1) {
-      if (Math.hypot(x - center.x, z - center.z) <= radius + 0.25) cells.push(key(x, z));
+  for (let x = center.x - radius; x <= center.x + radius; x++) {
+    for (let z = center.z - radius; z <= center.z + radius; z++) {
+      if (inBounds(x, z) && Math.hypot(x - center.x, z - center.z) <= radius + 0.25) cells.push(key(x, z));
     }
   }
   return cells;
 };
-const positions = (units) => units.map((unit) => ({ unit, x: Math.round(unit.x), z: Math.round(unit.z) }));
 const bresenham = (a, b) => {
   let x0 = a.x; let z0 = a.z; const x1 = b.x; const z1 = b.z;
   const cells = [];
@@ -33,188 +31,228 @@ const bresenham = (a, b) => {
   return cells;
 };
 
+// Trace identical cells when firing in either direction, in near-to-far order.
+function ray(a, b) {
+  const start = point(a), end = point(b);
+  if (start.x > end.x || (start.x === end.x && start.z > end.z)) {
+    return bresenham(end, start).slice(0, -1).reverse();
+  }
+  return bresenham(start, end).slice(0, -1);
+}
+
 export function createField(seed = {}) {
   const field = {
     cells: new Map(),
     fireTurns: new Map(),
     fireUnderlay: new Map(),
+    covers: new Map(),
     version: 0,
     get(x, z) { return this.cells.get(key(x, z)) || ''; },
+    remaining(x, z) { return this.fireTurns.get(key(x, z)) || 0; },
+    durability(x, z) { return this.covers.get(key(x, z))?.charges || 0; },
     set(x, z, value = '') {
-      const cell = key(x, z); const next = value || '';
-      const previous = this.cells.get(cell) || '';
-      if (previous === next) return previous;
-      if (!next) this.cells.delete(cell); else this.cells.set(cell, next);
-      if (next === 'fire') {
-        if (previous !== 'fire') {
-          this.fireUnderlay.set(cell, previous === 'vine' ? '' : (previous || 'grass'));
-          this.fireTurns.set(cell, 3);
-        }
+      const cell = key(x, z), previous = this.get(x, z);
+      if (previous === value) return previous;
+      if (value) this.cells.set(cell, value);
+      else this.cells.delete(cell);
+      this.covers.delete(cell);
+      if (value === 'fire') {
+        this.fireUnderlay.set(cell, previous === 'vine' ? '' : previous);
+        this.fireTurns.set(cell, 3);
       } else {
-        this.fireTurns.delete(cell); this.fireUnderlay.delete(cell);
+        this.fireTurns.delete(cell);
+        this.fireUnderlay.delete(cell);
       }
-      this.version += 1;
-      return next;
+      this.version++;
+      return value;
     },
-    walk(x, z) {
-      return !BLOCKED.has(this.get(x, z));
-    },
-    blocked(a, b) {
-      const start = { x: Math.round(a.x), z: Math.round(a.z) };
-      const end = { x: Math.round(b.x), z: Math.round(b.z) };
-      const cells = bresenham(start, end);
-      cells.pop();
-      return cells.some((cell) => COVER.has(this.cells.get(cell) || ''));
+    walk(x, z) { return !BLOCKED.has(this.get(x, z)); },
+    blocker(a, b) { return ray(a, b).find(cell => COVER.has(this.cells.get(cell))); },
+    blocked(a, b) { return !!this.blocker(a, b); },
+    hitCover(a, b) {
+      // Permanent scenery can shield a player-built barricade behind it.
+      const cell = this.blocker(a, b), cover = this.covers.get(cell);
+      if (!cover) return false;
+      if (--cover.charges === 0) this.set(...coords(cell), cover.base);
+      else this.version++;
+      return true;
     },
     reset(nextSeed = {}) {
-      this.cells.clear(); this.fireTurns.clear(); this.fireUnderlay.clear();
-      for (const [cell, value] of Object.entries(nextSeed || {})) if (value) this.cells.set(cell, value);
-      this.version += 1;
-      return this;
+      this.cells.clear();
+      this.fireTurns.clear();
+      this.fireUnderlay.clear();
+      this.covers.clear();
+      return this.inherit(nextSeed);
     },
     inherit(previous) {
-      const source = previous?.cells instanceof Map ? previous.cells : new Map(Object.entries(previous || {}));
-      for (const [cell, value] of source) if (value) this.cells.set(cell, value);
-      this.version += 1;
+      const source = previous?.cells instanceof Map ? previous.cells : Object.entries(previous || {});
+      for (const [cell, value] of source) {
+        if (!value) continue;
+        this.set(...coords(cell), value);
+        if (value === 'fire') {
+          this.fireTurns.set(cell, previous.fireTurns?.get(cell) ?? 3);
+          this.fireUnderlay.set(cell, previous.fireUnderlay?.get(cell) ?? '');
+        }
+        const cover = previous.covers?.get(cell);
+        if (cover) this.covers.set(cell, { ...cover });
+        else this.covers.delete(cell);
+      }
+      this.version++;
       return this;
     },
     tick() {
-      let changed = false;
-      for (const [cell, turns] of [...this.fireTurns.entries()]) {
-        const remaining = turns - 1;
-        if (remaining > 0) this.fireTurns.set(cell, remaining);
+      for (const [cell, turns] of this.fireTurns) {
+        if (turns <= 1) this.set(...coords(cell), this.fireUnderlay.get(cell) || '');
         else {
-          const [x, z] = cell.split(',').map(Number);
-          const underlay = this.fireUnderlay.has(cell) ? this.fireUnderlay.get(cell) : 'grass';
-          this.fireTurns.delete(cell); this.fireUnderlay.delete(cell);
-          if (this.cells.get(cell) === 'fire') {
-            if (underlay) this.cells.set(cell, underlay);
-            else this.cells.delete(cell);
-          }
+          this.fireTurns.set(cell, turns - 1);
+          this.version++;
         }
-        changed = true;
       }
-      if (changed) this.version += 1;
       return this;
     },
   };
   field.reset(seed);
 
-  const setCell = (x, z, value, preview) => {
-    if (preview) return;
-    const cell = key(x, z); const old = field.get(x, z);
-    if (value === 'fire' && old !== 'fire') field.fireUnderlay.set(cell, old === 'vine' ? '' : (old || 'grass'));
-    field.set(x, z, value);
-    if (value === 'fire') field.fireTurns.set(cell, 3);
-  };
-  const hitsForCells = (cells, units, damage = 0, stun = false) => {
-    const cellsSet = new Set(cells); const hits = [];
-    for (const { unit, x, z } of positions(units)) {
-      if (!cellsSet.has(key(x, z))) continue;
-      hits.push({ id: unit.id, damage, stun: Boolean(stun), x, z });
-    }
-    return hits;
-  };
-  const occupied = (units) => new Set(positions(units).map(({ x, z }) => key(x, z)));
-
-  field.react = function react(element, a, b, units = [], preview = false) {
-    const caster = { x: Math.round(a.x), z: Math.round(a.z) };
-    const target = { x: Math.round(b.x), z: Math.round(b.z) };
-    const allUnits = Array.isArray(units) ? units : [];
-    const write = (x, z, value) => setCell(x, z, value, preview);
-    let hits = []; let text = '';
+  field.react = function react(element, a, b, units = [], preview = false, options = {}) {
+    const { inBounds = anywhere, occupied = [], evolved = false } = options;
+    const caster = point(a), target = point(b), origin = key(target.x, target.z);
+    if (!inBounds(target.x, target.z)) return { hits: [], text: '目标超出范围。' };
+    const enemies = units.map(unit => ({ id: unit.id, ...point(unit) }));
+    const taken = new Set([...occupied, ...enemies, caster].map(u => key(u.x, u.z)));
+    const area = radius => radiusCells(target, radius, inBounds);
+    // The named fourth skills use the same elemental rules as the starter
+    // casts, with a slightly wider tactical footprint. This keeps every
+    // skill discoverable through the shared terrain system.
+    const skillRadius = (base, upgraded = base) =>
+      options.skillId === 'emberburst' ? 2 : options.skillId === 'frostfield' ? 2 : (evolved ? upgraded : base);
+    const terrain = cell => field.cells.get(cell) || '';
+    const write = (cell, value, turns = 3) => {
+      if (preview) return;
+      field.set(...coords(cell), value);
+      if (value === 'fire' && turns > field.fireTurns.get(cell)) {
+        field.fireTurns.set(cell, turns);
+        field.version++;
+      }
+    };
+    const affected = (cells, damage) => enemies.filter(u => cells.has(key(u.x, u.z)))
+      .map(u => ({ ...u, damage, stun: true }));
+    let hits = [], text = '';
     if (element === '水') {
-      const cells = radiusCells(target, 2);
-      for (const cell of cells) {
-        const [x, z] = coords(cell); const old = field.get(x, z);
-        if (old === 'fire' || old === 'vine' || old === 'grass' || old === 'vegetation' || old === '') write(x, z, 'water');
-      }
-      text = '积水铺开，火焰和藤蔓被水势压制。';
+      const wet = area(evolved ? 3 : 2).filter(cell => ['', 'grass', 'vegetation', 'fire'].includes(terrain(cell)));
+      for (const cell of wet) write(cell, 'water');
+      text = wet.length ? `制造 ${wet.length} 格积水，浇灭范围内的火焰。` : '附近没有可以蓄水的地面。';
     } else if (element === '雷') {
-      const origin = key(target.x, target.z);
-      const isWater = (cell) => ['water', 'river'].includes(field.cells.get(cell) || '');
-      const connected = new Set(); const queue = [origin];
-      while (queue.length) {
-        const cell = queue.shift(); if (connected.has(cell) || !isWater(cell)) continue;
-        connected.add(cell); const [x, z] = coords(cell);
-        for (const next of [key(x + 1, z), key(x - 1, z), key(x, z + 1), key(x, z - 1)]) if (!connected.has(next)) queue.push(next);
+      const connected = new Set();
+      if (onWater(terrain(origin))) connected.add(origin);
+      // A Set iterator visits additions in insertion order, without duplicate cells.
+      for (const cell of connected) {
+        const [x, z] = coords(cell);
+        for (const [nx, nz] of [[x+1,z], [x-1,z], [x,z+1], [x,z-1]]) {
+          const next = key(nx, nz);
+          if (inBounds(nx, nz) && onWater(terrain(next))) connected.add(next);
+        }
       }
-      if (connected.size) {
-        hits = hitsForCells([...connected], allUnits, 30, true);
-        text = `雷电沿连通积水传导，${hits.length} 个单位被麻痹。`;
-      } else text = '雷光落地，但目标附近没有连通积水。';
+      const damage = 30 + (options.chainDamage || 0) + (evolved ? 12 : 0);
+      hits = affected(connected, damage);
+      text = connected.size ? `水面传导，${hits.length} 个敌人各受 ${damage} 点额外伤害并麻痹。` : '目标脚下无水，无法传导。';
     } else if (element === '冰') {
-      const cells = radiusCells(target, 3);
-      const frozen = cells.filter((cell) => ['water', 'river'].includes(field.cells.get(cell) || ''));
-      for (const cell of frozen) { const [x, z] = coords(cell); write(x, z, 'ice'); }
-      hits = hitsForCells(cells, allUnits, 18, true);
-      text = frozen.length ? '冰霜冻结河面，形成新的通路。' : '冰霜命中旱地，短暂冻结目标。';
+      const cells = area(skillRadius(3, 3)), frozen = cells.filter(cell => onWater(terrain(cell)));
+      for (const cell of frozen) write(cell, 'ice');
+      if (!options.bridgeOnly) hits = affected(new Set(cells), 18);
+      text = frozen.length ? `冻结 ${frozen.length} 格水面，形成通路。` : '附近没有水面。';
+      if (hits.length) text += `冻住 ${hits.length} 个敌人。`;
     } else if (element === '火') {
-      const cells = radiusCells(target, 1);
-      for (const cell of cells) {
-        const [x, z] = coords(cell); const old = field.get(x, z);
-        if (old === 'vegetation' || old === 'grass' || old === 'vine' || old === '' || old === 'fire') write(x, z, 'fire');
-      }
-      text = '火焰点燃植被，燃烧区域将持续影响单位。';
+      const turns = 3 + (options.fireTurns || 0);
+      const burning = area(skillRadius(1, 2)).filter(cell => flammable(terrain(cell)));
+      for (const cell of burning) write(cell, 'fire', turns);
+      text = burning.length ? `点燃 ${burning.length} 格地面，持续 ${turns} 回合。` : '附近没有可点燃的地面。';
     } else if (element === '风') {
-      const dx = target.x - caster.x; const dz = target.z - caster.z;
-      const horizontal = Math.abs(dx) >= Math.abs(dz); const sx = horizontal ? Math.sign(dx || 1) : 0; const sz = horizontal ? 0 : Math.sign(dz || 1);
-      const occupiedCells = occupied(allUnits); const targetUnit = allUnits.find((unit) => key(unit.x, unit.z) === key(target.x, target.z));
-      let nx = target.x; let nz = target.z;
-      if (targetUnit) {
-        for (let step = 0; step < 2; step += 1) {
-          const px = nx + sx; const pz = nz + sz; const cell = key(px, pz);
-          if (!field.walk(px, pz) || occupiedCells.has(cell)) break;
-          nx = px; nz = pz;
-        }
-        hits.push({ id: targetUnit.id, damage: 0, stun: false, x: nx, z: nz });
-      }
-      const firePath = [];
-      for (let step = 0; step <= 4; step += 1) {
-        const px = target.x + sx * step; const pz = target.z + sz * step; const cell = key(px, pz);
-        // Wind-driven flame stops at solid terrain instead of overwriting a rock,
-        // river, vine, or other impassable cell.
-        if (step > 0 && !field.walk(px, pz)) break;
-        if (field.get(px, pz) === 'fire' || (step === 0 && field.get(caster.x, caster.z) === 'fire')) firePath.push(cell);
-        if (firePath.length) {
-          write(px, pz, 'fire');
-          for (const { unit, x, z } of positions(allUnits)) {
-            if (x !== px || z !== pz) continue;
-            const existing = hits.find((hit) => hit.id === unit.id);
-            if (existing) existing.damage = Math.max(existing.damage || 0, 35);
-            else hits.push({ id: unit.id, damage: 35, stun: false, x, z });
-          }
+      const dx = target.x - caster.x, dz = target.z - caster.z;
+      if (!dx && !dz) return { hits: [], text: '请指定风向。' };
+      const sx = Math.abs(dx) >= Math.abs(dz) ? Math.sign(dx) : 0;
+      const sz = sx ? 0 : Math.sign(dz);
+      const power = 2 + (options.push || 0) + (evolved ? 1 : 0);
+      const victim = enemies.find(u => key(u.x, u.z) === origin);
+      const path = [origin];
+      let { x, z } = target;
+      if (victim) {
+        for (let step = 0; step < power; step++) {
+          const nx = x + sx, nz = z + sz;
+          if (!inBounds(nx, nz) || !field.walk(nx, nz) || taken.has(key(nx, nz))) break;
+          x = nx;
+          z = nz;
+          path.push(key(x, z));
         }
       }
-      if (targetUnit && firePath.includes(key(nx, nz))) {
-        const existing = hits.find((hit) => hit.id === targetUnit.id);
-        if (existing) existing.damage = Math.max(existing.damage || 0, 35);
+
+      // Compute the entire flame trail before writing it. A pushed enemy can
+      // cross several burning tiles, but receives a single burst per gust.
+      const flames = new Set();
+      let carryingFire = false;
+      for (const cell of [key(caster.x, caster.z), ...ray(caster, target)]) {
+        const value = terrain(cell);
+        if (!flammable(value)) carryingFire = false;
+        else if (value === 'fire') carryingFire = true;
       }
-      text = firePath.length ? '风压推动目标，火势沿风向扩散。' : '风压推动目标两格。';
+      for (let step = 0; step <= Math.max(4, power); step++) {
+        const px = target.x + sx * step, pz = target.z + sz * step;
+        if (!inBounds(px, pz)) break;
+        const cell = key(px, pz), value = terrain(cell);
+        if (!field.walk(px, pz)) break;
+        if (!flammable(value)) carryingFire = false;
+        else if (value === 'fire') carryingFire = true;
+        if (carryingFire) flames.add(cell);
+      }
+      if (victim) {
+        hits.push({ id: victim.id, x, z, damage: path.some(cell => flames.has(cell)) ? 35 : 0, stun: false });
+      }
+      for (const enemy of enemies) {
+        if (enemy !== victim && flames.has(key(enemy.x, enemy.z))) hits.push({ ...enemy, damage: 35, stun: false });
+      }
+      for (const cell of flames) write(cell, 'fire');
+      if (victim) text = path.length > 1 ? `击退 ${path.length - 1} 格。` : '目标身后有阻挡。';
+      if (flames.size) text += `火势顺风蔓延，波及 ${hits.filter(h => h.damage).length} 个敌人。`;
+      if (!text) text = '风向上没有敌人或火源。';
     } else if (element === '岩') {
-      const old = field.get(target.x, target.z);
-      if (old === 'rock') { if (!preview) field.set(target.x, target.z, ''); text = '岩石障碍被移开。'; }
-      else if (field.walk(target.x, target.z)) { write(target.x, target.z, 'rock'); text = '岩石掩体在空地升起，阻挡远程射线。'; }
-      else text = '这里无法建立掩体。';
+      const old = terrain(origin);
+      if (old === 'rock') {
+        write(origin, field.covers.get(origin)?.base || '');
+        text = '岩石障碍被移开。';
+      } else if (!taken.has(origin) && field.walk(target.x, target.z)) {
+        const charges = 1 + (options.coverCharges || 0);
+        const base = old === 'fire' ? field.fireUnderlay.get(origin) : old;
+        write(origin, 'rock');
+        if (!preview) field.covers.set(origin, { charges, base });
+        text = (old === 'fire' ? '扑灭火焰。' : '') + `岩石掩体可挡下 ${charges} 次远程攻击。`;
+      } else text = '这里无法建立掩体。';
     } else text = '没有发生元素反应。';
     return { hits, text };
   };
   return field;
 }
 
-// Compatibility layer used by the exploration scene. The tactical field is
-// also exposed as the small array-like state object the original demo used.
+// The exploration scene can use its original lists or the same coordinate
+// dictionary as createField. Derive lists from the field so timers, reactions
+// and destroyed barricades never leave stale tiles behind.
+const lists = { water: 'water', frozen: 'ice', burning: 'fire', cover: 'rock', vegetation: 'vegetation' };
 export function createElementState(seed = {}) {
   const cells = {};
   for (const [type, values] of Object.entries(seed || {})) {
-    if (!Array.isArray(values)) continue;
-    for (const value of values) cells[value] = type === 'vegetation' ? 'vegetation' : type;
+    if (Array.isArray(values)) {
+      for (const cell of values) cells[cell] = lists[type] || type;
+    } else if (type.includes(',')) cells[type] = values;
   }
   const field = createField(cells);
-  for (const type of ['water', 'frozen', 'burning', 'cover', 'vegetation']) field[type] = [];
-  for (const [cell, value] of field.cells.entries()) {
-    const bucket = value === 'ice' ? 'frozen' : value === 'fire' ? 'burning' : value === 'rock' ? 'cover' : value;
-    if (field[bucket]) field[bucket].push(cell);
+  for (const [name, type] of Object.entries(lists)) {
+    Object.defineProperty(field, name, {
+      enumerable: true,
+      get() { return [...field.cells].filter(([, value]) => value === type).map(([cell]) => cell); },
+      set(cells) {
+        const next = new Set(cells);
+        for (const cell of field[name]) if (!next.has(cell)) field.set(...coords(cell), '');
+        for (const cell of next) field.set(...coords(cell), type);
+      },
+    });
   }
   return field;
 }
@@ -224,18 +262,11 @@ export function resetElementState(seed = {}) {
 }
 
 export function inheritElementState(previous, seed = {}) {
-  const next = createElementState(seed);
-  if (previous?.cells instanceof Map) {
-    for (const [cell, value] of previous.cells.entries()) next.set(...cell.split(',').map(Number), value);
-  }
-  for (const type of ['water', 'frozen', 'burning', 'cover', 'vegetation']) {
-    next[type] = [...new Set([...(next[type] || []), ...((previous && previous[type]) || [])])];
-  }
-  return next;
+  return createElementState(seed).inherit(previous?.cells instanceof Map ? previous : createElementState(previous));
 }
 
 export function canTraverse(terrain, x, z) {
   if (terrain?.walk) return terrain.walk(Math.round(x), Math.round(z));
   const cell = key(x, z);
-  return !['water', 'river', 'rock', 'cover', 'vine', 'gap'].some(type => (terrain?.[type] || []).includes(cell));
+  return !['block', 'river', 'rock', 'cover', 'vine', 'gap'].some(type => (terrain?.[type] || []).includes(cell));
 }
