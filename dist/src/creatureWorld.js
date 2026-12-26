@@ -1,7 +1,24 @@
-// Low-poly creature actors for Wildecho V0.2.
-// Framework agnostic apart from THREE passed to the factory.
-const TYPE_COLOR = {火:'#ff7b61',水:'#63c9ff',雷:'#ffe272',冰:'#9be7ff',岩:'#c5a477',风:'#b5f4df',稀有:'#e7b8ff',fire:'#ff7b61',water:'#63c9ff',lightning:'#ffe272',ice:'#9be7ff',rock:'#c5a477',wind:'#b5f4df'};
+import { EVOLUTION_RULES } from './progression.js';
+
+const TYPE_COLOR = {火:'#ff7b61',水:'#63c9ff',雷:'#ffe272',冰:'#9be7ff',岩:'#c5a477',风:'#b5f4df',稀有:'#e7b8ff',敌:'#ad5764'};
+const TYPE_ALIAS = {fire:'火',water:'水',lightning:'雷',ice:'冰',rock:'岩',wind:'风',enemy:'敌'};
 export const MAX_PARTY_SIZE = 3;
+const traits = {
+  emberling: ['#ffd16a','余烬亲和','攻击燃烧区域内的目标时伤害 +8','warm','它在草丛间寻找干枝，尾巴上冒出星火。','它可以烧掉挡路的藤蔓。'],
+  brookit: ['#b7f3ff','潮涌','攻击湿地上的目标时伤害 +6','curious','它低下头，用角上的露水画出一圈涟漪。','它能制造积水，也能帮助队伍渡河。'],
+  voltkit: ['#fff7a5','静电尾','攻击湿地上的目标时伤害 +8','restless','它的尾巴掠过水面，几道电光沿着水波跳跃。','它能激活遗迹中的雷电机关。'],
+  frosthorn: ['#e1fbff','踏霜','在冰面上移动距离 +2 格','calm','它在河边轻轻跺脚，冰面上留下浅浅的蹄印。','它能把河面冻结成可通行的冰桥。'],
+  mossback: ['#d8e5ae','苔壳','每次受到的伤害 -4','steady','你靠近时，它把背壳转向你，壳上的小花晃了晃。','它可以移开岩石并制造掩体。'],
+  galeowl: ['#e6fff6','借风','移动距离 +1 格','playful','它乘着上升气流，轻松追上飞奔的伙伴。','它能跨越沟壑并把敌人推入危险区域。'],
+  moonhare: ['#f2d9ff','月听','感知隐藏通道','dreamy','月茸竖起长耳，静静听着遗迹深处的回声。','它能感知遗迹里的隐藏通道。']
+};
+export const CREATURE_PROFILES = Object.fromEntries(EVOLUTION_RULES.map(rule => {
+  const [accent, passive, passiveLabel, behavior, approach, explore] = traits[rule.from];
+  return [rule.from, { type:rule.type, accent, passive, passiveLabel, behavior,
+    evolution:rule.to, evolutionLabel:rule.name, evolutionLevel:rule.level,
+    guide:{approach, feed:'它接受了食物，再喂一次就能建立信任。', explore} }];
+}));
+const enemyProfile = {type:'敌', accent:'#ff555f', guide:{}};
 export const PRESET_TEAMS = {
   balanced: { label: '林间均衡', members: ['emberling', 'brookit', 'mossback'] },
   stormpath: { label: '暴雨连锁', members: ['brookit', 'voltkit', 'galeowl'] },
@@ -21,116 +38,252 @@ function part(THREE, geometry, material, x, y, z, parent) {
   parent.add(mesh);
   return mesh;
 }
-function makeGeometry(THREE, kind, scale) {
-  if (kind === 'body') return new THREE.IcosahedronGeometry(.62 * scale, 1);
-  if (kind === 'head') return new THREE.IcosahedronGeometry(.42 * scale, 1);
-  if (kind === 'ear') return new THREE.ConeGeometry(.18 * scale, .5 * scale, 5);
-  if (kind === 'horn') return new THREE.ConeGeometry(.12 * scale, .55 * scale, 6);
-  if (kind === 'wing') return new THREE.ConeGeometry(.3 * scale, .8 * scale, 4);
-  return new THREE.SphereGeometry(.2 * scale, 8, 6);
+
+export function getCreatureProfile(creature = {}) {
+  const type = creature.type || creature.element;
+  if (type === '敌' || type === 'enemy') return enemyProfile;
+  return CREATURE_PROFILES[creature.id] ||
+    Object.values(CREATURE_PROFILES).find(p => p.evolution === creature.id || p.type === (TYPE_ALIAS[type] || type)) ||
+    CREATURE_PROFILES.mossback;
 }
 
+// Build at a consistent local scale. The root holds the gameplay position and
+// ground ring. Only the inner rig bobs, so an attack never changes its cell.
 export function createCreatureAvatar(THREE, creature = {}, options = {}) {
-  const type = creature.type || creature.element || '岩';
-  const color = creature.color || TYPE_COLOR[type] || '#b7a18b';
-  // Compact silhouettes keep three companions readable in a small space.
+  const profile = getCreatureProfile(creature);
+  const type = profile.type, hostile = type === '敌';
+  const color = creature.color || TYPE_COLOR[type];
   const scale = options.scale || .78;
   const root = new THREE.Group();
-  root.name = `creature-${creature.id || creature.name || 'wild'}`;
-  root.userData = { creatureId: creature.id, type, isCreatureActor: true, state: 'idle', home: options.home?.clone?.() || new THREE.Vector3(), bob: Math.random() * Math.PI * 2, hp: creature.hp || creature.baseHp || 100, maxHp: creature.hp || creature.baseHp || 100, recruited: !!options.recruited, wild: !!options.wild, trust: options.trust || 0, interactionCount: 0, hitTime: 0, happyTime: 0 };
-  const bodyMat = mat(THREE, color, true);
-  const darkMat = mat(THREE, '#20332f');
-  const legMat = mat(THREE, '#29443d');
-  const body = part(THREE, makeGeometry(THREE, 'body', scale), bodyMat, 0, .86 * scale, 0, root);
-  // Short, separated legs keep the small silhouettes readable while giving
-  // walking creatures a clear two-beat gait.
-  const legL = part(THREE, new THREE.CylinderGeometry(.095 * scale, .12 * scale, .34 * scale, 5), legMat, -.22 * scale, .34 * scale, .12 * scale, root);
-  const legR = part(THREE, new THREE.CylinderGeometry(.095 * scale, .12 * scale, .34 * scale, 5), legMat, .22 * scale, .34 * scale, .12 * scale, root);
-  // Front-facing details use +Z so creatures face the player and the ranger consistently.
-  const head = part(THREE, makeGeometry(THREE, 'head', scale), bodyMat, 0, 1.45 * scale, .08 * scale, root);
-  // Keep the eyes just outside the head's +Z surface so the low-poly head
-  // cannot occlude the expressive face at small companion scales.
-  const eyeL = part(THREE, new THREE.SphereGeometry(.055 * scale, 8, 6), darkMat, -.16 * scale, 1.51 * scale, .47 * scale, root);
-  const eyeR = part(THREE, new THREE.SphereGeometry(.055 * scale, 8, 6), darkMat, .16 * scale, 1.51 * scale, .47 * scale, root);
-  const ears = [];
-  const wings = [];
-  const tailParts = [];
-  const earL = part(THREE, makeGeometry(THREE, 'ear', scale), bodyMat, -.22 * scale, 1.84 * scale, -.02 * scale, root); earL.rotation.z = -.32; ears.push(earL);
-  const earR = part(THREE, makeGeometry(THREE, 'ear', scale), bodyMat, .22 * scale, 1.84 * scale, -.02 * scale, root); earR.rotation.z = .32; ears.push(earR);
-  if (type === '岩' || type === 'rock') {
-    const shell = part(THREE, new THREE.DodecahedronGeometry(.47 * scale, 0), mat(THREE, '#6d7564'), 0, 1.1 * scale, .32 * scale, root);
-    shell.rotation.x = -.25;
-  } else if (type === '风' || type === 'wind') {
-    const wingL = part(THREE, makeGeometry(THREE, 'wing', scale), bodyMat, -.5 * scale, 1.05 * scale, .05, root); wingL.rotation.z = Math.PI / 2; wings.push(wingL);
-    const wingR = part(THREE, makeGeometry(THREE, 'wing', scale), bodyMat, .5 * scale, 1.05 * scale, .05, root); wingR.rotation.z = -Math.PI / 2; wings.push(wingR);
-  } else if (type === '冰' || type === 'ice') {
-    const horn = part(THREE, makeGeometry(THREE, 'horn', scale * 1.15), bodyMat, 0, 1.9 * scale, .25 * scale, root); horn.rotation.x = .25;
-    const tail = part(THREE, new THREE.ConeGeometry(.14 * scale, .5 * scale, 5), bodyMat, 0, .9 * scale, -.5 * scale, root); tail.rotation.x = -Math.PI / 2; tailParts.push(tail);
-  } else if (type === '雷' || type === 'lightning') {
-    const spark = part(THREE, new THREE.OctahedronGeometry(.2 * scale, 0), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2 }), .0, .55 * scale, .54 * scale, root);
-    spark.userData.isSpark = true;
-    const tail = part(THREE, new THREE.OctahedronGeometry(.16 * scale, 0), bodyMat, 0, .86 * scale, -.55 * scale, root); tail.rotation.z = .45; tailParts.push(tail);
-  } else if (type === '火' || type === 'fire') {
-    const flame = part(THREE, new THREE.ConeGeometry(.18 * scale, .55 * scale, 6), new THREE.MeshStandardMaterial({ color:'#ffcc63', emissive:'#ff704d', emissiveIntensity:1.8 }), 0, 1.25 * scale, .55 * scale, root); flame.rotation.x = Math.PI / 2;
-    const tail = part(THREE, new THREE.ConeGeometry(.22 * scale, .7 * scale, 6), new THREE.MeshStandardMaterial({ color:'#ff9b52', emissive:'#ff5b3d', emissiveIntensity:1.2 }), 0, .95 * scale, -.58 * scale, root); tail.rotation.x = -Math.PI / 2; tailParts.push(tail);
-  } else if (type === '水' || type === 'water') {
-    const droplet = part(THREE, new THREE.SphereGeometry(.17 * scale, 8, 8), new THREE.MeshStandardMaterial({ color, transparent:true, opacity:.82, emissive:color, emissiveIntensity:.4 }), .0, 1.92 * scale, .05, root);
-    droplet.scale.y = 1.35;
-    const fin = part(THREE, new THREE.ConeGeometry(.18 * scale, .58 * scale, 5), bodyMat, 0, .92 * scale, -.52 * scale, root); fin.rotation.x = -Math.PI / 2; tailParts.push(fin);
+  root.name = 'creature-' + (creature.id || creature.name || 'wild');
+  if (options.position) root.position.copy(options.position);
+  const model = new THREE.Group();
+  model.scale.setScalar(scale);
+  root.add(model);
+  const crown = new THREE.Group();
+  model.add(crown);
+  const base = mat(THREE, color, !hostile);
+  const dark = mat(THREE, hostile ? '#292535' : '#13293c');
+  const trim = mat(THREE, profile.accent, true);
+  const cream = mat(THREE, '#fff0ca');
+  const glow = new THREE.MeshBasicMaterial({ color: hostile ? '#ff4255' : profile.accent });
+  const shapes = {
+    ball: new THREE.IcosahedronGeometry(1, 1),
+    plate: new THREE.DodecahedronGeometry(1, 0),
+    tip: new THREE.ConeGeometry(1, 2, 5),
+    gem: new THREE.OctahedronGeometry(1),
+    slab: new THREE.BoxGeometry(2, 2, 2)
+  };
+  function add(shape, material, x,y,z, sx,sy,sz, parent=model) {
+    const mesh = part(THREE, shapes[shape], material, x,y,z,parent);
+    mesh.scale.set(sx,sy,sz);
+    return mesh;
   }
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(.76 * scale, .035 * scale, 8, 24), new THREE.MeshBasicMaterial({ color, transparent:true, opacity:.65 }));
-  ring.rotation.x = -Math.PI / 2; ring.position.y = .04; root.add(ring); root.userData.ring = ring; root.userData.parts = {body,head,ears,wings,tailParts,legs:[legL,legR]};
-  if (options.position) root.position.copy(options.position); else root.position.set(0, 0, 0);
-  return root;
+  const legs=[], ears=[], wings=[], tailParts=[], eyes=[];
+  const sides = [-1,1];
+  const armor = hostile && !!creature.armor;
+  const ranged = hostile && creature.range > 1;
+  const wide = armor || type === '岩';
+  const body = add(hostile ? 'plate' : 'ball',base, 0,.78,0, wide ? .71:.51,.56,wide ? .64:.54);
+  for (const s of sides) {
+    legs.push(add(hostile?'slab':'plate',hostile?dark:base, s*(wide ? .32:.23),.21,.08, wide ? .23:.17,.22,.23));
+  }
+  const head = new THREE.Group();
+  head.position.set(0, wide ? 1.25 : 1.37, wide ? .35 : .16);
+  model.add(head);
+  if (hostile) {
+    // A dark visor and pointed red eyes identify hostiles even without colour cues.
+    add('slab', dark, 0,0,0, .44,.27,.34, head);
+    add('plate', base, 0,.24,-.03, .55,.28,.45, head);
+    for (const s of sides) {
+      add('slab',glow, s*.19,.02,.35, .14,.043,.03,head).rotation.z=s*.29;
+      if (armor) {
+        add('plate',dark, s*.64,.89,0, .27,.44,.48);
+        add('slab',base, s*.65,.84,.4, .21,.38,.11);
+        add('tip',cream, s*.48,.34,-.03, .15,.33,.15,head).rotation.z=-s*.62;
+      } else if (!ranged) {
+        add('tip',cream, s*.32,-.31,.31, .09,.21,.09,head).rotation.x=Math.PI;
+        add('tip',dark, s*.46,.94,-.2, .17,.46,.17).rotation.z=-s*.5;
+      }
+    }
+    if (ranged) {
+      add('tip',dark,0,.5,-.08,.56,.44,.56,head).rotation.x=-.23;
+      add('slab',dark,.58,.8,.24,.048,.78,.048);
+      add('gem',glow,.58,1.7,.24,.16,.28,.16);
+    }
+    add('gem',glow,0,.71,.55,.15,.23,.12);
+  } else {
+    const fox = type === '火', owl = type === '风', hare = type === '稀有';
+    add('ball',base, 0,0,0, owl ? .62:.55,.5,.47,head);
+    add('ball',cream, 0,.78,.31, .37,.45,.27);
+    for (const s of sides) {
+      if (owl) add('ball',cream, s*.23,.01,.31, .26,.28,.16,head);
+      eyes.push(add('ball',dark,s*.214,.042,owl ? .46:.425,owl ? .105:.073,owl ? .14:.095,.06,head));
+      const spread = type==='水' ? 1.13 : type==='雷' ? .75 : owl ? .96 : .39;
+      const ear = add(hare ? 'ball' : 'tip', type==='水'||owl ? trim : base, s*.36,hare ? .54:.38,-.04, .19,hare ? .48:.33,.16,head);
+      ear.rotation.z = -s*spread;
+      ears.push(ear);
+      if (fox || hare || type === '雷') {
+        add('tip',type==='雷'?dark:cream, s*.38,.43,.05, .11,.23,.09,head).rotation.z=-s*spread;
+      }
+    }
+    add('gem',owl ? mat(THREE,'#f49e37') : dark, 0,-.093,.476, .085,owl ? .14:.059,.081,head);
+    switch(type) {
+      case '火':
+        tailParts.push(add('ball',trim,0,.92,-.61,.32,.35,.54));
+        add('tip',trim,0,1.21,-.95,.25,.42,.26).rotation.x=-.53;
+        for (const s of sides) add('tip',trim,s*.43,1.27,-.61,.29,.67,.3,crown).rotation.z=-s*.56;
+        break;
+      case '水':
+        add('gem',glow,0,.53,.21,.14,.28,.14,head);
+        for (const s of sides) {
+          tailParts.push(add('gem',trim,s*.21,.82,-.65,.25,.39,.19));
+          add('gem',trim,s*.52,1.32,-.27,.18,.68,.28,crown).rotation.z=-s*.5;
+        }
+        break;
+      case '雷':
+        add('slab',dark,0,.95,-.55,.075,.32,.074).rotation.x=-.63;
+        tailParts.push(add('gem',glow,0,1.35,-.8,.2,.4,.21));
+        for (const s of sides) {
+          add('gem',dark,s*.46,.91,.24,.15,.23,.12);
+          add('tip',trim,s*.48,1.46,-.32,.23,.69,.22,crown).rotation.z=-s*.48;
+        }
+        break;
+      case '冰':
+        add('gem',trim,0,.53,.27,.15,.34,.16,head);
+        for (const s of sides) {
+          add('gem',trim,s*.31,1.91,.25,.13,.49,.15,crown).rotation.z=-s*.44;
+          add('gem',glow,s*.51,1.87,.22,.082,.29,.11,crown).rotation.z=-s*.86;
+        }
+        break;
+      case '岩': {
+        const moss = mat(THREE,'#548c58');
+        add('plate',moss,0,1.05,-.31,.77,.74,.66);
+        add('gem',mat(THREE,'#ff9866'),0,1.8,-.35,.17,.26,.17);
+        for (const s of sides) {
+          add('plate',trim,s*.16,1.72,-.31,.22,.11,.16).rotation.z=s*.43;
+          add('gem',cream,s*.46,1.6,-.36,.27,.61,.32,crown).rotation.z=-s*.55;
+        }
+        break;
+      }
+      case '风':
+        for (const s of sides) {
+          const wing = new THREE.Group();
+          model.add(wing);
+          wing.position.set(s*.36,1.08,-.02);
+          wings.push(wing);
+          add('gem',base,s*.32,0,0,.49,.18,.34,wing);
+          add('gem',trim,s*.31,.02,-.22,.39,.15,.24,wing);
+          add('gem',trim,s*.56,1.39,-.45,.52,.13,.26,crown).rotation.z=s*.57;
+        }
+        break;
+      case '稀有':
+        add('ball',cream,0,.65,-.54,.29,.29,.29);
+        for (const s of sides) add('gem',trim,s*.29,2.05,.32,.13,.42,.13,crown).rotation.z=-s*.62;
+        break;
+    }
+  }
+  const badge = add('gem',glow,0,hostile?2.35:2.15,.27,.1,.15,.1);
+  badge.userData.baseY = badge.position.y;
+  badge.visible = hostile || !!options.wild;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(.7*scale,.038*scale,5,hostile?4:24),
+    new THREE.MeshBasicMaterial({color:hostile?'#ff4255':color,transparent:true,opacity:.65}));
+  ring.rotation.x=-Math.PI/2;
+  ring.position.y=.04;
+  root.add(ring);
+  const hp = creature.hp ?? creature.baseHp ?? 100;
+  root.userData = {
+    creatureId:creature.id, creatureName:creature.name, type:creature.type || creature.element || type,
+    isCreatureActor:true, hostile, state:'idle', home:options.home?.clone?.() || root.position.clone(),
+    hp, maxHp:creature.maxHp ?? creature.baseHp ?? hp, recruited:!!options.recruited,
+    wild:!hostile && !!options.wild, trust:options.trust || 0, interactionCount:0,
+    bob:Math.random()*Math.PI*2, idleTime:0, hitTime:0, happyTime:0,
+    profile, passive:profile.passive, passiveLabel:profile.passiveLabel,
+    evolution:profile.evolution, evolutionLabel:profile.evolutionLabel, guide:profile.guide,
+    ring, profileBadge:badge, parts:{model,body,head,ears,wings,tailParts,legs,eyes,badge,crown}
+  };
+  return setCreatureEvolution(root, creature.level ?? (creature.evolved || creature.id===profile.evolution ? profile.evolutionLevel : 1));
+}
+
+export function setCreatureEvolution(actor, level = 1) {
+  if (!actor?.userData?.isCreatureActor) return actor;
+  const u = actor.userData;
+  const stage = u.hostile ? 1 : level >= 5 ? 3 : level >= u.profile.evolutionLevel ? 2 : 1;
+  if (u.evolutionStage === stage) return actor;
+  u.evolutionStage = stage;
+  const {badge,crown} = u.parts;
+  crown.visible = stage > 1;
+  crown.scale.setScalar(stage === 3 ? 1.1 : 1);
+  badge.visible = u.hostile || u.wild || stage > 1;
+  badge.scale.set(.1*stage,.15*stage,.1*stage);
+  badge.userData.evolutionStage = stage;
+  return actor;
 }
 
 export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   if (!actor?.userData?.isCreatureActor) return;
-  const u = actor.userData; u.bob += dt * (u.state === 'move' ? 8 : 3);
-  actor.position.y = Math.abs(Math.sin(u.bob)) * (u.state === 'move' ? .1 : .045);
-  if (u.parts?.body) u.parts.body.rotation.z = Math.sin(u.bob * .7) * .035;
-  if (u.parts?.head) u.parts.head.rotation.y = Math.sin(u.bob * .6) * .08;
-  if (u.parts?.legs?.length) {
-    const stride = u.state === 'move' ? Math.sin(u.bob * 1.65) * .32 : Math.sin(u.bob * .55) * .035;
-    u.parts.legs[0].rotation.x = stride;
-    u.parts.legs[1].rotation.x = -stride;
-  }
-  if (u.parts?.wings?.length) {
-    const flap = Math.sin(u.bob * 2.8) * .38;
-    u.parts.wings[0].rotation.y = flap;
-    u.parts.wings[1].rotation.y = -flap;
-    actor.position.y += Math.abs(Math.sin(u.bob * 1.4)) * .12;
-  }
-  if (u.parts?.tailParts?.length) u.parts.tailParts.forEach((tail, i) => { tail.rotation.z += Math.sin(u.bob * 1.5 + i) * .008; });
-  if (u.ring) u.ring.material.opacity = .48 + Math.sin(u.bob) * .12;
+  const u = actor.userData;
+  const {model,head,wings,eyes,legs,badge,tailParts} = u.parts;
+  const moving = u.state === 'move';
+  u.bob += dt * (moving ? 8 : 3);
+  u.idleTime = u.state === 'idle' ? u.idleTime+dt : 0;
+  const wave = Math.sin(u.bob);
+  const stride = moving ? Math.sin(u.bob*1.5) : 0;
+  const blink = u.idleTime>0 && (u.idleTime % 4.8)>4.62;
+  model.position.y = wings.length ? .13+.088*wave : Math.abs(stride)*.07;
+  head.rotation.y = Math.sin(u.bob*.68)*.085;
+  head.rotation.x = wave*.045;
+  legs[0].rotation.x = stride*.41;
+  legs[1].rotation.x = -stride*.41;
+  wings.forEach((wing,i) => wing.rotation.z = (i ? 1 : -1)*Math.sin(u.bob*2.6)*.55);
+  eyes.forEach(eye => eye.scale.y = blink ? .015 : wings.length ? .14 : .095);
+  tailParts.forEach((tail,i) => tail.rotation.z = Math.sin(u.bob*1.4+i)*.25);
+  badge.position.y = badge.userData.baseY + (u.evolutionStage>1 ? .3 : 0) + wave*.055;
+  badge.rotation.y += dt*1.5;
+  u.ring.material.opacity = (u.hostile ? .85 : .55) + wave*.12;
+  model.rotation.z = wave*.024;
+  model.rotation.x = 0;
+  model.position.z = 0;
   if (u.state === 'happy') {
-    u.happyTime = (u.happyTime || 0) + dt;
-    actor.rotation.y += dt * 1.8;
-    actor.position.y += Math.abs(Math.sin(u.bob * 1.6)) * .015;
-    if (u.happyTime > 1.2) { u.state = 'idle'; u.happyTime = 0; }
+    u.happyTime += dt;
+    model.position.y += Math.abs(Math.sin(u.happyTime*7.85))*.32;
+    if (u.happyTime >= 1.2) { u.state='idle'; u.happyTime=0; }
+  } else if (u.state === 'hit') {
+    u.hitTime += dt;
+    model.rotation.z = Math.sin(u.hitTime*29)*.21;
+    model.position.z = -Math.sin(u.hitTime*14)*.13;
+    if (u.hitTime >= .22) { u.state='idle'; u.hitTime=0; }
+  } else if (u.state === 'attack') {
+    u.attackTime = (u.attackTime || 0)+dt;
+    const lunge = Math.sin(Math.min(1,u.attackTime/.18)*Math.PI);
+    model.rotation.x = lunge*.19;
+    model.position.z = lunge*.14;
+    if (u.attackTime >= .18) u.state='idle';
+  } else {
+    u.attackTime = 0;
   }
-  if (u.state === 'hit') { u.hitTime = (u.hitTime || 0) + dt; actor.rotation.z = Math.sin(u.bob * 2) * .18; if (u.hitTime > .22) { u.state = 'idle'; u.hitTime = 0; } }
-  else actor.rotation.z *= .88;
 }
 
 export function updateFollowers(followers = [], player, dt = .016, options = {}) {
   if (!player) return;
-  const spacing = options.spacing || 1.45;
-  followers.forEach((actor, i) => {
+  const spacing = options.spacing || 1.5;
+  const sn = Math.sin(player.rotation.y), cs = Math.cos(player.rotation.y);
+  followers.forEach((actor,i) => {
     if (!actor?.userData?.isCreatureActor) return;
-    const target = player.position.clone();
-    const angle = player.rotation.y + Math.PI + (i - (followers.length - 1) / 2) * .7;
-    target.x += Math.sin(angle) * spacing * (i + 1) * .7;
-    target.z += Math.cos(angle) * spacing * (i + 1) * .7;
-    target.y = 0;
-    const delta = target.clone().sub(actor.position); delta.y = 0;
-    const d = delta.length();
-    if (d > .25) {
-      const speed = Math.min(options.speed || 3.8, d * 5.2);
-      actor.position.add(delta.normalize().multiplyScalar(speed * dt));
-      actor.rotation.y = Math.atan2(delta.x, delta.z);
-      actor.userData.state = 'move';
-    } else actor.userData.state = 'idle';
+    const side = (i - (followers.length-1)/2)*spacing;
+    const behind = spacing * (followers.length===3 && i===1 ? 1.45 : 1);
+    const dx = player.position.x + cs*side - sn*behind - actor.position.x;
+    const dz = player.position.z - sn*side - cs*behind - actor.position.z;
+    const d = Math.hypot(dx,dz);
+    if (d > .1) {
+      const step = d>10 ? 1 : Math.min(1,dt*6,(options.speed || 6.4)*dt/d);
+      actor.position.x += dx*step;
+      actor.position.z += dz*step;
+      actor.rotation.y = Math.atan2(dx,dz);
+    }
+    if (options.heightAt) actor.position.y = options.heightAt(actor.position.x,actor.position.z);
+    const u = actor.userData;
+    if (u.state==='idle' || u.state==='move') u.state=d>.1 ? 'move' : 'idle';
   });
 }
 
@@ -155,33 +308,46 @@ export function getPresetParty(catalog, presetId = 'balanced') {
 export function createWildlife(THREE, world, catalog = [], options = {}) {
   const rng = options.rng || Math.random;
   const list = options.species || catalog;
-  const positions = options.positions || [[5, .2, 10], [3, .2, 14], [-12, .2, 4], [8, .2, -4]];
-  const actors = [];
-  list.slice(0, positions.length).forEach((creature, i) => {
-    const p = positions[i];
-    const actor = createCreatureAvatar(THREE, creature, { wild: true, scale: .78, position: new THREE.Vector3(p[0], p[1], p[2]) });
-    actor.userData.home = actor.position.clone(); actor.userData.wander = { t: rng() * 10, radius: 2 + rng() * 2.5, speed: .35 + rng() * .35 };
-    world.add(actor); actors.push(actor);
+  const positions = options.positions || [[5,0,10],[3,0,14],[-12,0,4],[8,0,-4]];
+  return Object.values(list).slice(0,positions.length).map((creature,i) => {
+    const [x,y,z] = positions[i];
+    const actor = createCreatureAvatar(THREE,creature,{wild:true,scale:options.scale,position:new THREE.Vector3(x,y,z)});
+    actor.userData.wander = {
+      t:rng()*10, radius:options.radius ?? (.8+rng()*.6),
+      speed:.45+rng()*.55, pause:.4+rng()*1.3
+    };
+    world?.add(actor);
+    return actor;
   });
-  return actors;
 }
 
 export function updateWildlife(actors = [], elapsed, dt = .016, bounds = null) {
   actors.forEach(actor => {
-    if (!actor?.userData?.wild || actor.userData.recruited) return;
-    const w = actor.userData.wander; if (!w) return;
-    w.t += dt * w.speed;
-    const home = actor.userData.home;
-    const tx = home.x + Math.sin(w.t * .8) * w.radius;
-    const tz = home.z + Math.cos(w.t * .63) * w.radius;
-    const dx = tx - actor.position.x, dz = tz - actor.position.z;
-    actor.position.x += dx * Math.min(1, dt * 1.4); actor.position.z += dz * Math.min(1, dt * 1.4);
-    if (Math.abs(dx) + Math.abs(dz) > .02) actor.rotation.y = Math.atan2(dx, dz);
-    actor.userData.state = 'move';
-    // Wildlife is animated here as well as moved, so callers only need to
-    // drive updateWildlife in their frame loop.
-    updateCreatureAvatar(actor, elapsed, dt);
-    if (bounds) { actor.position.x = Math.max(bounds.minX, Math.min(bounds.maxX, actor.position.x)); actor.position.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, actor.position.z)); }
+    const u = actor?.userData;
+    if (!u?.wild || u.recruited || !u.wander || !actor.visible) return;
+    const w = u.wander;
+    if (u.state==='idle' || u.state==='move') {
+      if (w.pause>0) {
+        w.pause -= dt;
+        u.state='idle';
+      } else {
+        const t = w.t;
+        w.t += dt*w.speed;
+        if (Math.floor(t/2) !== Math.floor(w.t/2)) w.pause=1.25;
+        const dx = u.home.x + Math.sin(w.t)*w.radius - actor.position.x;
+        const dz = u.home.z + Math.cos(w.t*.71)*w.radius - actor.position.z;
+        const step = Math.min(1,dt*1.6);
+        actor.position.x += dx*step;
+        actor.position.z += dz*step;
+        u.state = Math.hypot(dx,dz)>.04 ? 'move' : 'idle';
+        if (u.state==='move') actor.rotation.y = Math.atan2(dx,dz);
+      }
+    }
+    if (bounds) {
+      actor.position.x=Math.max(bounds.minX,Math.min(bounds.maxX,actor.position.x));
+      actor.position.z=Math.max(bounds.minZ,Math.min(bounds.maxZ,actor.position.z));
+    }
+    updateCreatureAvatar(actor,elapsed,dt);
   });
 }
 
@@ -191,50 +357,65 @@ export function interactWithWildCreature(actor, action = 'observe') {
   if (!actor?.userData?.wild) return { ok: false, message: '这只伙伴已经加入队伍。' };
   const u = actor.userData;
   u.interactionCount = (u.interactionCount || 0) + 1;
-  if (action === 'observe') return { ok: true, action, trust: u.trust || 0, message: '野生生物注意到了你，先观察它的行动。' };
+  if (action === 'observe') return { ok: true, action, trust: u.trust || 0, guide: u.guide, passive: u.passive, message: u.guide?.approach || '野生生物注意到了你，先观察它的行动。' };
   if (action === 'feed') {
     u.trust = Math.min(100, (u.trust || 0) + 35);
     u.state = 'happy'; u.happyTime = 0;
-    return { ok: true, action, trust: u.trust, canRecruit: u.trust >= 70, message: u.trust >= 70 ? '它放下戒心，愿意成为伙伴。' : '它接受了食物，但还在犹豫。' };
+    return { ok: true, action, trust: u.trust, canRecruit: u.trust >= 70, guide: u.guide, passive: u.passive, message: u.trust >= 70 ? '它放下戒心，愿意成为伙伴。' : (u.guide?.feed || '它接受了食物，但还在犹豫。') };
   }
-  if (action === 'challenge') { u.state = 'alert'; return { ok: true, action, trust: u.trust || 0, canRecruit: false, message: '野生生物摆出战斗姿态。' }; }
+  if (action === 'challenge') { u.state = 'alert'; return { ok: true, action, trust: u.trust || 0, canRecruit: false, guide: u.guide, passive: u.passive, message: '野生生物摆出战斗姿态。' }; }
   return { ok: false, message: '未知的互动方式。' };
 }
 
 export function recruitWildCreature(actor, followers = [], world = null, options = {}) {
   if (!actor?.userData?.wild) return { followers, recruited: false };
   if (followers.length >= (options.maxPartySize || MAX_PARTY_SIZE)) return { followers, recruited: false, reason: 'party-full' };
+  actor.userData.profileBadge.visible = actor.userData.evolutionStage > 1;
   actor.userData.wild = false; actor.userData.recruited = true; actor.userData.state = 'idle';
   if (world && actor.parent !== world) world.add(actor);
   followers.push(actor);
   return { followers, recruited: true, creatureId: actor.userData.creatureId };
 }
 
-// Small low-poly explorer avatar. Feet rest on y=0 and the face points toward +Z.
+// Boots touch local y=0. The hood, face and boots point toward +Z.
 export function createRanger(THREE, options = {}) {
   const root = new THREE.Group();
   root.name = 'ranger';
-  root.userData = { isRanger: true, state: 'idle', height: 1.9, forward: '+Z' };
-  const warm = mat(THREE, '#e4ae57');
-  const cloak = mat(THREE, '#7d463d');
-  const leather = mat(THREE, '#704832');
-  const dark = mat(THREE, '#2a2523');
-  const skin = mat(THREE, '#f0c68f');
-  const leftLeg = part(THREE, new THREE.CylinderGeometry(.12, .14, .58, 6), dark, -.16, .31, 0, root);
-  const rightLeg = part(THREE, new THREE.CylinderGeometry(.12, .14, .58, 6), dark, .16, .31, 0, root);
-  part(THREE, new THREE.BoxGeometry(.24, .12, .38), leather, -.16, .06, .1, root);
-  part(THREE, new THREE.BoxGeometry(.24, .12, .38), leather, .16, .06, .1, root);
-  part(THREE, new THREE.IcosahedronGeometry(.42, 1), cloak, 0, .88, 0, root);
-  const cape = part(THREE, new THREE.ConeGeometry(.5, .9, 5), cloak, 0, .96, -.22, root);
-  cape.rotation.x = Math.PI;
-  part(THREE, new THREE.SphereGeometry(.28, 8, 6), skin, 0, 1.42, .06, root);
-  const hood = part(THREE, new THREE.ConeGeometry(.42, .48, 6), warm, 0, 1.67, .02, root);
-  part(THREE, new THREE.ConeGeometry(.28, .18, 6), warm, 0, 1.84, .18, root).rotation.x = Math.PI / 2;
-  part(THREE, new THREE.BoxGeometry(.38, .46, .2), leather, .36, .93, -.2, root);
-  const eye = part(THREE, new THREE.SphereGeometry(.035, 6, 4), dark, 0, 1.44, .32, root);
-  eye.scale.set(.8, .8, .4);
-  root.userData.parts = { leftLeg, rightLeg, cape, hood };
-  root.position.copy(options.position?.clone?.() || new THREE.Vector3(0, 0, 0));
+  const warm = mat(THREE, '#ffbb43', true);
+  const cloak = mat(THREE, '#a14e32');
+  const leather = mat(THREE, '#67422d');
+  const dark = mat(THREE, '#282336');
+  const skin = mat(THREE, '#ffd5a6');
+  const tunic = mat(THREE, '#257062');
+  const legs = [];
+  for (const s of [-1,1]) {
+    const leg = new THREE.Group();
+    leg.position.set(s*.15,.59,0);
+    root.add(leg);
+    legs.push(leg);
+    part(THREE,new THREE.CylinderGeometry(.105,.11,.5,6),dark,0,-.24,0,leg);
+    part(THREE,new THREE.BoxGeometry(.235,.2,.35),leather,0,-.49,.06,leg);
+    part(THREE,new THREE.CylinderGeometry(.12,.10,.45,6),tunic,s*.326,.88,0,root).rotation.z=s*.19;
+    part(THREE,new THREE.IcosahedronGeometry(.105,1),leather,s*.37,.65,.02,root);
+    part(THREE,new THREE.ConeGeometry(.093,.33,5),skin,s*.4,1.48,.078,root).rotation.z=-s*1.15;
+    part(THREE,new THREE.SphereGeometry(.04,6,4),dark,s*.108,1.455,.422,root).scale.y=1.35;
+  }
+  part(THREE,new THREE.CylinderGeometry(.26,.36,.64,7),tunic,0,.817,0,root);
+  part(THREE,new THREE.CylinderGeometry(.323,.332,.11,7),leather,0,.75,0,root);
+  const cape = part(THREE,new THREE.CylinderGeometry(.27,.53,.72,7),cloak,0,.89,-.21,root);
+  cape.scale.z=.46;
+  cape.rotation.x=.28;
+  part(THREE,new THREE.BoxGeometry(.48,.46,.22),leather,0,.89,-.43,root);
+  part(THREE,new THREE.CylinderGeometry(.1,.1,.61,7),warm,0,1.08,-.47,root).rotation.z=Math.PI/2;
+  part(THREE,new THREE.IcosahedronGeometry(.415,1),warm,0,1.16,.016,root).scale.y=.45;
+  part(THREE,new THREE.OctahedronGeometry(.092),tunic,0,1.165,.43,root);
+  const hood = part(THREE,new THREE.IcosahedronGeometry(.42,1),warm,0,1.485,-.02,root);
+  part(THREE,new THREE.ConeGeometry(.24,.49,6),warm,0,1.635,-.29,root).rotation.x=-.92;
+  const face = part(THREE,new THREE.IcosahedronGeometry(.3,1),skin,0,1.43,.209,root);
+  face.scale.set(1,.91,.84);
+  part(THREE,new THREE.IcosahedronGeometry(.35,1),warm,0,1.63,.217,root).scale.set(1.06,.42,.75);
+  root.userData={isRanger:true,state:'idle',height:1.9,forward:'+Z',parts:{leftLeg:legs[0],rightLeg:legs[1],cape,hood}};
+  if (options.position) root.position.copy(options.position);
   return root;
 }
 
