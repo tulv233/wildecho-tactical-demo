@@ -26,6 +26,7 @@ for (const creature of Object.values(creatureCatalog)) {
   assert.ok(skillFor(creature, 0).power > 0, `${creature.id} exposes move power`)
   assert.ok(skillFor(creature, 0).category, `${creature.id} exposes move category`)
   assert.ok(skillFor(creature, 0).usage, `${creature.id} exposes move usage`)
+  assert.ok(skillFor(creature, 0).maxPP > 0, `${creature.id} exposes move PP`)
   assert.ok(creature.skillPool?.length, `${creature.id} has a learnable move`)
 }
 

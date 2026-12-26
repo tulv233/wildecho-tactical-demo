@@ -275,7 +275,7 @@ export function createTacticalBattle({
       if (bonus) { damage+=bonus; notes.push('被动 +'+bonus); }
     }
     const affinity=s.id==='quake'?'岩':s.element;
-    if (affinity && t.weak===affinity) { damage*=2; notes.push('弱点 ×2'); }
+    if (affinity && t.weak===affinity) { damage*=2; notes.push('效果拔群 ×2'); }
     if (t.armor===true) {
       if (a.z>b.z && Math.abs(a.x-b.x)<a.z-b.z) { damage*=.2; notes.push('正面减伤 80%'); }
       else notes.push('侧后破甲');

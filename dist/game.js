@@ -279,7 +279,7 @@ function updateRecruitEffects(dt){
   const fx=recruitEffects[i];fx.t+=dt;const p=Math.min(1,fx.t/.9),wave=Math.sin(p*Math.PI);
   fx.rings.forEach((ring,n)=>{ring.scale.setScalar(.45+p*(1.1+n*.35));ring.material.opacity=wave*(.78-n*.16)})
   fx.sparks.forEach((spark,n)=>{const angle=spark.userData.phase+fx.t*(1.8+n%2*.8);const radius=spark.userData.radius*(1-p*.7);spark.position.set(Math.cos(angle)*radius,wave*(.35+(n%3)*.18),Math.sin(angle)*radius);spark.scale.setScalar(.7+wave*.8);spark.material.opacity=wave})
-  if(p>=1){fx.group.removeFromParent();fx.group.traverse(node=>{node.geometry?.dispose();node.material?.dispose()});recruitEffects.splice(i,1)}
+  if(p>=1){fx.group.removeFromParent();fx.group.traverse(node=>{node.geometry?.dispose();node.material?.dispose()});fx.material.dispose();recruitEffects.splice(i,1)}
  }
 }
 function recruit(method){

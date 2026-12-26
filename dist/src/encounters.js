@@ -38,7 +38,8 @@ export function skillFor(c,index){
  const tacticalMeta=(id,element,role,effect)=>({
   category:(role==='support'||effect==='heal'||effect==='shield'||['heal','shield','tideguard','stoneguard','moonheal'].includes(id))?'支援':id==='basic'?'普通':'战术',
   usage:id==='basic'?'可重复':'每回合一次',
-  environment:({cast:'改变地面元素',blast:'沿积水传导',bridge:'冻结水面开路',emberburst:'扩大燃烧区',frostfield:'冻结范围区域',voltmark:'标记雷击目标',gustpull:'改变单位位置',quake:'制造岩系压制',dash:'跨越障碍'}[id]||'')
+  environment:({cast:'改变地面元素',blast:'沿积水传导',bridge:'冻结水面开路',emberburst:'扩大燃烧区',frostfield:'冻结范围区域',voltmark:'标记雷击目标',gustpull:'改变单位位置',quake:'制造岩系压制',dash:'跨越障碍'}[id]||''),
+  maxPP:movePP(id)
  })
  const raw=c.skills?.[index]
  if(!raw){
