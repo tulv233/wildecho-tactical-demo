@@ -614,12 +614,15 @@ function resetInput(){
 function drag(e){
  if(e.pointerId!==finger)return
  const r=joystick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2
- const scale=Math.max(r.width*.34,Math.hypot(x,y))
- axis={x:x/scale,y:y/scale};stick.style.transform=`translate(${axis.x*r.width*.34}px,${axis.y*r.width*.34}px)`
+ const limit=r.width*.34,distance=Math.hypot(x,y),scale=Math.max(1,distance/limit)
+ // Keep the virtual stick inside the physical gate.  This prevents diagonal
+ // dragging from becoming faster than cardinal dragging on touch screens.
+ axis={x:x/(limit*scale),y:y/(limit*scale)}
+ stick.style.transform=`translate(${axis.x*limit}px,${axis.y*limit}px)`
 }
-joystick.onpointerdown=e=>{if(finger!==null)return;e.preventDefault();finger=e.pointerId;joystick.setPointerCapture(finger);drag(e)}
-joystick.onpointermove=drag
-for(const evt of ['pointerup','pointercancel','lostpointercapture'])joystick.addEventListener(evt,e=>{if(e.pointerId===finger)resetInput()})
+joystick.onpointerdown=e=>{if(finger!==null)return;e.preventDefault();e.stopPropagation();finger=e.pointerId;joystick.setPointerCapture(finger);drag(e)}
+joystick.onpointermove=e=>{e.preventDefault();e.stopPropagation();drag(e)}
+for(const evt of ['pointerup','pointercancel','lostpointercapture'])joystick.addEventListener(evt,e=>{e.preventDefault();e.stopPropagation();if(e.pointerId===finger)resetInput()})
 $('mobile-interact').onclick=()=>interact()
 window.addEventListener('blur',resetInput);document.addEventListener('visibilitychange',resetInput)
 window.addEventListener('keydown',e=>{
