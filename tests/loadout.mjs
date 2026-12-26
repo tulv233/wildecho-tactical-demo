@@ -23,6 +23,9 @@ function battle(party, enemies, seed = {}) {
 for (const creature of Object.values(creatureCatalog)) {
   assert.equal(creature.skills.length, 4, `${creature.id} has four skill slots`)
   assert.equal(skillFor(creature, 2).id, 'basic')
+  assert.ok(skillFor(creature, 0).power > 0, `${creature.id} exposes move power`)
+  assert.ok(skillFor(creature, 0).category, `${creature.id} exposes move category`)
+  assert.ok(skillFor(creature, 0).usage, `${creature.id} exposes move usage`)
   assert.ok(creature.skillPool?.length, `${creature.id} has a learnable move`)
 }
 

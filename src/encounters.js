@@ -31,29 +31,39 @@ export function encounter(kind,catalog,hidden=false){
 }
 export function skillFor(c,index){
  const b=c.bonuses||{}
+ const tacticalMeta=(id,element,role,effect)=>({
+  category:(role==='support'||effect==='heal'||effect==='shield'||['heal','shield','tideguard','stoneguard','moonheal'].includes(id))?'支援':id==='basic'?'普通':'战术',
+  usage:id==='basic'?'可重复':'每回合一次',
+  environment:({cast:'改变地面元素',blast:'沿积水传导',bridge:'冻结水面开路',emberburst:'扩大燃烧区',frostfield:'冻结范围区域',voltmark:'标记雷击目标',gustpull:'改变单位位置',quake:'制造岩系压制',dash:'跨越障碍'}[id]||'')
+ })
  const raw=c.skills?.[index]
  if(!raw){
-   return {id:'basic',key:'basic',name:'普攻',icon:'✧',cost:1,range:3,damage:Math.round(c.atk*.65)+(b.basicPower||0),desc:'近距 · 可重复',element:null}
+   const damage=Math.round(c.atk*.65)+(b.basicPower||0)
+   return {id:'basic',key:'basic',name:'普攻',icon:'✧',cost:1,range:3,damage,power:damage,desc:'近距 · 可重复',element:null,...tacticalMeta('basic',null)}
  }
  if(!Array.isArray(raw)){
   const id=raw.id || (raw.element ? 'cast' : 'basic')
   const isBasic=id==='basic'
   const element=raw.element ?? (isBasic ? null : c.type)
   const baseRange=isBasic?1:(raw.role==='support'||raw.effect==='heal'||raw.effect==='shield'?6:8)
+  const damage=Number(raw.damage ?? Math.round(c.atk*(id==='blast'?1.65:isBasic?.65:1.3)))+(isBasic?(b.basicPower||0):(b.elementPower||0))
   return {...raw,id,key:raw.key||id,element,
    cost:Math.max(1,Number(raw.cost ?? 1)+(b.skillCost||0)),
-   damage:Number(raw.damage ?? Math.round(c.atk*(id==='blast'?1.65:isBasic?.65:1.3)))+(isBasic?(b.basicPower||0):(b.elementPower||0)),
-   range:Number(raw.range ?? baseRange)+(b.range||0)}
+   damage,power:damage,
+   range:Number(raw.range ?? baseRange)+(b.range||0),
+   ...tacticalMeta(id,element,raw.role,raw.effect)}
  }
  const [name,icon,baseCost,desc,rawId,role,effect,rawRange]=raw
  const id=rawId || (index===2?'basic':index===0?'cast':({'水':'heal','火':'shield','雷':'blast','冰':'bridge','风':'dash','岩':'quake','稀有':'shield'})[c.type])
  const isBasic=id==='basic'
  const baseRange=isBasic?1:(role==='support'||effect==='heal'||effect==='shield'?6:8)
+ const damage=Math.round(c.atk*(id==='blast'?1.65:index?1.3:.65))+(isBasic?(b.basicPower||0):(b.elementPower||0))
  return {id,name,icon,desc,element:isBasic?null:c.type,role,effect,
   key:id,
   cost:Math.max(1,baseCost+(b.skillCost||0)),
-  damage:Math.round(c.atk*(id==='blast'?1.65:index?1.3:.65))+(isBasic?(b.basicPower||0):(b.elementPower||0)),
-  range:(id==='quake'?5:id==='dash'?6:(rawRange||baseRange))+(b.range||0)}
+  damage,power:damage,
+  range:(id==='quake'?5:id==='dash'?6:(rawRange||baseRange))+(b.range||0),
+  ...tacticalMeta(id,isBasic?null:c.type,role,effect)}
 }
 // Pick a free cell close to the formation, even when last wave left walls behind.
 export function formation(party,enemies,field,player,kind){
