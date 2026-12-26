@@ -191,6 +191,14 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   ring.rotation.x=-Math.PI/2;
   ring.position.y=.04;
   root.add(ring);
+  // Evolution has a readable silhouette cue in the world. The wire shell is
+  // intentionally simple and original, but makes the evolved stage visible
+  // during exploration and in tactical combat without replacing the model.
+  const aura = new THREE.Mesh(new THREE.SphereGeometry(1.08*scale,12,8),
+    new THREE.MeshBasicMaterial({color:profile.accent,transparent:true,opacity:.18,wireframe:true,depthWrite:false}));
+  aura.position.y=.92;
+  aura.visible=false;
+  root.add(aura);
   const hp = creature.hp ?? creature.baseHp ?? 100;
   root.userData = {
     creatureId:creature.id, creatureName:creature.name, type:creature.type || creature.element || type,
@@ -200,7 +208,7 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
     bob:Math.random()*Math.PI*2, idleTime:0, hitTime:0, happyTime:0,
     profile, passive:profile.passive, passiveLabel:profile.passiveLabel,
     evolution:profile.evolution, evolutionLabel:profile.evolutionLabel, guide:profile.guide,
-    ring, profileBadge:badge, parts:{model,body,head,ears,wings,tailParts,legs,eyes,badge,crown}
+    ring, aura, profileBadge:badge, parts:{model,body,head,ears,wings,tailParts,legs,eyes,badge,crown,aura}
   };
   return setCreatureEvolution(root, creature.level ?? (creature.evolved || creature.id===profile.evolution ? profile.evolutionLevel : 1));
 }
@@ -211,11 +219,13 @@ export function setCreatureEvolution(actor, level = 1) {
   const stage = u.hostile ? 1 : level >= 5 ? 3 : level >= u.profile.evolutionLevel ? 2 : 1;
   if (u.evolutionStage === stage) return actor;
   u.evolutionStage = stage;
-  const {badge,crown} = u.parts;
+  const {badge,crown,aura} = u.parts;
   crown.visible = stage > 1;
   crown.scale.setScalar(stage === 3 ? 1.1 : 1);
   badge.visible = u.hostile || u.wild || stage > 1;
   badge.scale.set(.1*stage,.15*stage,.1*stage);
+  aura.visible = !u.hostile && stage > 1;
+  aura.scale.setScalar(stage === 3 ? 1.1 : 1);
   badge.userData.evolutionStage = stage;
   return actor;
 }
@@ -223,7 +233,7 @@ export function setCreatureEvolution(actor, level = 1) {
 export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   if (!actor?.userData?.isCreatureActor) return;
   const u = actor.userData;
-  const {model,head,wings,eyes,legs,badge,tailParts} = u.parts;
+  const {model,head,wings,eyes,legs,badge,tailParts,aura} = u.parts;
   const moving = u.state === 'move';
   u.bob += dt * (moving ? 8 : 3);
   u.idleTime = u.state === 'idle' ? u.idleTime+dt : 0;
@@ -240,6 +250,11 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   tailParts.forEach((tail,i) => tail.rotation.z = Math.sin(u.bob*1.4+i)*.25);
   badge.position.y = badge.userData.baseY + (u.evolutionStage>1 ? .3 : 0) + wave*.055;
   badge.rotation.y += dt*1.5;
+  if (aura.visible) {
+    aura.rotation.y += dt*.7;
+    aura.rotation.z = wave*.025;
+    aura.material.opacity = .15 + (u.evolutionStage===3 ? .08 : .04) * (wave+1);
+  }
   u.ring.material.opacity = (u.hostile ? .85 : .55) + wave*.12;
   model.rotation.z = wave*.024;
   model.rotation.x = 0;
