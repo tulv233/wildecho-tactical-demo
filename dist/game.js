@@ -23,7 +23,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(
 const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=48;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
 scene.add(new THREE.HemisphereLight('#b6e9d4','#112421',1.25));const sun=new THREE.DirectionalLight('#fff6dc',2.2);sun.position.set(-12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
 const world=new THREE.Group();scene.add(world);const interactables=[];const keys={};
-let tacticalBattle=null; let followerActors=[]; let wildActors=[]; const terrainActors=new Map();
+let tacticalBattle=null; let followerActors=[]; let wildActors=[]; const terrainActors=new Map(); const recruitEffects=[];
 function mat(color,rough=.9){return new THREE.MeshStandardMaterial({color,roughness:rough});}
 function box(x,y,z,sx,sy,sz,color){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;world.add(m);return m}
 function cyl(x,y,z,r,h,color){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.82,h,9),mat(color));m.position.set(x,y,z);m.castShadow=true;world.add(m);return m}
@@ -261,6 +261,27 @@ function showWildChoice(a){
  $('leave').onclick=close;$('observeWild').onclick=()=>modal.querySelector('p').textContent=c.desc+' '+p.guide.approach
  modal.querySelector('.gold').onclick=()=>{close();state.wild=a;if(action==='挑战')startBattle('level1-wild');else recruit(action)}
 }
+function spawnRecruitEffect(actor,color){
+ const group=new THREE.Group();group.position.copy(actor.position);group.position.y+=.25
+ const material=new THREE.MeshBasicMaterial({color,transparent:true,opacity:.9,depthWrite:false})
+ const rings=[.65,1.05,1.45].map((radius,i)=>{
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(radius,.035,6,24),material.clone());ring.rotation.x=-Math.PI/2;ring.position.y=i*.35;group.add(ring);return ring
+ })
+ const sparks=[];
+ for(let i=0;i<8;i++){
+  const spark=new THREE.Mesh(new THREE.IcosahedronGeometry(.09,0),material.clone());
+  spark.userData.phase=i/8*Math.PI*2;spark.userData.radius=.7+(.35*(i%3));group.add(spark);sparks.push(spark)
+ }
+ world.add(group);recruitEffects.push({group,rings,sparks,t:0,material});
+}
+function updateRecruitEffects(dt){
+ for(let i=recruitEffects.length-1;i>=0;i--){
+  const fx=recruitEffects[i];fx.t+=dt;const p=Math.min(1,fx.t/.9),wave=Math.sin(p*Math.PI);
+  fx.rings.forEach((ring,n)=>{ring.scale.setScalar(.45+p*(1.1+n*.35));ring.material.opacity=wave*(.78-n*.16)})
+  fx.sparks.forEach((spark,n)=>{const angle=spark.userData.phase+fx.t*(1.8+n%2*.8);const radius=spark.userData.radius*(1-p*.7);spark.position.set(Math.cos(angle)*radius,wave*(.35+(n%3)*.18),Math.sin(angle)*radius);spark.scale.setScalar(.7+wave*.8);spark.material.opacity=wave})
+  if(p>=1){fx.group.removeFromParent();fx.group.traverse(node=>{node.geometry?.dispose();node.material?.dispose()});recruitEffects.splice(i,1)}
+ }
+}
 function recruit(method){
  const a=state.wild,c=cloneCreature(a.userData.creatureId)
  const bondByMethod={喂养:3,救助:4,挑战:2}
@@ -269,7 +290,7 @@ function recruit(method){
  const bonusByMethod={喂养:{supportPower:4},救助:{damageReduction:.04},挑战:{basicPower:4}}
  c.bond=bondByMethod[method]||1;c.bondMethod=method;c.bondStory=storyByMethod[method]||'它开始记住你的气息。'
  c.recruitTrait=traitByMethod[method]||'初见倾向';c.bonuses={...(c.bonuses||{}),...(bonusByMethod[method]||{})}
- a.visible=false;state.creatures.push(c);state.activeId=c.id;record('seen',c.id)
+ spawnRecruitEffect(a,c.color);a.visible=false;state.creatures.push(c);state.activeId=c.id;record('seen',c.id)
  const third={brookit:'voltkit',voltkit:'brookit',galeowl:'mossback'}[c.id]
  const support=cloneCreature(third);support.bond=1;support.bondMethod='营地支援';state.creatures.push(support)
  grow(55);sound(320,950,.3)
@@ -657,6 +678,7 @@ function animate(now=performance.now()){
   const dt=Math.min(.05,Math.max(.001,(now-lastFrame)/1000));lastFrame=now;elapsed+=dt
   if(!paused()&&!state.battle)updateExplore(dt)
   if(tacticalBattle)tacticalBattle.update(dt)
+  updateRecruitEffects(dt)
   updateCreatureAvatar(player,elapsed,dt)
   updateFollowers(followerActors,player,dt,{heightAt})
   updateWildlife(wildActors,elapsed,dt,{minX:-7,maxX:8,minZ:8,maxZ:15})
