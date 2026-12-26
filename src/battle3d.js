@@ -1,99 +1,573 @@
 import { createCreatureAvatar, updateCreatureAvatar } from './creatureWorld.js';
-
-/* In-place spatial tactical battle. Coordinates are integer x,z cells in [-8..8]x[-6..6]. */
-export function createTacticalBattle({ THREE, scene, world, player, party = [], enemies = [], positions = {}, initialAP = 4, onEnd = () => {}, onLog = () => {}, onState = () => {}, field = null, heightAt = () => 0, levelId = 'default' } = {}) {
+const colors = { 火:'#ff7b61', 水:'#63c9ff', 雷:'#ffe272', 冰:'#9be7ff', 岩:'#c5a477', 风:'#b5f4df' };
+const directions = [[1,0],[-1,0],[0,1],[0,-1]];
+const cell = p => ({ x:Math.round(p.x), z:Math.round(p.z) });
+const key = p => p.x + ',' + p.z;
+const at = u => cell(u.mesh.position);
+const distance = (a,b) => Math.abs(a.x-b.x) + Math.abs(a.z-b.z);
+const wet = t => t === 'water' || t === 'river';
+const support = s => s.id === 'heal' || s.id === 'shield';
+const no = text => ({ok:false, text, damage:0, hits:[]});
+const fireDamage = 8;
+// Positions are world coordinates. The combat rectangle follows the encounter,
+// while the shared field, scenery and exploration player stay in place.
+export function createTacticalBattle({
+  THREE, scene, player, party = [], enemies = [], positions = {}, initialAP = 4,
+  onEnd = () => {}, onLog = () => {}, onState = () => {}, field = null,
+  heightAt = () => 0, levelId = 'default'
+} = {}) {
   if (!THREE || !scene) throw new Error('createTacticalBattle requires THREE and scene');
-  const battleGroup = new THREE.Group(); battleGroup.name = 'inPlaceBattle'; scene.add(battleGroup);
-  const state = { active:true, turn:'player', round:1, ap:initialAP, maxAP:initialAP, selected:null, units:[], terrain:new Map(), logs:[], result:null, levelId };
-  const bounds = { minX:-8, maxX:8, minZ:-6, maxZ:6 };
-  const visuals = new Set();
-  const colors = { 火:'#ff7b61', 水:'#63c9ff', 雷:'#ffe272', 冰:'#9be7ff', 岩:'#c5a477', 风:'#b5f4df', 敌:'#d67d6a' };
-  const posKey = (x,z) => `${Math.round(x)},${Math.round(z)}`;
-  const cell = pos => ({ x:Math.round(pos?.x ?? 0), z:Math.round(pos?.z ?? 0) });
+  const battleGroup = new THREE.Group();
+  battleGroup.name = 'inPlaceBattle';
+  const state = {
+    active:true, turn:'player', round:1, ap:initialAP, maxAP:initialAP, selected:null,
+    units:[], terrain:new Map(), logs:[], result:null, levelId, bounds:{},
+    preview:{mode:'move',cells:[],skill:null,check:null}, feedback:null, feedbackHistory:[], threats:[]
+  };
+  const bounds = state.bounds;
   const inBounds = (x,z) => x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
-  const terrainAt = (x,z) => field?.get?.(x,z) || state.terrain.get(posKey(x,z))?.state || '';
-  const walkable = (x,z,ignoreUnit = null) => {
-    if (!inBounds(x,z)) return false;
-    if (field?.walk && !field.walk(x,z)) return false;
-    const t = terrainAt(x,z); if (['river','block','rock','vine','gap'].includes(t)) return false;
-    return !state.units.some(u => u !== ignoreUnit && u.hp > 0 && cell(u.mesh.position).x === x && cell(u.mesh.position).z === z);
-  };
-  const mat = color => new THREE.MeshStandardMaterial({ color, emissive:color, emissiveIntensity:.16, roughness:.76 });
-  const actor = (data, team, at) => {
-    const d = { ...data, id:String(data.id || `${team}-${state.units.length + 1}`), hp:Number(data.hp ?? 100), maxHp:Number(data.maxHp ?? data.hp ?? 100) };
-    const mesh = createCreatureAvatar(THREE, d, { recruited:team === 'player', wild:team === 'enemy', scale:team === 'player' ? .82 : .9 });
-    mesh.name = `battle-${d.id}`; mesh.userData.battleUnitId = d.id; mesh.rotation.y = Math.PI; mesh.position.set(at.x, Number(heightAt(at.x,at.z)) || 0, at.z); battleGroup.add(mesh);
-    const unit = { ...d, team, ref:d, mesh, hp:d.hp, maxHp:d.maxHp, used:new Set(), stunned:0, cover:false, facing:team === 'enemy' ? {x:0,z:1} : {x:0,z:-1}, movePath:[], anim:0 };
-    return unit;
-  };
-  const normalize = (items, team, used = new Set()) => (items || []).map((d,i) => { const base=String(d.id || `${team}-${i+1}`); let id=base,n=2; while(used.has(id)) id=`${base}-${n++}`; used.add(id); return {...d,id}; });
-  const origin = cell(player?.position || {x:0,z:0});
-  const playerPos = i => positions.party?.[i] || { x:origin.x + (i - 1) * 1.7, z:origin.z + 2 };
-  const enemyPos = i => positions.enemies?.[i] || { x:origin.x + 4 + i * 2, z:origin.z - 2 - i };
-  const usedIds = new Set();
-  for (const [i,d] of normalize(party,'player',usedIds).entries()) state.units.push(actor(d,'player',cell(playerPos(i))));
-  for (const [i,d] of normalize(enemies,'enemy',usedIds).entries()) state.units.push(actor(d,'enemy',cell(enemyPos(i))));
-  state.selected = state.units.find(u => u.team === 'player') || state.units[0] || null;
-
-  const log = text => { state.logs.push(text); if (state.logs.length > 30) state.logs.shift(); onLog(text); onState(state); };
-  const clearVisuals = () => { for (const m of visuals) m.removeFromParent?.(); visuals.clear(); };
-  const drawCell = (x,z,color,opacity=.35,size=.42) => { const ring = new THREE.Mesh(new THREE.RingGeometry(size,size+.06,4), new THREE.MeshBasicMaterial({ color, transparent:true, opacity, side:THREE.DoubleSide })); ring.rotation.x = -Math.PI/2; ring.position.set(x, (Number(heightAt(x,z)) || 0) + .05, z); battleGroup.add(ring); visuals.add(ring); };
-  const reachable = (unit, max = 4) => {
-    const start = cell(unit.mesh.position), out = new Map([[posKey(start.x,start.z), { x:start.x,z:start.z,d:0 }]]), queue = [start];
-    while (queue.length) { const p = queue.shift(), d = out.get(posKey(p.x,p.z)).d; if (d >= max) continue;
-      for (const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]) { const x=p.x+dx,z=p.z+dz,k=posKey(x,z); if (out.has(k) || !walkable(x,z,unit)) continue; out.set(k,{x,z,d:d+1}); queue.push({x,z}); }
-    } return out;
-  };
-  function preview(unit = state.selected) { clearVisuals(); if (!unit) return []; const cells = [...reachable(unit).values()]; cells.forEach(p => drawCell(p.x,p.z,p.d ? '#8ef0be' : '#fff2a3',.48,.38)); return cells; }
-  function previewSkill(skill) { clearVisuals(); const u = state.selected; if (!u) return []; const s = normalizeSkill(skill,u); const out=[]; for (let x=bounds.minX;x<=bounds.maxX;x++) for (let z=bounds.minZ;z<=bounds.maxZ;z++) { const d=Math.abs(x-cell(u.mesh.position).x)+Math.abs(z-cell(u.mesh.position).z); const targetTeam = (s.id==='heal'||s.id==='shield') ? 'player' : 'enemy'; if (d <= s.range && ((targetTeam==='player' && targetUnitAt({x,z},'player')) || targetTeam==='enemy' || s.id==='cast' || s.id==='dash' || s.id==='quake') && (!field?.blocked || !field.blocked(cell(u.mesh.position),{x,z}))) { out.push({x,z}); drawCell(x,z,colors[s.element] || '#ff8f8f',.48,.32); } } return out; }
-  const distance = (a,b) => Math.abs(a.x-b.x)+Math.abs(a.z-b.z);
-  const lineBlocked = (a,b) => field?.blocked?.({x:a.x,z:a.z},{x:b.x,z:b.z}) || false;
-  const nearest = (team, from) => state.units.filter(u => u.team === team && u.hp > 0).sort((a,b) => distance(cell(a.mesh.position),from)-distance(cell(b.mesh.position),from))[0];
-  function normalizeSkill(raw,u) { const s = Array.isArray(raw) ? { name:raw[0], cost:raw[2], damage:u.ref.atk } : { ...(raw || {}) }; s.id = s.id || (s.element ? 'cast' : 'basic'); s.cost = Number(s.cost ?? 1); s.range = Number(s.range ?? (s.id === 'basic' ? 1 : 4)); s.damage = Number(s.damage ?? u.ref.atk ?? 20); return s; }
-  function targetFor(skill,pos,u) { let p = pos && {x:Math.round(pos.x),z:Math.round(pos.z)}; if(!p && (skill.id==='heal'||skill.id==='shield')) p=cell(u.mesh.position); if (!p && skill.targetId) { const t=state.units.find(x=>x.id===skill.targetId); if(t)p=cell(t.mesh.position); } if (!p) { const t=nearest('enemy',cell(u.mesh.position)); if(t)p=cell(t.mesh.position); } return p; }
-  function targetUnitAt(p, team = null) { return state.units.find(u => u.hp > 0 && cell(u.mesh.position).x === p.x && cell(u.mesh.position).z === p.z && (!team || u.team === team)); }
-  function flank(attacker,target) { const a=cell(attacker.mesh.position), t=cell(target.mesh.position); return Math.abs(a.x-t.x) >= Math.abs(a.z-t.z) || a.z < t.z; }
-  function damagePreview(u,target,skill,base = skill.damage) { let damage=Math.max(0,base); const elem=skill.element; if (elem && target.ref.weak === elem) damage*=2; if (target.ref.armor && !flank(u,target)) damage*=.2; const ah=Number(heightAt(cell(u.mesh.position).x,cell(u.mesh.position).z))||0, th=Number(heightAt(cell(target.mesh.position).x,cell(target.mesh.position).z))||0; if(ah>th)damage*=1.25; else if(ah<th)damage*=.85; return Math.max(0,Math.round(damage)); }
+  const terrainAt = (x,z) => field?.get?.(x,z) ?? state.terrain.get(key({x,z}))?.state ?? '';
+  const height = p => Number(heightAt(p.x,p.z)) || 0;
+  const burning = p => terrainAt(p.x,p.z) === 'fire';
+  const living = team => state.units.filter(u => u.hp > 0 && (!team || u.team === team));
+  const unitAt = (p,team) => state.units.find(u => u.hp>0 && (!team || u.team===team) && !distance(at(u),p));
+  const blocked = (a,b) => !!field?.blocked?.(a,b);
+  const walkable = p => inBounds(p.x,p.z) && !unitAt(p) &&
+    (field?.walk?.(p.x,p.z) ?? !['river','block','vine','rock','gap'].includes(terrainAt(p.x,p.z)));
+  const canAct = u => state.active && state.turn==='player' && u?.team==='player' && u.hp>0;
+  function log(text) {
+    state.logs.push(text);
+    if (state.logs.length > 30) state.logs.shift();
+    onLog(text);
+  }
+  // Range markers share GPU resources across turns. Short-lived pulses use
+  // their own fading material, disposed on expiration or level transition.
+  const markers = [], pulses = [], resources = new Map();
+  function shared(id, make) {
+    if (!resources.has(id)) resources.set(id, make());
+    return resources.get(id);
+  }
+  function ring(p, color, pulse=false) {
+    const geometry = shared(pulse?'pulse':'tile', () => pulse ?
+      new THREE.RingGeometry(.45,.56,24) : new THREE.RingGeometry(.38,.44,4,1,Math.PI/4));
+    const material = () => new THREE.MeshBasicMaterial({color,transparent:true,opacity:pulse ? .95 : .66,depthWrite:false,side:THREE.DoubleSide});
+    const mesh = new THREE.Mesh(geometry, pulse ? material() : shared(color,material));
+    mesh.rotation.x = -Math.PI/2;
+    mesh.position.set(p.x,height(p)+(pulse ? .14 : .08),p.z);
+    battleGroup.add(mesh);
+    if (pulse) pulses.push(mesh);
+    else markers.push(mesh);
+  }
+  function clearVisuals() {
+    for (const marker of markers) marker.removeFromParent();
+    markers.length = 0;
+  }
+  function cleanup() {
+    clearVisuals();
+    for (const m of pulses) { m.removeFromParent(); m.material.dispose(); }
+    pulses.length = 0;
+    for (const r of resources.values()) r.dispose();
+    resources.clear();
+    const disposable = new Set();
+    for (const u of state.units) {
+      u.mesh.removeFromParent();
+      u.mesh.traverse(child => {
+        if (child.geometry) disposable.add(child.geometry);
+        if (child.material) disposable.add(child.material);
+      });
+    }
+    for (const r of disposable) r.dispose();
+    battleGroup.removeFromParent();
+  }
+  function feedback(data) {
+    state.feedback = {...data,at:Date.now()};
+    state.feedbackHistory.push(state.feedback);
+    if (state.feedbackHistory.length > 24) state.feedbackHistory.shift();
+    if (data.pos) ring(data.pos, data.color || '#ffffff', true);
+  }
+  function actor(data,team,position) {
+    const d = {...data, hp:Number(data.hp ?? 100), maxHp:Number(data.maxHp ?? data.hp ?? 100)};
+    const base = String(d.id || team);
+    let n = 1;
+    d.id = base;
+    while (state.units.some(u => u.id===d.id)) d.id=base+'-'+(++n);
+    let p = cell(Array.isArray(position) ? {x:position[0],z:position.at(-1)} : position);
+    if (!walkable(p)) {
+      // Earlier encounters may have left a rock where a new unit would spawn.
+      const free = [];
+      for (let x=bounds.minX;x<=bounds.maxX;x++) for (let z=bounds.minZ;z<=bounds.maxZ;z++)
+        if (walkable({x,z})) free.push({x,z});
+      p = free.sort((a,b) => distance(a,p)-distance(b,p))[0] || p;
+    }
+    // Keep the logical root on the destination cell as the child animates.
+    const mesh = new THREE.Group();
+    const model = team==='enemy' ? {...d,type:'敌'} : d;
+    const avatar = createCreatureAvatar(THREE,model,{recruited:team==='player',wild:team==='enemy',scale:team==='player' ? .82 : .9});
+    mesh.add(avatar);
+    mesh.name='battle-'+d.id;
+    mesh.userData.battleUnitId=d.id;
+    mesh.position.set(p.x,height(p),p.z);
+    mesh.visible=d.hp>0;
+    battleGroup.add(mesh);
+    state.units.push({...d,team,ref:d,mesh,avatar,bonuses:d.bonuses||{},used:new Set(),stunned:0,immune:false,
+      cover:false,shield:0,facing:{x:0,z:1},movePath:[],anim:0});
+  }
+  function animate(u,action) {
+    u.anim=0;
+    u.avatar.userData.state=action;
+    u.mesh.userData.state=action;
+    if (action==='hit') u.avatar.userData.hitTime=0;
+    if (action==='attack') u.avatar.userData.attackTime=0;
+  }
+  function reposition(u,path) {
+    if (!path.length) return;
+    const p=path.at(-1);
+    u.movePath=[at(u),...path];
+    u.mesh.position.set(p.x,height(p),p.z);
+    u.travel=0;
+    animate(u,'move');
+    updateTravel(u,0);
+  }
+  function updateTravel(u,dt) {
+    if (!u.movePath.length) return;
+    u.travel+=dt*12;
+    const i=Math.floor(u.travel), t=u.travel-i;
+    const a=u.movePath[i], b=u.movePath[i+1], offset=u.avatar.position;
+    if (!b) {
+      u.movePath=[];
+      offset.x=offset.y=offset.z=0;
+      if (u.avatar.userData.state==='move') animate(u,'idle');
+      return;
+    }
+    offset.x=a.x+(b.x-a.x)*t-u.mesh.position.x;
+    offset.z=a.z+(b.z-a.z)*t-u.mesh.position.z;
+    offset.y=height(a)+(height(b)-height(a))*t-u.mesh.position.y;
+  }
+  function update(dt=.016) {
+    const now=performance.now()/1000;
+    for (const u of living()) {
+      u.anim+=dt;
+      updateCreatureAvatar(u.avatar,now,dt);
+      updateTravel(u,dt);
+      if (u.avatar.userData.state==='attack' && u.anim>=.28) animate(u,'idle');
+      u.mesh.userData.state=u.avatar.userData.state;
+    }
+    for (let i=pulses.length-1;i>=0;i--) {
+      const m=pulses[i];
+      m.material.opacity=Math.max(0,m.material.opacity-dt*2.2);
+      m.scale.setScalar(1.7-m.material.opacity);
+      if (!m.material.opacity) { m.removeFromParent(); m.material.dispose(); pulses.splice(i,1); }
+    }
+  }
+  function moveRange(u) {
+    const p=at(u);
+    const bonus=u.type==='风'?1:u.type==='冰' && terrainAt(p.x,p.z)==='ice'?2:0;
+    return 4+(u.bonuses.move||0)+bonus;
+  }
+  // Breadth first search records actual paths so crossing a fire cell has
+  // the same cost on the preview, the animation and the resolved action.
+  function reachable(u,max=moveRange(u)) {
+    const start={...at(u),d:0,path:[],fires:0}, queue=[start], out=new Map([[key(start),start]]);
+    for (let i=0;i<queue.length;i++) {
+      const from=queue[i];
+      if (from.d>=max) continue;
+      for (const [dx,dz] of directions) {
+        const p={x:from.x+dx,z:from.z+dz}, prev=out.get(key(p));
+        const fires=from.fires+Number(burning(p));
+        if (prev && (prev.d<from.d+1 || prev.fires<=fires)) continue;
+        if (!walkable(p)) continue;
+        const node={...p,d:from.d+1,path:[...from.path,p],fires};
+        out.set(key(p),node);
+        queue.push(node);
+      }
+    }
+    return out;
+  }
+  function preview(u=state.selected) {
+    clearVisuals();
+    const cells=canAct(u) && state.ap>=1 ? [...reachable(u).values()] : [];
+    for (const p of cells) ring(p,!p.d?'#fff2a3':p.fires?'#ff8f63':'#8ef0be');
+    state.preview={mode:'move',cells:cells.map(p=>({...p,cost:Number(p.d>0)})),skill:null,check:null};
+    return cells;
+  }
+  function normalizeSkill(raw,u) {
+    const s=Array.isArray(raw)?{name:raw[0],cost:raw[2]}:{...raw};
+    s.id ||= s.element?'cast':'basic';
+    s.cost=Number(s.cost ?? 1);
+    s.range=Number(s.range ?? (s.id==='basic'?1:4));
+    s.damage=Number(s.damage ?? u.atk ?? 20);
+    if (s.id==='blast') s.element='雷';
+    if (s.id==='bridge') s.element='冰';
+    if (!['cast','blast','bridge'].includes(s.id)) delete s.element;
+    return s;
+  }
+  function targetFor(s,pos,u) {
+    if (pos) return cell(pos);
+    const options=living(support(s)?'player':'enemy');
+    const chosen=options.find(t=>t.id===s.targetId);
+    if (chosen) return at(chosen);
+    if (support(s)) return at(u);
+    const nearest=options.sort((a,b)=>distance(at(a),at(u))-distance(at(b),at(u)))[0];
+    return nearest ? at(nearest) : null;
+  }
+  function invalid(u,s,p) {
+    if (!canAct(u)) return '没有可行动的伙伴';
+    if (s.id!=='basic' && u.used.has(s.id)) return '本回合该技能已使用';
+    if (state.ap<s.cost) return '行动点不足';
+    if (!p || !inBounds(p.x,p.z)) return '目标不在战斗范围内';
+    if (distance(at(u),p)>s.range) return '目标超出技能范围';
+    if (support(s)) return unitAt(p,'player') ? '' : '请选择存活的伙伴';
+    if (blocked(at(u),p)) return '被掩体遮挡';
+    const tile=terrainAt(p.x,p.z);
+    if (s.id==='dash' && !walkable(p)) return '冲刺落点不可通行';
+    if (s.element==='风' && !distance(at(u),p)) return '请指定风向';
+    if (s.id==='quake' && !living('enemy').some(t=>distance(at(t),p)<=2)) return '范围内没有敌人';
+    if (s.id==='bridge' && field?.cells instanceof Map) {
+      let found=false;
+      for (const [tile,value] of field.cells) {
+        if (!wet(value)) continue;
+        const [x,z]=tile.split(',').map(Number);
+        if (inBounds(x,z) && Math.hypot(x-p.x,z-p.z)<=3.25) { found=true; break; }
+      }
+      if (!found) return '附近没有可冻结的水面';
+    }
+    if (s.id==='basic' && !unitAt(p,'enemy')) return '普攻需要敌人目标';
+    if (s.element==='雷' && !unitAt(p,'enemy') && !wet(tile)) return '请选择敌人或水面';
+    if (s.element==='岩' && tile!=='rock' && !walkable(p)) return '岩系需要空地或岩石格';
+    return '';
+  }
+  function previewSkill(skill) {
+    clearVisuals();
+    const u=state.selected;
+    const s=canAct(u) ? normalizeSkill(skill,u) : null;
+    const cells=[];
+    if (s) {
+      for (let x=bounds.minX;x<=bounds.maxX;x++) for (let z=bounds.minZ;z<=bounds.maxZ;z++) {
+        const p={x,z};
+        if (invalid(u,s,p)) continue;
+        cells.push(p);
+        ring(p,colors[s.element] || (support(s)?'#8ef0be':'#ff8f8f'));
+      }
+    }
+    state.preview={mode:'skill',cells,skill:s,check:null};
+    return cells;
+  }
+  function directDamage(u,t,s) {
+    const a=at(u), b=at(t), tile=terrainAt(b.x,b.z);
+    const notes=[];
+    let damage=s.damage;
+    if (u.team==='player' && damage>0) {
+      const bonus=u.type==='火' && tile==='fire'?8:wet(tile)?({水:6,雷:8}[u.type]||0):0;
+      if (bonus) { damage+=bonus; notes.push('被动 +'+bonus); }
+    }
+    const affinity=s.id==='quake'?'岩':s.element;
+    if (affinity && t.weak===affinity) { damage*=2; notes.push('弱点 ×2'); }
+    if (t.armor===true) {
+      if (a.z>b.z && Math.abs(a.x-b.x)<a.z-b.z) { damage*=.2; notes.push('正面减伤 80%'); }
+      else notes.push('侧后破甲');
+    }
+    const delta=height(a)-height(b);
+    if (delta>0) { damage*=1.25; notes.push('高地 +25%'); }
+    if (delta<0) { damage*=.85; notes.push('低地 −15%'); }
+    return {damage:Math.max(0,Math.round(damage)),notes};
+  }
+  function reduced(t,raw) {
+    const armor=(t.bonuses.armor||0)+(t.team==='player' && t.type==='岩'?4:0);
+    return Math.max(0,Math.round((raw-armor)*(1-(t.bonuses.damageReduction||0))));
+  }
+  function applyHit(t,raw,source) {
+    const incoming=reduced(t,raw), absorbed=Math.min(t.shield,incoming);
+    t.shield-=absorbed;
+    t.cover=t.shield>0;
+    const damage=incoming-absorbed;
+    t.hp=Math.max(0,t.hp-damage);
+    animate(t,'hit');
+    if (!t.hp) t.mesh.visible=false;
+    const text=source+'命中'+t.name+'，造成 '+damage+' 伤害'+(absorbed?'，护盾吸收 '+absorbed:'')+(t.hp?'':'，已击倒');
+    log(text);
+    feedback({kind:!t.hp?'defeat':!damage && absorbed?'shield':'hit',text,damage,absorbed,
+      unitId:t.id,targetId:t.id,pos:at(t),color:!t.hp?'#ff6f83':absorbed?'#9be7ff':'#fff2a3'});
+  }
+  function reactionFor(u,s,p,previewOnly) {
+    if (!s.element || !field?.react) return {text:'',hits:[]};
+    const point=t=>({id:t.id,...at(t)});
+    const bridgeOnly=s.id==='bridge';
+    const options={...u.bonuses, evolved:u.evolved, occupied:living().map(point), inBounds, skillId:s.id, bridgeOnly};
+    const reaction=field.react(s.element,at(u),p,bridgeOnly?[]:living('enemy').map(point),previewOnly,options);
+    return reaction || {text:'',hits:[]};
+  }
+  // Resolve every potential hit against the same snapshot before modifying a
+  // tile. This prevents a water cast from gaining its own wet-terrain bonus.
+  function planSkill(u,s,p) {
+    const reason=invalid(u,s,p);
+    if (reason) return no(reason);
+    const target=unitAt(p,support(s)?'player':'enemy');
+    const result={ok:true,pos:p,target,targetId:target?.id || null,damage:0,hits:[],reaction:null,cost:s.cost};
+    if (support(s)) {
+      const heal=s.id==='heal';
+      const power=(heal?40:35)+(u.bonuses.supportPower||0);
+      const amount=Math.max(0,heal?Math.min(power,target.maxHp-target.hp):power-target.shield);
+      return {...result,amount,text:target.name+(heal?' 恢复生命 +':' 护盾 +')+amount};
+    }
+    if (s.id==='dash') return movementPlan(u,[p],s.cost);
+    const reaction=reactionFor(u,s,p,true);
+    result.reaction=reaction;
+    const notes=[];
+    for (const t of living('enemy')) {
+      const start=at(t);
+      const direct=s.id==='quake' ? distance(start,p)<=2 : s.id!=='bridge' && target===t;
+      const extra=s.id==='bridge'?null:reaction.hits?.find(h=>h.id===t.id);
+      if (!direct && !extra) continue;
+      const hit=direct?directDamage(u,t,s):{damage:0,notes:[]};
+      if (direct) notes.push(...hit.notes);
+      const destination=extra && Number.isFinite(extra.x) && Number.isFinite(extra.z) ? cell(extra) : start;
+      const moved=distance(destination,start)>0 && walkable(destination);
+      const raw=hit.damage+(extra?.damage||0);
+      const damage=Math.max(0,reduced(t,raw)-t.shield);
+      const stun=extra?.stun && !t.immune && !t.stunned ?
+        1+(s.element==='冰'?(u.bonuses.controlTurns||0)+Number(!!u.evolved):0) : 0;
+      if (moved) notes.push('击退至 ('+destination.x+', '+destination.z+')');
+      if (stun) notes.push('控制 '+stun+' 回合');
+      else if (extra?.stun) notes.push('抵抗连续控制');
+      result.hits.push({id:t.id,...(moved?destination:start),from:start,raw,damage,stun,moved,lethal:damage>=t.hp});
+      result.damage+=damage;
+    }
+    const parts=[];
+    if (result.hits.length) parts.push('命中 '+result.hits.length+' 个目标，预计造成 '+result.damage+' 伤害');
+    parts.push(...new Set(notes));
+    if (reaction.text) parts.push(reaction.text);
+    result.text=parts.join(' · ') || '可施放';
+    return result;
+  }
+  function movementPlan(u,path,cost) {
+    const fires=path.filter(burning).length;
+    const damage=Math.max(0,reduced(u,fireDamage)*fires-u.shield);
+    return {ok:true,path,pos:path.at(-1),cost,damage:0,hits:[],selfDamage:damage,
+      text:'移动 '+path.length+' 格 · '+cost+' AP'+(fires?' · 穿过火区，预计受伤 '+damage:'')};
+  }
   function check(rawSkill,pos) {
-    const u=state.selected; if(!u||!state.active)return {ok:false,text:'没有可行动的伙伴',damage:0}; if(!rawSkill) { const p=pos&&cell(pos), cells=reachable(u); return p&&cells.has(posKey(p.x,p.z))?{ok:true,text:'可移动 1 AP',damage:0}:{ok:false,text:'超出移动范围或地形不可通行',damage:0}; }
-    const s=normalizeSkill(rawSkill,u); if(s.id!=='basic'&&u.used.has(s.id))return {ok:false,text:'本回合该技能已使用',damage:0}; if(state.ap<s.cost)return {ok:false,text:'行动点不足',damage:0}; const p=targetFor(s,pos,u); if(!p||!inBounds(p.x,p.z))return {ok:false,text:'目标不在战斗范围内',damage:0}; const d=distance(cell(u.mesh.position),p); if(d>s.range)return {ok:false,text:'目标超出技能范围',damage:0}; if(lineBlocked(cell(u.mesh.position),p)&&s.id!=='heal'&&s.id!=='shield')return {ok:false,text:'被岩石掩体遮挡',damage:0}; if(s.id==='basic'&&!targetUnitAt(p,'enemy'))return {ok:false,text:'普攻需要敌人目标',damage:0}; if(s.id==='blast'&&!targetUnitAt(p,'enemy'))return {ok:false,text:'闪击需要敌人目标',damage:0}; if(s.id==='cast'&&s.element==='岩'&&terrainAt(p.x,p.z)!=='rock'&&targetUnitAt(p))return {ok:false,text:'岩系需要空地或岩石格',damage:0}; const target=targetUnitAt(p,'enemy'); const base=target?damagePreview(u,target,s):s.damage; const reaction=field?.react&&s.element ? (field.react(s.element,cell(u.mesh.position),p,state.units.filter(x=>x.team==='enemy'&&x.hp>0).map(x=>({id:x.id,x:cell(x.mesh.position).x,z:cell(x.mesh.position).z})),true)||{}) : {}; const extra=(reaction.hits||[]).reduce((sum,h)=>sum+Number(h.damage||0),0); const dmg=Math.round(base+extra); return {ok:true,text:target?`预计造成 ${dmg} 伤害`:'可施放',damage:dmg,target};
+    const u=state.selected;
+    let result;
+    if (!canAct(u)) result=no('没有可行动的伙伴');
+    else if (!rawSkill) {
+      const point=pos && reachable(u).get(key(cell(pos)));
+      if (state.ap<1) result=no('行动点不足');
+      else result=point?.d ? movementPlan(u,point.path,1) : no('超出移动范围或地形不可通行');
+    } else {
+      const s=normalizeSkill(rawSkill,u);
+      result=planSkill(u,s,targetFor(s,pos,u));
+    }
+    const {target,...summary}=result;
+    state.preview.check=summary;
+    return result;
   }
-  function setWorldPosition(u,x,z) { u.mesh.position.set(x, Number(heightAt(x,z)) || 0, z); u.facing = {x:0,z:u.team==='enemy'?1:1}; }
-  function moveTo(pos) { const u=state.selected,p=pos&&cell(pos); if(!u||!p||distance(cell(u.mesh.position),p)===0)return false; const result=check(null,p); if(!result.ok||state.ap<1)return false; const path=reachable(u).get(posKey(p.x,p.z)); if(!path)return false; setWorldPosition(u,p.x,p.z); u.facing={x:0,z:1}; state.ap--; u.movePath=[p]; u.mesh.userData.state='move'; setTimeout(()=>{if(u.mesh?.userData)u.mesh.userData.state='idle';},220); log(`${u.name} 移动到 ${p.x},${p.z}`); preview(u); return true; }
-  function animateAttack(u) { if (!u?.mesh) return; u.mesh.userData.state='attack'; setTimeout(()=>{ if(u.mesh?.userData)u.mesh.userData.state='idle'; },180); }
-  function applyHit(target,damage,source) { target.hp=Math.max(0,target.hp-damage); target.mesh.userData.state='hit'; if(target.hp<=0){target.mesh.visible=false; log(`${target.name} 倒下了`);} else log(`${source} 对 ${target.name} 造成 ${damage} 伤害`); }
+  function travel(u,path) {
+    const taken=[], start=u.mesh.position.clone();
+    for (const p of path) {
+      taken.push(p);
+      if (!burning(p)) continue;
+      u.mesh.position.set(p.x,height(p),p.z);
+      applyHit(u,fireDamage,'燃烧');
+      if (u.hp<=0) break;
+    }
+    if (u.hp>0) {
+      u.mesh.position.copy(start);
+      reposition(u,taken);
+    }
+  }
+  function moveTo(pos) {
+    const u=state.selected, result=check(null,pos);
+    if (!result.ok) return false;
+    state.ap-=result.cost;
+    travel(u,result.path);
+    if (u.hp>0) log(u.name+' 移动 '+result.path.length+' 格');
+    refresh();
+    return true;
+  }
   function useSkill(rawSkill,pos) {
-    const u=state.selected,s=normalizeSkill(rawSkill,u), result=check(s,pos); if(!result.ok)return false; animateAttack(u); const p=targetFor(s,pos,u); state.ap-=s.cost; if(s.id!=='basic')u.used.add(s.id);
-    if(s.id==='dash'){ setWorldPosition(u,p.x,p.z); u.mesh.userData.state='move'; setTimeout(()=>{if(u.mesh?.userData)u.mesh.userData.state='idle';},220); log(`${u.name} 快速移动`); onState(state); return true; }
-    if(s.id==='heal'||s.id==='shield'){ const friend=targetUnitAt(p,'player') || u; friend.hp=Math.min(friend.maxHp,friend.hp+(s.id==='heal'?40:35)); if(s.id==='shield')friend.cover=true; log(`${u.name} ${s.id==='heal'?'恢复生命':'获得护盾'}：${friend.name}`); onState(state); return true; }
-    if(s.id==='quake'){ for(const t of state.units.filter(x=>x.team==='enemy'&&x.hp>0&&distance(cell(x.mesh.position),p)<=2))applyHit(t,damagePreview(u,t,s),s.name||'震地'); }
-    else { const target=targetUnitAt(p,'enemy'); if(target){applyHit(target,damagePreview(u,target,s),s.name||s.element||'攻击');} }
-    const elem=s.element; if(elem==='冰'){ const iceTarget=targetUnitAt(p,'enemy'); if(iceTarget)iceTarget.stunned=1; } if(elem&&field?.react){ const hits=field.react(elem,cell(u.mesh.position),p,state.units.filter(x=>x.team==='enemy'&&x.hp>0).map(x=>({id:x.id,x:cell(x.mesh.position).x,z:cell(x.mesh.position).z})),false)?.hits || []; for(const h of hits){const t=state.units.find(x=>x.id===h.id&&x.hp>0); if(!t)continue; if(h.x!==undefined&&h.z!==undefined){ const q=cell(h); if(walkable(q.x,q.z,t))setWorldPosition(t,q.x,q.z); } if(h.damage)applyHit(t,h.damage,`${s.element}反应`); if(h.stun)t.stunned=1; } }
-    if(s.id==='blast'&&elem==='雷'){ const t=targetUnitAt(p,'enemy'); if(t)applyHit(t,damagePreview(u,t,{...s,damage:s.damage}),s.name||'闪击'); }
-    onState(state); checkVictory(); return true;
+    const u=state.selected;
+    if (!canAct(u) || !rawSkill) return false;
+    const s=normalizeSkill(rawSkill,u), result=check(s,pos);
+    if (!result.ok) return false;
+    const p=result.pos;
+    state.ap-=s.cost;
+    if (s.id!=='basic') u.used.add(s.id);
+    animate(u,'attack');
+    if (s.id==='dash') {
+      travel(u,result.path);
+      log(u.name+' 快速移动');
+    } else if (support(s)) {
+      const friend=result.target;
+      if (s.id==='heal') friend.hp+=result.amount;
+      else { friend.shield+=result.amount; friend.cover=true; }
+      feedback({kind:s.id,text:result.text,unitId:friend.id,amount:result.amount,pos:p,color:s.id==='heal'?'#8ef0be':'#9be7ff'});
+      log(result.text);
+    } else {
+      const reaction=reactionFor(u,s,p,false);
+      if (reaction.text) {
+        const hits=reaction.hits||[];
+        const chainCount=s.element==='雷'?hits.length:0;
+        const fireDamage=s.element==='风'?hits.reduce((sum,h)=>sum+h.damage,0):0;
+        feedback({kind:'reaction',element:s.element,reaction:s.element,text:reaction.text,
+          hits,chainCount,fireDamage,pos:p,color:colors[s.element]});
+        log(reaction.text);
+      }
+      for (const hit of result.hits) {
+        const t=state.units.find(x=>x.id===hit.id);
+        if (hit.moved) reposition(t,[cell(hit)]);
+        if (hit.raw) applyHit(t,hit.raw,s.name || s.element || '普攻');
+        if (hit.stun && t.hp) t.stunned=hit.stun;
+        if (hit.moved) feedback({kind:'knockback',text:t.name+' 被推到 ('+hit.x+', '+hit.z+')',
+          unitId:t.id,pos:cell(hit),from:hit.from,color:colors.风});
+      }
+    }
+    refresh();
+    return true;
   }
-  function checkVictory(){ if(!state.units.some(u=>u.team==='enemy'&&u.hp>0)) finish(true); else if(!state.units.some(u=>u.team==='player'&&u.hp>0)) finish(false); }
-  function enemyAction(enemy) { if(enemy.stunned){enemy.stunned--;return;} const target=nearest('player',cell(enemy.mesh.position)); if(!target)return; const ep=cell(enemy.mesh.position), tp=cell(target.mesh.position), d=distance(ep,tp); const range=Number(enemy.ref.range||1); if(d<=range&&!lineBlocked(ep,tp)){ const s={id:'enemy',damage:Number(enemy.ref.atk||18),range}; applyHit(target,damagePreview(enemy,target,s),enemy.name||'敌人'); return; } const candidates=[...reachable(enemy,2).values()].sort((a,b)=>distance(a,tp)-distance(b,tp)); if(candidates.length){ const q=candidates[0]; setWorldPosition(enemy,q.x,q.z); enemy.mesh.userData.state='move'; setTimeout(()=>{if(enemy.mesh?.userData)enemy.mesh.userData.state='idle';},220); } }
-  function endTurn(){ if(!state.active||state.turn!=='player')return false; state.turn='enemy'; for(const e of state.units.filter(x=>x.team==='enemy'&&x.hp>0))enemyAction(e); if(field?.tick)field.tick(); for(const u of state.units.filter(x=>x.hp>0)){ const t=terrainAt(cell(u.mesh.position).x,cell(u.mesh.position).z); if(t==='fire'){applyHit(u,3,'燃烧');} } for(const u of state.units)u.used.clear(); checkVictory(); if(!state.active)return true; state.turn='player';state.round++;state.ap=state.maxAP;onState(state);preview(state.selected);return true; }
-  function clearRock(pos){ const p=cell(pos); if(field?.set) field.set(p.x,p.z,''); state.terrain.delete(posKey(p.x,p.z)); onState(state); return true; }
-  function update(dt=.016){ for(const u of state.units){ if(u.mesh.userData?.isCreatureActor)updateCreatureAvatar(u.mesh,performance.now()/1000,dt); if(u.mesh.userData.state==='hit')u.anim+=dt; if(u.mesh.userData.state==='attack'){u.anim=(u.anim||0)+dt;u.mesh.rotation.z=Math.sin(u.anim*28)*.08;} else if(u.mesh.userData.state!=='hit')u.mesh.rotation.z*=.86; } }
-  function finish(won){ if(!state.active)return false; state.active=false;state.result={won,round:state.round,levelId};clearVisuals();for(const u of state.units)u.mesh.removeFromParent();battleGroup.removeFromParent();onEnd(won,state);return true; }
-  function select(id){
-    const unit = state.units.find(u => u.id === id && u.team === 'player' && u.hp > 0);
-    if (!unit || state.turn !== 'player') return false;
-    state.selected = unit;
-    preview(unit);
+  function threat(enemy) {
+    const a=at(enemy), range=Number(enemy.range||1);
+    const targets=living('player').sort((t,v)=>distance(a,at(t))-distance(a,at(v)));
+    const target=targets.find(t=>distance(a,at(t))<=range && !blocked(a,at(t))) || targets[0];
+    const info={enemyId:enemy.id,range,targetId:target?.id||null,damage:0,kind:'idle',blocked:false};
+    if (!target) return info;
+    const b=at(target), d=distance(a,b);
+    const obstructed=blocked(a,b);
+    const kind=enemy.stunned?'stunned':d>range?'approach':obstructed?'blocked':'attack';
+    const raw=directDamage(enemy,target,{damage:Number(enemy.atk??18)}).damage;
+    const damage=kind==='attack'?Math.max(0,reduced(target,raw)-target.shield):0;
+    return {...info,kind,raw,damage,blocked:obstructed,distance:d,position:b};
+  }
+  function updateThreats() {
+    state.threats=living('enemy').map(threat);
+  }
+  function enemyAction(enemy) {
+    if (enemy.stunned) {
+      enemy.stunned--;
+      enemy.immune=!enemy.stunned;
+      log(enemy.name+' 受控，本回合无法行动');
+      return;
+    }
+    enemy.immune=false;
+    const intent=threat(enemy);
+    const target=state.units.find(u=>u.id===intent.targetId);
+    if (!target) return;
+    const a=at(enemy), b=at(target);
+    if (intent.kind==='attack') {
+      animate(enemy,'attack');
+      applyHit(target,intent.raw,enemy.name || '敌人');
+      return;
+    }
+    if (intent.kind==='blocked' && field?.hitCover?.(a,b)) {
+      animate(enemy,'attack');
+      const text=enemy.name+' 的攻击被岩墙挡下';
+      feedback({kind:'cover',unitId:enemy.id,pos:a,text,color:colors.岩});
+      log(text);
+      return;
+    }
+    // Choose an accessible firing position using the entire connected area,
+    // then follow only the first two steps. This allows detours around walls.
+    const cells=[...reachable(enemy,Infinity).values()].filter(c=>c.d);
+    const heroes=living('player').map(at);
+    const aims=cells.filter(c=>heroes.some(p=>distance(c,p)<=intent.range && !blocked(c,p)));
+    const candidates=aims.length?aims:cells;
+    const score=c=>c.d+c.fires*4+(aims.length?0:distance(c,b)*2);
+    candidates.sort((p,q)=>score(p)-score(q) || distance(p,b)-distance(q,b));
+    const next=candidates[0];
+    if (next && (aims.length || distance(next,b)<intent.distance || burning(a))) {
+      travel(enemy,next.path.slice(0,2));
+    }
+  }
+  function refresh() {
+    if (!living('enemy').length) return finish(true);
+    if (!living('player').length) return finish(false);
+    if (!canAct(state.selected)) state.selected=living('player')[0];
+    updateThreats();
+    preview();
+    onState(state);
+  }
+  function endTurn() {
+    if (!state.active || state.turn!=='player') return false;
+    state.turn='enemy';
+    for (const enemy of living('enemy')) enemyAction(enemy);
+    for (const u of living()) if (burning(at(u))) applyHit(u,fireDamage,'燃烧');
+    field?.tick?.();
+    for (const u of state.units) u.used.clear();
+    state.turn='player';
+    if (living('enemy').length && living('player').length) {
+      state.round++;
+      state.ap=state.maxAP;
+    }
+    refresh();
+    return true;
+  }
+  function select(id) {
+    const unit=state.units.find(u=>u.id===id);
+    if (!canAct(unit)) return false;
+    state.selected=unit;
+    preview();
     onState(state);
     return true;
   }
-  function resetLevel(config = {}) {
-    clearVisuals(); state.terrain.clear(); for(const u of state.units)u.mesh.removeFromParent(); state.units.length=0; if(!battleGroup.parent)scene.add(battleGroup);
-    const posSet=config.positions||positions, pSet=config.party||party, eSet=config.enemies||enemies, used=new Set();
-    const pp=normalize(pSet,'player',used), ee=normalize(eSet,'enemy',used);
-    const pAt=i=>posSet.party?.[i]||{x:origin.x+(i-1)*1.7,z:origin.z+2}, eAt=i=>posSet.enemies?.[i]||{x:origin.x+4+i*2,z:origin.z-2-i};
-    for(const [i,d] of pp.entries())state.units.push(actor(d,'player',cell(pAt(i)))); for(const [i,d] of ee.entries())state.units.push(actor(d,'enemy',cell(eAt(i))));
-    state.active=true;state.turn='player';state.round=1;state.maxAP=Number(config.initialAP??initialAP)||4;state.ap=state.maxAP;state.result=null;state.selected=state.units.find(u=>u.team==='player')||state.units[0]||null;preview(state.selected);onState(state);return state;
+  function setTerrain(pos,value) {
+    if (!pos || !state.active) return false;
+    const p=cell(pos);
+    if (!inBounds(p.x,p.z)) return false;
+    if (value) state.terrain.set(key(p),{state:value});
+    else state.terrain.delete(key(p));
+    field?.set?.(p.x,p.z,value);
+    updateThreats();
+    preview();
+    onState(state);
+    return true;
   }
-  preview(state.selected); onState(state);
-  return { state, select, preview, previewSkill, check, moveTo, useSkill, endTurn, update, finish, resetLevel, loadLevel:resetLevel, setPresetParty:preset=>resetLevel({party:preset}), clearRock, setTerrain:(pos,value)=>{ const p=cell(pos); state.terrain.set(posKey(p.x,p.z),{state:value}); if(field?.set)field.set(p.x,p.z,value); onState(state); } };
+  function clearRock(pos) {
+    if (!pos) return false;
+    const p=cell(pos);
+    return terrainAt(p.x,p.z)==='rock' && setTerrain(p,'');
+  }
+  function finish(won) {
+    if (!state.active) return false;
+    state.active=false;
+    state.result={won,round:state.round,levelId:state.levelId};
+    state.threats=[];
+    state.preview={mode:'move',cells:[],skill:null,check:null};
+    feedback({kind:won?'victory':'defeat',text:won?'战斗胜利':'队伍已退出战斗',color:won?'#8ef0be':'#ff6f83'});
+    cleanup();
+    onEnd(won,state);
+    return true;
+  }
+  function resetLevel(config={}) {
+    if (battleGroup.parent) cleanup();
+    scene.add(battleGroup);
+    state.terrain.clear();
+    state.units.length=0;
+    state.logs.length=0;
+    const origin=cell(player?.position || {x:0,z:0});
+    Object.assign(bounds,{minX:origin.x-8,maxX:origin.x+8,minZ:origin.z-6,maxZ:origin.z+6});
+    const preset=config.positions||positions;
+    const allies=config.party||party, foes=config.enemies||enemies;
+    if (config.field) field=config.field;
+    if (config.heightAt) heightAt=config.heightAt;
+    const ap=Number(config.initialAP??initialAP);
+    Object.assign(state,{active:true,turn:'player',round:1,maxAP:ap,ap,result:null,levelId:config.levelId??levelId,
+      feedback:null,feedbackHistory:[]});
+    allies.forEach((d,i)=>actor(d,'player',preset.party?.[i] || {x:origin.x+i*2-allies.length+1,z:origin.z+2}));
+    foes.forEach((d,i)=>actor(d,'enemy',preset.enemies?.[i] || {x:origin.x+i*2-foes.length+1,z:origin.z-2-(i%2)}));
+    for (const rock of living('player').filter(u=>u.type==='岩' && u.evolved)) {
+      for (const friend of living('player')) if (friend!==rock) {
+        friend.shield=15;
+        friend.cover=true;
+      }
+    }
+    state.selected=living('player')[0] || null;
+    updateThreats();
+    preview();
+    onState(state);
+    return state;
+  }
+  resetLevel();
+  return {state,select,preview,previewSkill,check,moveTo,useSkill,endTurn,update,finish,resetLevel,
+    loadLevel:resetLevel,setPresetParty:preset=>resetLevel({party:preset}),clearRock,setTerrain,
+    getPreview:()=>state.preview,getFeedback:()=>state.feedback,getFeedbackHistory:()=>state.feedbackHistory,
+    getThreats:()=>state.threats};
 }

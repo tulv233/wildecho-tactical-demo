@@ -1,0 +1,54 @@
+export const squads=[
+ {name:'雷雨',ids:['brookit','voltkit','frosthorn'],tip:'铺水后传导，冻住增援'},
+ {name:'燎风',ids:['emberling','galeowl','brookit'],tip:'先点火，再把敌人吹进火线'},
+ {name:'霜垒',ids:['frosthorn','mossback','emberling'],tip:'岩壁挡箭，冰封围攻者'}
+]
+const waves=[
+ ['浅滩伏击',[[0,62],[1,75]]],
+ ['高台射手',[[4,86],[1,96],[0,66]]],
+ ['荆棘合围',[[6,118],[5,100],[1,106]]],
+ ['钢甲突围',[[3,160],[4,92],[0,89],[1,90]]],
+ ['守林者降临',[[2,260],[5,106],[6,124],[4,101]]]
+]
+export const waveCount=waves.length
+export function encounter(kind,catalog,hidden=false){
+ const wave=Number(kind.split('-')[1])
+ const survival=kind.startsWith('survival-')
+ const story={
+ 'level1-wild':['守住林地',[[0,46]]],
+ level2:['以弱胜强',[[3,172],[1,78]]],
+ 'lab-1':['浅滩 · 水雷',[[0,82],[1,88],[4,76]]],
+ 'lab-2':['寒溪 · 冰桥',[[3,154],[4,89]]],
+ 'lab-3':['风口 · 引火',[[5,105],[6,115],[1,94]]],
+ final:['遗迹营救',hidden?[[2,144]]:[[2,192],[0,93],[1,95]]]
+ }
+ const [title,list]=survival?waves[wave-1]:story[kind]
+ const enemies=list.map(([i,hp],n)=>({...catalog[i], id:kind+'-'+n,type:'敌',hp,maxHp:hp,
+  name:survival&&wave===5&&n===0?'森林领主':catalog[i].name,
+  weak:['雷','火','水','雷','冰','岩','火'][i],armor:i===3,
+  range:[2,1,4,1,5,4,1][i],atk:catalog[i].atk+(survival?(wave-1)*3:0)}))
+ return {title:survival?`第 ${wave}/${waveCount} 波 · ${title}`:title,enemies}
+}
+export function skillFor(c,index){
+ const b=c.bonuses||{}
+ if(index===2)return {id:'basic',name:'普攻',icon:'✧',cost:1,range:3,damage:Math.round(c.atk*.65)+(b.basicPower||0),desc:'近距 · 可重复'}
+ const [name,icon,baseCost,desc]=c.skills[index]
+ const id=index===0?'cast':({'水':'heal','火':'shield','雷':'blast','冰':'bridge','风':'dash','岩':'quake','稀有':'shield'})[c.type]
+ return {id,name,icon,desc,element:c.type,cost:Math.max(1,baseCost+(b.skillCost||0)),
+ damage:Math.round(c.atk*(id==='blast'?1.65:index?1.3:1))+(b.elementPower||0),
+ range:(id==='quake'?5:id==='dash'?6:8)+(b.range||0)}
+}
+// Pick a free cell close to the formation, even when last wave left walls behind.
+export function formation(party,enemies,field,player,kind){
+ const cx=Math.round(player.x),cz=Math.round(player.z),taken=new Set()
+ function place([dx,dz]){
+  for(let r=0;r<16;r++)for(let x=dx-r;x<=dx+r;x++)for(let z=dz-r;z<=dz+r;z++){
+   const key=x+','+z
+   if(Math.abs(x)>7||Math.abs(z)>5||taken.has(key)||!field.walk(cx+x,cz+z))continue
+   taken.add(key);return {x:cx+x,z:cz+z}
+  }
+  throw new Error('战场无可用落点')
+ }
+ const spots=kind==='survival-3'?[[0,-2],[-4,1],[4,1]]:kind==='survival-4'?[[1,-2],[4,-3],[-4,-2],[0,-3]]:[[0,-2],[2,-2],[-2,-2],[3,-3]]
+ return {party:party.map((_,i)=>place([[-2,2],[0,2],[2,2]][i])),enemies:enemies.map((_,i)=>place(spots[i]))}
+}

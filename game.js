@@ -1,33 +1,25 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createTacticalBattle } from './src/battle3d.js';
-import { createElementState, canTraverse, resetElementState, inheritElementState } from './src/elements.js';
-import { createCreatureAvatar, updateCreatureAvatar, updateFollowers, createWildlife, updateWildlife, markCreatureHit } from './src/creatureWorld.js';
+import { createElementState, canTraverse, resetElementState } from './src/elements.js';
+import { createCreatureAvatar, updateCreatureAvatar, updateFollowers, createWildlife, updateWildlife, createRanger, getCreatureProfile, setCreatureEvolution } from './src/creatureWorld.js';
+import { createProgression, UPGRADE_OPTIONS, EVOLUTION_RULES } from './src/progression.js';
 
-const creatureCatalog = {
-  emberling:{id:'emberling',name:'焰芽',type:'火',icon:'🔥',color:'#ff7b61',hp:100,atk:25,explore:'烧毁藤蔓',desc:'会把枯枝化成温暖的火星。',skills:[['燎原火花','🔥',1,'对单体造成火焰伤害，并点燃地面'],['余烬护身','🛡️',2,'获得护盾'] ]},
-  brookit:{id:'brookit',name:'溪角',type:'水',icon:'💧',color:'#63c9ff',hp:112,atk:21,explore:'渡过河流',desc:'角上的水晶会收集露水。',skills:[['潮涌','💧',1,'远程水击，制造积水'],['涟漪疗愈','✦',2,'恢复队友生命'] ]},
-  voltkit:{id:'voltkit',name:'闪尾',type:'雷',icon:'⚡',color:'#ffe272',hp:90,atk:27,explore:'激活机关',desc:'尾巴像一枚小小的避雷针。',skills:[['电弧','⚡',1,'攻击并麻痹目标'],['导电场','⌁',2,'引爆场上的积水'] ]},
-  frosthorn:{id:'frosthorn',name:'霜角',type:'冰',icon:'❄️',color:'#9be7ff',hp:104,atk:22,explore:'冻结水面',desc:'它的呼吸能让湖面结霜。',skills:[['霜咬','❄️',1,'冰冻目标一回合'],['冰桥','▱',2,'冻结地面并控制区域'] ]},
-  mossback:{id:'mossback',name:'苔背',type:'岩',icon:'🪨',color:'#c5a477',hp:136,atk:18,explore:'移开岩石',desc:'背上的苔藓里藏着小花。',skills:[['岩盾','⬟',1,'制造掩体，减少伤害'],['震地','◉',2,'范围攻击并击退'] ]},
-  galeowl:{id:'galeowl',name:'风鸮',type:'风',icon:'🪽',color:'#b5f4df',hp:86,atk:24,explore:'跨越沟壑',desc:'羽翼间夹着永不停歇的风。',skills:[['风刃','🪽',1,'远程攻击并击退'],['疾行','➤',1,'移动到任意相邻位置'] ]},
-  moonhare:{id:'moonhare',name:'月茸',type:'稀有',icon:'🌙',color:'#e7b8ff',hp:118,atk:30,explore:'感知隐藏通道',desc:'被遗迹囚禁的稀有生物。',skills:[['月光脉冲','☾',1,'对敌人造成神秘伤害'],['星辉庇护','✧',2,'团队护盾'] ]}
-};
-const enemyCatalog=[{id:'mireling',name:'泥沼掠徒',icon:'👹',color:'#d67d6a',hp:82,atk:18},{id:'thornhound',name:'棘牙兽',icon:'🐺',color:'#a8d277',hp:92,atk:20},{id:'ruinwarden',name:'遗迹守卫',icon:'🗿',color:'#d6b56e',hp:125,atk:23},{id:'ironcolossus',name:'钢壳巨兽',icon:'🦏',color:'#b8a58c',hp:210,atk:17},{id:'steamcoil',name:'蒸汽线圈',icon:'🌀',color:'#d9e5b4',hp:95,atk:15},{id:'mirrorwarden',name:'镜面守卫',icon:'🔷',color:'#9fc6e8',hp:115,atk:19},{id:'vinebrute',name:'藤甲暴徒',icon:'🌿',color:'#80b870',hp:108,atk:18}];
-const state={creatures:[{...creatureCatalog.emberling,level:1,xp:0},{...creatureCatalog.brookit,level:1,xp:0}],activeId:'emberling',flags:{water:false,ice:false,rock:false,wind:false,fire:false,volt:false},interacted:{},questStep:0,started:Date.now(),battle:null,won:false,currentLevel:0,levelProgress:0,completedLevels:{},runMode:'independent',levelPaths:new Set(),hiddenReward:false,elementTerrain:createElementState({vegetation:['2,8','3,8','4,8','5,8','6,8','7,8']})};
+import {creatureCatalog, enemyCatalog} from './src/catalog.js'
+const state={creatures:[{...creatureCatalog.emberling,level:1,xp:0},{...creatureCatalog.brookit,level:1,xp:0}],activeId:'emberling',flags:{water:false,ice:false,rock:false,wind:false,fire:false,volt:false},interacted:{},questStep:0,started:Date.now(),battle:null,won:false,currentLevel:0,levelProgress:0,completedLevels:{},runMode:'independent',levelPaths:new Set(),hiddenReward:false,elementTerrain:createElementState({vegetation:['2,8','3,8','4,8','5,8','6,8','7,8']}),survival:null,progression:createProgression(),pendingUpgrades:[]};
 const LEVELS=[
-  {id:1,title:'初遇伙伴',subtitle:'发现、喂养、救助与招募',goal:'在林地与三种生物建立关系，招募一位新伙伴。',preset:['emberling'],start:[-1,12]},
-  {id:2,title:'以弱胜强',subtitle:'空间战术与伙伴分工',goal:'用移动、掩体和属性克制击败钢壳巨兽。',preset:['emberling','mossback','galeowl'],start:[3,3]},
+  {id:1,title:'初遇伙伴',subtitle:'发现、喂养、救助与招募',goal:'选择一位野生伙伴，按 E 或点击名字结识它。',preset:['emberling'],start:[2,13]},
+  {id:2,title:'以弱胜强',subtitle:'空间战术与伙伴分工',goal:'用移动、掩体和属性克制击败钢壳巨兽。',preset:['emberling','mossback','galeowl'],start:[0,1]},
   {id:3,title:'元素实验室',subtitle:'自由组合元素反应',goal:'完成三组实验挑战，发现水雷、冰桥与火风联动。',preset:['brookit','voltkit','frosthorn'],start:[0,0]},
-  {id:4,title:'没有路的河谷',subtitle:'能力创造通路',goal:'穿过河流、断桥与岩石，找到隐藏的回响晶体。',preset:['brookit','mossback','galeowl'],start:[-4,10]},
-  {id:5,title:'遗迹营救',subtitle:'综合挑战与多解法',goal:'救出月茸。你可以战斗、绕行、利用环境或交涉。',preset:['emberling','brookit','galeowl'],start:[12,7]}
+  {id:4,title:'没有路的河谷',subtitle:'能力创造通路',goal:'选择渡河点，前往对岸的晶洞。',preset:['brookit','mossback','galeowl'],start:[-3,7]},
+  {id:5,title:'遗迹营救',subtitle:'综合挑战与多解法',goal:'救出月茸。你可以战斗、绕行、利用环境或交涉。',preset:['emberling','brookit','galeowl'],start:[11,5]}
 ];
 
 const scene=new THREE.Scene();scene.background=new THREE.Color('#0c2524');scene.fog=new THREE.Fog('#0c2524',35,92);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(20,23,25);
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.getElementById('app').prepend(renderer.domElement);
-const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=12;controls.maxDistance=48;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
-scene.add(new THREE.HemisphereLight('#b6e9d4','#112421',1.25));const sun=new THREE.DirectionalLight('#fff6dc',2.2);sun.position.set(-12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);scene.add(sun);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.getElementById('app').prepend(renderer.domElement);
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=48;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
+scene.add(new THREE.HemisphereLight('#b6e9d4','#112421',1.25));const sun=new THREE.DirectionalLight('#fff6dc',2.2);sun.position.set(-12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
 const world=new THREE.Group();scene.add(world);const interactables=[];const keys={};
 let tacticalBattle=null; let followerActors=[]; let wildActors=[]; const terrainActors=new Map();
 function mat(color,rough=.9){return new THREE.MeshStandardMaterial({color,roughness:rough});}
@@ -36,184 +28,613 @@ function cyl(x,y,z,r,h,color){const m=new THREE.Mesh(new THREE.CylinderGeometry(
 function tree(x,z,scale=1){cyl(x,1.8*scale,z,.42*scale,3.6*scale,'#5c412f');const crown=new THREE.Mesh(new THREE.DodecahedronGeometry(2.2*scale,1),mat('#1d5d4e'));crown.position.set(x,4.1*scale,z);crown.castShadow=true;world.add(crown);const crown2=new THREE.Mesh(new THREE.DodecahedronGeometry(1.5*scale,0),mat('#2b8061'));crown2.position.set(x+.7*scale,5.0*scale,z+.2*scale);world.add(crown2)}
 function beacon(x,z,color,label,id){const g=new THREE.Group();const base=new THREE.Mesh(new THREE.CylinderGeometry(1.15,.85,.35,8),mat('#223a34'));g.add(base);const orb=new THREE.Mesh(new THREE.IcosahedronGeometry(.5,1),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:1.5}));orb.position.y=1.05;g.add(orb);g.position.set(x,.2,z);g.userData={id,label};world.add(g);interactables.push(g);return g}
 // ground, river, cliffs, cave, ruins
-box(0,-.35,0,54,.7,46,'#163f35');box(-8,-.28,0,7,.15,42,'#225e58');box(-8,.01,0,5,.12,42,'#2f8ca0');
+box(0,-.35,0,54,.7,46,'#498457');box(-8,-.28,0,7,.15,42,'#225e58');box(-8,.01,0,5,.12,42,'#2f8ca0');
 for(let i=0;i<4;i++){box(11+i*1.8,1.2,-13+i*1.8,2.7,2.4,5,'#6d7867');box(12+i*1.8,3.4,-12.4+i*1.8,2.8,1.2,4.5,'#7e8b78')}
 // ruins
-for(let i=0;i<4;i++){box(13,1.6,-1+i*3,2,3.2,1.3,'#806e58');box(19,1.6,-1+i*3,2,3.2,1.3,'#806e58')}box(16,1.2,4,8,2.4,1.6,'#796852');box(16,3.2,-4,8,1.5,1.4,'#655746');
+for(let i=0;i<4;i++){box(17,1.6,-1+i*3,2,3.2,1.3,'#806e58');box(19,1.6,-1+i*3,2,3.2,1.3,'#806e58')}box(18,1.2,4,4,2.4,1.6,'#796852');box(18,3.2,-4,4,1.5,1.4,'#655746');
 // cave arch
 for(let i=0;i<5;i++){cyl(-16+i*1.5,1.7,10,1.35,3.4,'#4b5149')}box(-13,2.7,10,7,1.5,2.6,'#4b5149');
-for(let i=0;i<18;i++){const x=-23+Math.random()*46,z=-18+Math.random()*35;if(Math.abs(x+8)<3|| (x>10&&z<6)|| (x<-12&&z>7))continue;tree(x,z,.55+Math.random()*.4)}
 // path stones
 for(let i=0;i<10;i++)cyl(-1+i*1.4,0.05,8-i*1.25,.45,.12,'#718e79');
-const nodes={camp:beacon(-1,12,'#8ef0be','营地','camp'),wild:beacon(7,12,'#ffd687','野生生物','wild'),river:beacon(-4,4,'#63c9ff','河岸','river'),cave:beacon(-15,8,'#cfb6ff','隐秘洞穴','cave'),ruin:beacon(16,7,'#ff9d7b','遗迹入口','ruin'),cliff:beacon(9,-12,'#b5f4df','风口崖','cliff')};
+const nodes={camp:beacon(-1,12,'#8ef0be','营地','camp'),wild:beacon(-4,7,'#ffd687','野生生物','wild'),river:beacon(-4,4,'#63c9ff','河岸','river'),cave:beacon(-13,7,'#cfb6ff','隐秘洞穴','cave'),ruin:beacon(14,4,'#ff9d7b','遗迹入口','ruin'),cliff:beacon(-4,10,'#b5f4df','风口崖','cliff')};
 
-function showToast(text,gold=false){const t=document.createElement('div');t.className='toast'+(gold?' gold':'');t.textContent=text;document.getElementById('toast-layer').appendChild(t);setTimeout(()=>t.remove(),3200)}
-function cloneCreature(id){return {...creatureCatalog[id],level:1,xp:0,hp:creatureCatalog[id].hp}}
-function ensureLevelUI(){
-  let panel=document.getElementById('level-select'); if(panel)return panel;
-  panel=document.createElement('div');panel.id='level-select';panel.className='level-select';document.getElementById('app').appendChild(panel);if(!document.getElementById('level-menu-button')){const b=document.createElement('button');b.id='level-menu-button';b.className='level-menu-button';b.textContent='关卡';b.onclick=()=>showLevelSelect();document.getElementById('hud').appendChild(b)}return panel;
+
+
+
+import {squads,encounter,formation,skillFor,waveCount} from './src/encounters.js'
+const $=id=>document.getElementById(id)
+const modal=$('modal'),canvas=renderer.domElement
+const player=createRanger(THREE);world.add(player)
+const six=Object.keys(creatureCatalog).slice(0,6)
+const saveKey='wildecho.04'
+let records={done:{},seen:[],evolved:[],routes:[],best:0,checkpoint:null}
+try{Object.assign(records,JSON.parse(localStorage.getItem(saveKey)))}catch{}
+function save(){try{localStorage.setItem(saveKey,JSON.stringify(records))}catch{}}
+function record(key,value){if(!records[key].includes(value))records[key].push(value);save()}
+state.completedLevels=records.done
+function cloneCreature(id){const c=creatureCatalog[id];return {...c,level:1,xp:0,maxHp:c.hp}}
+const active=()=>state.creatures.find(c=>c.id===state.activeId)||state.creatures[0]
+function button(id,label,cls=''){return `<button class="btn ${cls}" id="${id}">${label}</button>`}
+function dialog(kicker,title,body,footer=''){
+ resetInput()
+ $('interaction').classList.add('hidden')
+ modal.innerHTML=`<div class="modal-card"><div class="level-kicker">${kicker}</div><h2>${title}</h2>${body}<div class="modal-actions">${footer}</div></div>`
+ modal.classList.remove('hidden')
 }
+function close(){modal.classList.add('hidden');modal.innerHTML=''}
+function paused(){return !modal.classList.contains('hidden')||!$('level-select').classList.contains('hidden')}
+function showToast(text,gold=false){
+ const t=document.createElement('div');t.className='toast'+(gold?' gold':'');t.textContent=text
+ const layer=$('toast-layer');if(layer.children.length>1)layer.firstChild.remove()
+ layer.appendChild(t);setTimeout(()=>t.remove(),2450)
+}
+let audioCtx
+function sound(freq=470,end=190,length=.14){
+ if(!audioCtx||audioCtx.state!=='running')return
+ const o=audioCtx.createOscillator(),g=audioCtx.createGain(),now=audioCtx.currentTime
+ o.type='triangle';o.frequency.setValueAtTime(freq,now);o.frequency.exponentialRampToValueAtTime(end,now+length)
+ g.gain.setValueAtTime(.08,now);g.gain.exponentialRampToValueAtTime(.0001,now+length)
+ o.connect(g).connect(audioCtx.destination);o.start();o.stop(now+length)
+}
+function unlock(){try{audioCtx??=new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume()}catch{}}
+window.addEventListener('pointerdown',unlock,{once:true});window.addEventListener('keydown',unlock,{once:true})
+const menu=document.createElement('div');menu.id='level-select';menu.className='level-select hidden';$('app').appendChild(menu)
+$('hud').insertAdjacentHTML('beforeend',button('level-menu-button','关卡 / 试炼','level-menu-button'))
+$('level-menu-button').onclick=showLevelSelect
 function showLevelSelect(){
-  const panel=ensureLevelUI(); panel.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO · PLAYGROUND</div><h1>选择一场小型冒险</h1><p class="level-intro">五个关卡各自讲清一种玩法。连续通关会继承伙伴和成长，独立进入会获得适合本关的预设队伍。</p><div class="level-grid">${LEVELS.map(l=>`<button class="level-choice ${state.completedLevels[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${state.completedLevels[l.id]?'已完成':'15–20 分钟体验'}</em></button>`).join('')}</div><div class="level-foot">点击关卡即可开始。战斗中可移动、选伙伴和组合技能。</div></div>`;panel.classList.remove('hidden');panel.querySelectorAll('[data-level]').forEach(btn=>btn.onclick=()=>startLevel(Number(btn.dataset.level),false));
+ resetInput()
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V0.4</div><h1>野境回响</h1>
+ <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
+ <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
+ ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
+ <div class="level-foot">选关使用预设队伍。连续闯关继承伙伴与强化，自动保存至下一关入口。</div></div>`
+ menu.classList.remove('hidden');$('resume').onclick=()=>menu.classList.add('hidden')
+ menu.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level))
+ menu.querySelector('[data-survival]').onclick=()=>pickTeam(squads[0].ids,startSurvival,showLevelSelect)
+ if($('load'))$('load').onclick=()=>{const cp=records.checkpoint;state.creatures=structuredClone(cp.party);state.progression=createProgression({refreshes:cp.refreshes});state.activeId=state.creatures[0].id;startLevel(cp.index,true)}
+ $('dex').onclick=showDex
 }
-function resetLevelTerrain(keep=false){const seed={vegetation:['2,8','3,8','4,8','5,8','6,8','7,8']};state.elementTerrain=keep?inheritElementState(state.elementTerrain,seed):resetElementState(seed);for(const p of terrainActors.values())p.removeFromParent();terrainActors.clear();}
+function showDex(){
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">FIELD NOTES　 /　 ${records.seen.length} 已结识</div><h1>伙伴图鉴</h1><div class="level-grid">
+ ${Object.values(creatureCatalog).map(c=>{const p=getCreatureProfile(c);return `<div class="level-choice"><span>${c.icon}</span><span><b>${c.name} · ${c.explore} ${records.evolved.includes(c.id)?'→ '+p.evolutionLabel:''}</b><small>${p.passive} · ${p.passiveLabel}</small></span><em>${records.seen.includes(c.id)?'已结识':'未结识'}</em></div>`}).join('')}</div><p>路线记录 · ${records.routes.join(' / ')||'尚未发现'}</p>${button('goBack','返回')}</div>`
+ $('goBack').onclick=showLevelSelect
+}
+function pickTeam(initial,done,cancel){
+ let ids=[...initial]
+ const paint=()=>{
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">FORMATION　 /　 ${ids.length} / 3</div><h1>选择出战伙伴</h1><p class="level-intro">点击已选伙伴可移出队伍。换下的伙伴在本次冒险中保留成长。</p><div class="presets">${squads.map((s,i)=>button('squad'+i,s.name+'队')).join('')}</div>
+ <div class="team-grid">${six.map(id=>{const c=creatureCatalog[id];return `<button data-member="${id}" class="upgrade-choice ${ids.includes(id)?'picked':''}"><b>${c.icon} ${c.name} ${ids.includes(id)?'✓':''}</b><small>${getCreatureProfile(c).passiveLabel} · ${c.explore}</small></button>`}).join('')}</div>
+ <p>${squads.find(s=>s.ids.every(id=>ids.includes(id)))?.tip||'选满三只伙伴即可出发'}</p><div class="modal-actions">${button('cancelParty','返回','secondary')}${button('confirmParty','出发','gold')}</div></div>`
+ menu.classList.remove('hidden')
+ squads.forEach((s,i)=>$('squad'+i).onclick=()=>{ids=[...s.ids];paint()})
+ menu.querySelectorAll('[data-member]').forEach(b=>b.onclick=()=>{const id=b.dataset.member;if(ids.includes(id))ids=ids.filter(v=>v!==id);else if(ids.length<3)ids.push(id);else{b.querySelector('small').textContent='请先点选已上阵的伙伴换下';return}paint()})
+ $('cancelParty').onclick=()=>{menu.classList.add('hidden');cancel()}
+ $('confirmParty').disabled=ids.length!==3
+ $('confirmParty').onclick=()=>{menu.classList.add('hidden');done(ids)}
+ };paint()
+}
+function manage(done){
+ pickTeam(state.creatures.map(c=>c.id),ids=>{
+ for(const c of state.creatures)state.reserve[c.id]=c
+ state.creatures=ids.map(id=>state.reserve[id]||cloneCreature(id));state.activeId=ids[0]
+ refreshFollowerActors();updateHUD();done()
+ },done)
+}
+
+function grow(xp){
+ const gains=[]
+ for(const c of state.creatures){
+  const result=state.progression.gainXp(c,xp)
+  const ev=result.evolution
+  if(ev){
+   c.evolved=true;c.name=ev.name;c.evolutionId=ev.to;c.atk+=ev.stat.atk;c.maxHp+=ev.stat.hp;c.hp=c.maxHp
+   gains.push(ev.description);record('evolved',c.id)
+  }else if(result.levels.length)gains.push(c.name+' 升至 Lv.'+c.level)
+ }
+ state.growth=gains.join('　');refreshFollowerActors();updateHUD()
+}
+function reward(reason,done){
+ const prog=state.progression,offers=new Map()
+ let c=active()
+ function paint(){
+ if(!offers.has(c))offers.set(c,prog.offer(c))
+ const cards=offers.get(c)
+ dialog(reason,'选择一项强化',`<p>${state.growth||'先选接受强化的伙伴，每次只能拿走一张。'}</p>
+ <div class="presets">${state.creatures.map((v,i)=>button('reward'+i,v.icon+v.name+' Lv.'+v.level,v===c?'gold':'secondary')).join('')}</div>
+ <div class="upgrade-grid">${cards.map(u=>`<button class="upgrade-choice" data-upgrade="${u.id}"><b>${u.icon} ${u.name}</b><small>${u.description}</small></button>`).join('')}</div>`,
+ button('skipUpgrade','跳过','secondary')+button('refreshUpgrade','刷新（余 '+prog.state.refreshes+'）'))
+ state.creatures.forEach((v,i)=>$('reward'+i).onclick=()=>{c=v;paint()})
+ $('refreshUpgrade').disabled=!prog.state.refreshes
+ $('refreshUpgrade').onclick=()=>{offers.set(c,prog.refresh(c).choices);paint()}
+ $('skipUpgrade').onclick=()=>{prog.skip(c);close();done()}
+ modal.querySelectorAll('[data-upgrade]').forEach(b=>b.onclick=()=>{
+ const r=prog.choose(c,b.dataset.upgrade);if(!r.ok)return
+ state.activeId=c.id;showToast(c.name+' · '+r.upgrade.name,true);sound(360,900,.28);close();updateHUD();done()
+ })
+ };paint()
+}
+function resetRun(ids){
+ state.creatures=ids.map(cloneCreature);state.activeId=ids[0];state.reserve={}
+ state.progression=createProgression({refreshes:2});state.started=Date.now()
+ state.stats={kills:0,chains:0,push:0,fire:0,turns:0}
+}
+function enter(index,continuous=false,party=null){
+ if(tacticalBattle){state.switching=true;tacticalBattle.finish(false);state.switching=false}
+ close();menu.classList.add('hidden');resetInput();$('toast-layer').replaceChildren()
+ const level=LEVELS[index-1]
+ state.currentLevel=index;state.runMode=index?'story':'survival'
+ state.levelProgress=0;state.won=false;state.levelPaths=new Set();state.hiddenReward=false;state.route=null;state.crossing=null
+ if(!continuous)resetRun(party||level.preset)
+ state.survival=index?null:{wave:0}
+ const [x,z]=level?.start||[0,0];player.position.set(x,0,z)
+ state.elementTerrain=resetElementState()
+ const f=state.elementTerrain
+ for(let i=-10;i<=-6;i++)for(let j=-21;j<=21;j++)f.set(i,j,'river')
+ if(index===4){f.set(-4,7,'vine');f.set(-12,7,'rock')}
+ if([0,2,3,5].includes(index)){
+  for(let i=-4;i<=4;i++)f.set(x+i,z-3,'vegetation')
+  f.set(x-3,z,'rock');f.set(x+3,z,'rock')
+  if(index===3)for(let i=-3;i<=3;i++)f.set(x+i,z-1,'river')
+ }
+ for(const a of wildActors)a.visible=index===1
+ for(const [k,v] of Object.entries(nodes))v.visible=index===4?['wild','river','cave','cliff'].includes(k):index===1?k==='camp':index===5&&k==='ruin'
+ for(const a of followerActors)a.removeFromParent()
+ followerActors=[];refreshFollowerActors();updateHUD();frameCamera(false);syncTerrain()
+}
 function startLevel(index,continuous=false){
-  if(tacticalBattle)tacticalBattle.finish(false);
-  const level=LEVELS[index-1];if(!level)return;state.currentLevel=index;state.runMode=continuous?'continuous':'independent';state.levelProgress=0;state.levelPaths=new Set();state.hiddenReward=false;state.flags={water:false,ice:false,rock:false,wind:false,fire:false,volt:false};resetLevelTerrain(continuous);
-  if(!continuous){state.creatures=level.preset.map(cloneCreature);state.activeId=state.creatures[0].id;state.won=false;state.interacted={};}
-  player.position.set(level.start[0],.8,level.start[1]);if(document.getElementById('level-menu-button'))document.getElementById('level-menu-button').onclick=showLevelSelect;state.started=Date.now();document.getElementById('level-select')?.classList.add('hidden');document.getElementById('modal')?.classList.add('hidden');refreshFollowerActors();updateHUD();showToast(`第 ${index} 关 · ${level.title}`,true);
-  if(index===1)showToast('靠近林中的生物，先观察，再决定喂养、救助或挑战。');
-  if(index===2)setTimeout(()=>startBattle('level2'),450);
-  if(index===3)setTimeout(()=>startBattle('lab-1'),450);
-  if(index===4)showToast('河谷没有唯一入口。河流、岩石和断桥都可以被改写。');
-  if(index===5)showFinalApproach();
+ enter(index,continuous)
+ if(index===2)startBattle('level2')
+ if(index===3)startBattle('lab-1')
+ if(index===4)showToast('河岸、藤桥、风口都能通往晶洞。靠近后互动。')
+ if(index===5)showFinalApproach()
 }
-function rescueMoonhare(){
-  if(state.creatures.some(c=>c.id==='moonhare'))return;
-  const moon=cloneCreature('moonhare');
-  if(state.creatures.length>=3){const slot=Math.max(0,state.creatures.findIndex(c=>c.id===state.activeId));state.creatures[slot]=moon;}
-  else state.creatures.push(moon);
-  state.activeId='moonhare';
+function startSurvival(ids){
+ enter(0,false,ids);startSurvivalWave()
 }
-function showFinalApproach(){const modal=document.getElementById('modal');modal.innerHTML=`<div class="modal-card"><div class="level-kicker">遗迹营救 · 多种入口</div><h2>你准备怎么接近遗迹？</h2><p>守卫正在巡逻。正面战斗、侧面潜入和和平交涉都会留下不同的结果。</p><div class="modal-actions"><button class="btn" id="frontApproach">正面战斗</button><button class="btn gold" id="talkApproach">尝试交涉</button><button class="btn secondary" id="sideApproach">寻找隐藏通道</button></div></div>`;modal.classList.remove('hidden');modal.querySelector('#frontApproach').onclick=()=>{modal.classList.add('hidden');startBattle('final')};modal.querySelector('#talkApproach').onclick=()=>{modal.classList.add('hidden');state.levelProgress=100;state.won=true;rescueMoonhare();refreshFollowerActors();showToast('守卫接受了你的承诺，月茸被和平放出。',true);completeLevel(5)};modal.querySelector('#sideApproach').onclick=()=>{modal.classList.add('hidden');state.levelPaths.add('hidden');state.levelProgress=65;showToast('你找到遗迹侧面的暗门，守卫数量减少。',true);startBattle('final')};}
-function showLevelComplete(index){
-  const modal=document.getElementById('modal'),next=index<LEVELS.length?`<button class="btn gold" id="nextLevel">继续下一关</button>`:'';
-  modal.innerHTML=`<div class="modal-card"><div class="level-kicker">关卡完成</div><h2>${LEVELS[index-1].title}</h2><p>${index===1?'你用自己的方式赢得了一位新伙伴。':index===2?'钢壳巨兽的弱点藏在位置和分工里。':index===3?'元素组合改变了战场规则，而不是只增加伤害。':index===4?'你在河谷留下了一条属于自己队伍的路线。': '月茸获救了，遗迹的多种入口都被你验证。'}</p><div class="modal-actions">${next}<button class="btn secondary" id="replayLevel">重玩本关</button><button class="btn secondary" id="backLevels">选择关卡</button></div></div>`;modal.classList.remove('hidden');modal.querySelector('#nextLevel')?.addEventListener('click',()=>startLevel(index+1,true));modal.querySelector('#replayLevel').onclick=()=>startLevel(index,false);modal.querySelector('#backLevels').onclick=()=>{modal.classList.add('hidden');showLevelSelect()};
+function startSurvivalWave(){
+ state.survival.wave++;startBattle('survival-'+state.survival.wave)
 }
-function completeLevel(index){if(state.completedLevels[index])return;state.completedLevels[index]=true;state.levelProgress=100;updateHUD();setTimeout(()=>showLevelComplete(index),180)}
-function updateHUD(){document.getElementById('xpTotal').textContent=state.creatures.reduce((a,c)=>a+c.xp,0);document.getElementById('timer').textContent=new Date(Date.now()-state.started).toISOString().substring(14,19);const level=LEVELS[state.currentLevel-1];document.getElementById('questText').textContent=level?`第 ${level.id} 关 · ${level.goal}`:'选择一关开始体验';document.getElementById('questProgress').style.width=level?`${state.completedLevels[level.id]?100:Math.max(8,state.levelProgress||8)}%`:'0%';renderRoster()}
-function renderRoster(){const el=document.getElementById('roster');el.innerHTML=state.creatures.map(c=>`<div class="creature-card ${c.id===state.activeId?'active':''}" data-id="${c.id}"><div class="creature-top"><div class="creature-icon">${c.icon}</div><div><div class="creature-name">${c.name}</div><div class="creature-type">${c.type} · ${c.explore}</div></div></div><div class="mini-bar"><span style="width:${Math.max(5,c.hp)}%;background:${c.color}"></span></div><div class="creature-level">Lv.${c.level} · ${c.xp}/100 XP</div></div>`).join('');el.querySelectorAll('.creature-card').forEach(x=>x.onclick=()=>{state.activeId=x.dataset.id;showToast(`已切换 ${creatureCatalog[x.dataset.id].name}`);renderRoster()})}
-function active(){return state.creatures.find(c=>c.id===state.activeId)||state.creatures[0]}
-function nearby(){const p=player.position;let best=null,dist=99;for(const o of interactables){const d=p.distanceTo(o.position);if(d<dist){best=o;dist=d}}return best&&dist<4.5?{o:best,d:dist}:null}
-function interactPrompt(){const n=nearby();const el=document.getElementById('interaction');if(!n||state.battle||!state.currentLevel){el.classList.add('hidden');return}const id=n.o.userData.id;let title=n.o.userData.label||'野生伙伴',desc='按 E 互动';if(id==='wild')desc='观察、喂养、救助或挑战';if(id==='river')desc='水系制造积水，冰系冻结河面';if(id==='ruin')desc='敌人占据的遗迹，月茸正在等待';if(id==='cave')desc='岩系伙伴可以移开巨石';if(id==='cliff')desc='风系伙伴可以跨越沟壑';el.innerHTML=`<div><strong>${title}</strong><small>${desc}</small></div><button class="btn">E · 互动</button>`;el.classList.remove('hidden');el.querySelector('button').onclick=()=>interact(id,n.o)}
-function showWildChoice(actor){const modal=document.getElementById('modal');const creature=creatureCatalog[actor?.userData?.creatureId]||creatureCatalog.voltkit;modal.innerHTML=`<div class="modal-card"><div class="level-kicker">初遇伙伴 · ${creature.type}</div><h2>${creature.icon} ${creature.name}</h2><p>${creature.desc} 你可以先观察它的习性，再选择建立关系的方式。</p><div class="modal-actions"><button class="btn secondary" id="observeWild">观察</button><button class="btn gold" id="feedWild">喂养</button><button class="btn secondary" id="rescueWild">救助</button><button class="btn" id="challengeWild">挑战</button></div></div>`;modal.classList.remove('hidden');modal.querySelector('#observeWild').onclick=()=>{showToast(`${creature.name} 喜欢在树影边缘活动。`);modal.classList.add('hidden')};modal.querySelector('#feedWild').onclick=()=>recruitWildFromChoice(actor,'喂养');modal.querySelector('#rescueWild').onclick=()=>recruitWildFromChoice(actor,'救助');modal.querySelector('#challengeWild').onclick=()=>{modal.classList.add('hidden');state.battle={recruitId:creature.id};startBattle('level1-wild')};}
-function recruitWildFromChoice(actor,method){const creature=creatureCatalog[actor?.userData?.creatureId]||creatureCatalog.voltkit;if(state.creatures.length>=3){showToast('队伍已满三只，先在营火整理队伍。');return}if(!state.creatures.some(c=>c.id===creature.id)){state.creatures.push(cloneCreature(creature.id));state.activeId=creature.id;refreshFollowerActors();showToast(`${method}成功，${creature.name} 加入队伍！`,true);state.interacted.wild=true;state.levelProgress=100;actor.visible=false;completeLevel(1)}document.getElementById('modal').classList.add('hidden');updateHUD()}
-function interact(id,object){if(id==='camp'){showCamp();return}if(id==='wild'){if(state.currentLevel===1&&object?.userData?.isCreatureActor){showWildChoice(object);return}if(state.interacted.wild){showToast('这片林地已经安静下来。');return}startBattle('wild');return}if(id==='river'){if(state.creatures.some(c=>c.type==='水'||c.type==='冰')){state.flags.water=true;state.levelPaths.add('river');state.levelProgress=Math.max(state.levelProgress,35);showToast('河面被改变了，新的路线出现。',true);if(state.currentLevel===4)completeLevel(4)}else showToast('需要水系或冰系伙伴才能改变河流。');updateHUD();return}if(id==='cave'){if(state.creatures.some(c=>c.type==='岩')){state.flags.rock=true;state.levelPaths.add('cave');state.levelProgress=Math.max(state.levelProgress,60);if(!state.hiddenReward){state.hiddenReward=true;state.creatures.forEach(c=>gainXp(c,20));showToast('苔背移开了巨石，发现隐藏的回响晶体，伙伴获得 20 XP。',true)}else showToast('洞穴已经探索过了。');if(state.currentLevel===4)completeLevel(4)}else showToast('这里的巨石纹丝不动。');return}if(id==='cliff'){if(state.creatures.some(c=>c.type==='风')){state.flags.wind=true;state.levelPaths.add('cliff');state.levelProgress=Math.max(state.levelProgress,80);showToast('风鸮带你越过沟壑，从侧面接近遗迹。',true);if(state.currentLevel===4)completeLevel(4)}else showToast('需要风系伙伴跨越沟壑。');return}if(id==='ruin'){if(state.won){showToast('遗迹已经恢复宁静。');return}startBattle(state.currentLevel===5?'final':'ruin')}}
-function showCamp(){const modal=document.getElementById('modal');modal.innerHTML=`<div class="modal-card"><h2>林间营火</h2><p>在这里可以整理队伍并让伙伴升级。每只伙伴获得 25 XP，满 100 XP 后升级并提升生命值。</p><div class="modal-grid">${state.creatures.map(c=>`<div class="modal-creature"><div class="creature-icon">${c.icon}</div><b>${c.name}</b><div class="creature-type">Lv.${c.level} · ${c.xp}/100</div></div>`).join('')}</div><div class="modal-actions"><button class="btn secondary" id="closeCamp">离开</button><button class="btn gold" id="restCamp">休息并训练</button></div></div>`;modal.classList.remove('hidden');modal.querySelector('#closeCamp').onclick=()=>modal.classList.add('hidden');modal.querySelector('#restCamp').onclick=()=>{state.creatures.forEach(c=>gainXp(c,25));modal.classList.add('hidden');showToast('伙伴们在营火旁成长了。',true);updateHUD()}}
-function gainXp(c,n){c.xp+=n;while(c.xp>=100){c.xp-=100;c.level++;c.hp=Math.min(100,c.hp+8);showToast(`${c.name} 升到了 Lv.${c.level}！`,true)}}
+function completeLevel(index,route){
+ state.completedLevels[index]=true;state.levelProgress=100
+ if(index===4||index===5)record('routes',route)
+ if(index<5)records.checkpoint={index:index+1,party:structuredClone(state.creatures),refreshes:state.progression.state.refreshes}
+ save();sound(400,1200,.32);updateHUD()
+ dialog('CHAPTER　0'+index+'　 /　 已完成',LEVELS[index-1].title,`<p>${route}</p><p>${state.creatures.map(c=>c.icon+c.name+' Lv.'+c.level).join('　')}</p>`,
+ button('backLevels','选择关卡','secondary')+button('replayLevel','重玩本关','secondary')+(index<5?button('nextLevel','继续下一关','gold'):button('toTrial','挑战五波','gold')))
+ $('replayLevel').onclick=()=>startLevel(index);$('backLevels').onclick=showLevelSelect
+ if(index<5)$('nextLevel').onclick=()=>startLevel(index+1,true)
+ else $('toTrial').onclick=()=>pickTeam(squads[0].ids,startSurvival,()=>{})
+}
+function rescue(route){
+ const moon=cloneCreature('moonhare')
+ if(state.creatures.length===3){const removed=state.creatures.pop();state.reserve[removed.id]=removed}
+ state.creatures.push(moon);state.activeId=moon.id;record('seen',moon.id);refreshFollowerActors()
+ completeLevel(5,route)
+}
+function showFinalApproach(){
+ dialog('05　 /　 月茸被困在祭坛','遗迹营救','<p>守卫害怕林火。可以交涉，或让雷、风、岩伙伴带队从侧门绕过两名哨兵。</p><p>'+state.creatures.map(c=>c.icon+c.name).join('　')+'</p>',
+ button('edit','编队','secondary')+button('talkApproach','尝试交涉')+button('sideApproach','寻找侧门')+button('frontApproach','正面战斗','gold'))
+ $('edit').onclick=()=>manage(showFinalApproach)
+ $('frontApproach').onclick=()=>startBattle('final')
+ $('sideApproach').onclick=()=>{
+ if(!state.creatures.some(c=>['雷','风','岩'].includes(c.type)))return showToast('换入闪尾、风鸮或苔背可开启侧门。')
+ state.levelPaths.add('hidden');startBattle('final')
+ }
+ $('talkApproach').onclick=()=>{
+ dialog('遗迹守卫','「你们打算怎么保护这片林子？」','<p>守卫看向远处冒烟的树丛。</p>',button('back','返回','secondary')+button('truce','与月茸一起守林','gold'))
+ $('back').onclick=showFinalApproach;$('truce').onclick=()=>rescue('守林之约 · 和平营救月茸')
+ }
+}
+function showWildChoice(a){
+ const c=creatureCatalog[a.userData.creatureId],p=getCreatureProfile(c)
+ const action=({brookit:'喂养',voltkit:'救助',galeowl:'挑战'})[c.id]
+ const text={喂养:'它盯着你包里的清凉果。',救助:'细枝缠住了它的尾巴，焰芽能烧断细枝。',挑战:'一只掠徒冲进了巢穴，帮它击退掠徒。'}[action]
+ dialog('01　 /　 野生伙伴',c.icon+' '+c.name,`<p>${text}</p><p>${p.passive} · ${p.passiveLabel}　 /　 ${c.explore}</p>`,button('leave','离开','secondary')+button('observeWild','观察')+button({喂养:'feedWild',救助:'rescueWild',挑战:'challengeWild'}[action],action,'gold'))
+ $('leave').onclick=close;$('observeWild').onclick=()=>modal.querySelector('p').textContent=c.desc+' '+p.guide.approach
+ modal.querySelector('.gold').onclick=()=>{close();state.wild=a;if(action==='挑战')startBattle('level1-wild');else recruit(action)}
+}
+function recruit(method){
+ const a=state.wild,c=cloneCreature(a.userData.creatureId)
+ a.visible=false;state.creatures.push(c);state.activeId=c.id;record('seen',c.id)
+ const third={brookit:'voltkit',voltkit:'brookit',galeowl:'mossback'}[c.id]
+ state.creatures.push(cloneCreature(third))
+ grow(55);sound(320,950,.3)
+ reward(method+'成功 · '+c.name+' 加入队伍',()=>completeLevel(1,c.name+' 愿意与你同行。'+creatureCatalog[third].name+' 从营地赶来支援。'))
+}
+function showCamp(){
+ dialog('林间营火','训练伙伴','<p>休息一次，全队获得 25 XP。Lv.3 时进化。</p>',button('leave','离开')+button('train','休息并训练','gold'))
+ $('leave').onclick=close;$('train').onclick=()=>{close();const old=active().level;grow(25);if(active().level>old)reward('营地 · 升级',()=>{});else showToast('训练完成 · +25 XP')}
+}
+function cross(o){
+ const id=o.userData.id,f=state.elementTerrain,has=t=>state.creatures.some(c=>c.type===t)
+ if(id==='cave'){
+ if(!state.route)return showToast('先在对岸打开通路。')
+ if(has('岩')){f.react('岩',player.position,{x:-12,z:7});state.hiddenReward=true;record('routes','洞中晶体')}
+ grow(state.hiddenReward?70:50);reward(state.hiddenReward?'苔背找到回响晶体 · +70 XP':'穿过河谷 · +50 XP',()=>completeLevel(4,state.route+(state.hiddenReward?' · 隐藏晶体':'')));return
+ }
+ const z=o.position.z
+ if(id==='river'&&(has('冰')||has('水'))){
+ if(has('冰')){f.react('冰',player.position,{x:-8,z});state.route='冰桥'}
+ else state.route='踏浪'
+ }else if(id==='wild'&&(has('火')||has('岩'))){
+ if(has('火'))f.react('火',player.position,{x:-4,z})
+ else f.set(-4,z,'')
+ state.route=has('火')?'烧藤放桥':'搬石架桥'
+ }else if(id==='cliff'&&has('风'))state.route='乘风飞渡'
+ else return showToast('需要对应伙伴，可点「编队」换人。')
+ if(id!=='cliff')for(let x=-10;x<=-6;x++)if(f.get(x,z)!=='ice')f.set(x,z,id==='wild'?'plank':'water')
+ state.levelProgress=60;state.crossing={from:player.position.clone(),z,t:0};sound(200,630,.4);updateHUD()
+}
 
-function battleParty(){return state.creatures.slice(0,3)}
-function battleSkillFor(creature, index){const s=creature?.skills?.[index];if(!s)return null;let id='cast';if(index===1){id=creature.type==='水'?'heal':creature.type==='火'||creature.type==='稀有'?'shield':creature.type==='雷'?'blast':creature.type==='冰'?'bridge':creature.type==='风'?'dash':creature.type==='岩'?'quake':'support'}return {id,name:s[0],element:creature.type,cost:s[2],damage:Math.round((creature.atk||20)*(index===1?1.2:1)),range:10,push:2,targetMode:id==='heal'||id==='shield'||id==='dash'||id==='quake'&&creature.type==='岩'?'self':'enemy'}}
-function addBattleLog(text){if(!state.battle)return;state.battle.logs.unshift(text);state.battle.logs=state.battle.logs.slice(0,7);renderBattle()}
-function levelEnemies(kind){
-  if(kind==='level2')return [{...enemyCatalog[3],id:'ironcolossus-a'},{...enemyCatalog[1],id:'thornhound-guard'}];
-  if(kind==='lab-1')return [{...enemyCatalog[0],id:'water-mire'},{...enemyCatalog[1],id:'wet-thorn'}];
-  if(kind==='lab-2')return [{...enemyCatalog[3],id:'steam-beast'},{...enemyCatalog[4],id:'steamcoil-a'}];
-  if(kind==='lab-3')return [{...enemyCatalog[5],id:'mirrorwarden-a'},{...enemyCatalog[6],id:'vinebrute-a'}];
-  if(kind==='final')return [{...enemyCatalog[2],id:'ruinwarden-final'},{...enemyCatalog[0],id:'mireling-final'},{...enemyCatalog[1],id:'thornhound-final'}];
-  if(kind==='level1-wild')return [{...enemyCatalog[0],id:'jealous-mire'},{...enemyCatalog[1],id:'thornhound-wild'}];
-  return [{...enemyCatalog[0],id:'mireling-wild'},{...enemyCatalog[1],id:'thornhound-wild'}];
-}
+
+
+const high=box(0,.22,0,3,.44,3,'#87a563')
+function heightAt(x,z){return high.visible&&Math.abs(x-high.position.x)<1.5&&Math.abs(z-high.position.z)<1.5?.44:0}
 function startBattle(kind){
-  if(tacticalBattle)return;
-  setMobileBattleMode(true); document.getElementById('interaction').classList.add('hidden'); followerActors.forEach(a=>a.visible=false);
-  const party=battleParty(), foes=levelEnemies(kind), pending=state.battle||{};
-  state.battle={kind,logs:[],targetId:null,recruitId:pending.recruitId||null};
-  tacticalBattle=createTacticalBattle({THREE,scene,world,player,party,enemies:foes,field:state.elementTerrain,heightAt:(x,z)=>x>8?1:(z<-8?.6:0),levelId:kind,initialAP:kind==='level2'?4:3,
-    onLog:text=>{if(state.battle){state.battle.logs.unshift(text);state.battle.logs=state.battle.logs.slice(0,8);}},
-    onState:()=>{if(state.battle)renderBattle();},
-    onEnd:(won,battleState)=>finishTacticalBattle(won,battleState)
-  });
-  state.battle.controller=tacticalBattle; renderBattle();
+ close();resetInput();$('interaction').classList.add('hidden')
+ const {title,enemies}=encounter(kind,enemyCatalog,state.levelPaths.has('hidden'))
+ const party=state.creatures,field=state.elementTerrain
+ state.battle={kind,title,logs:[],skill:null,pos:null,targetId:null}
+ const positions=formation(party,enemies,field,player.position,kind)
+ high.visible=kind!=='level1-wild';high.position.set(Math.round(player.position.x)-4,.22,Math.round(player.position.z)+2)
+ document.body.classList.add('fighting')
+ for(const a of [...wildActors,...followerActors,...Object.values(nodes)])a.visible=false
+ player.visible=false
+ frameCamera(true)
+ tacticalBattle=createTacticalBattle({THREE,scene,player,party,enemies,positions,field,heightAt,levelId:kind,initialAP:kind==='level1-wild'?3:4,
+ onLog:text=>state.battle?.logs.unshift(text),onEnd:finishTacticalBattle})
+ renderBattle()
+}
+function finishTacticalBattle(won,bs){
+ const b=state.battle
+ state.battle=null;tacticalBattle=null;player.visible=true;high.visible=false
+ document.body.classList.remove('fighting');$('battle').classList.add('hidden');$('battle').replaceChildren()
+ for(const a of followerActors)a.visible=true
+ if(state.switching)return
+ frameCamera(false);syncTerrain();processEvents(bs)
+ const wave=state.survival?.wave
+ state.stats.turns+=bs.round
+ if(wave)state.stats.kills+=bs.units.filter(u=>u.team==='enemy'&&!u.hp).length
+ if(!won){
+ if(wave)return trialResult(false)
+ dialog('重新集结',b.retreat?'已撤退':'伙伴需要休息','<p>本场重试恢复全队生命。可以调整阵容再战。</p>',button('backLevels','关卡')+(state.currentLevel>1?button('edit','编队','secondary'):'')+button('retry','重新挑战','gold'))
+ const retry=()=>{state.creatures.forEach(c=>c.hp=c.maxHp);startBattle(b.kind)}
+ $('retry').onclick=retry;$('backLevels').onclick=showLevelSelect
+ if($('edit'))$('edit').onclick=()=>manage(retry)
+ return
+ }
+ sound(380,880,.24)
+ for(const c of state.creatures){
+ const u=bs.units.find(u=>u.id===c.id)
+ c.hp=wave?Math.min(c.maxHp,Math.max(Math.ceil(c.maxHp*.35),u.hp+20)):c.maxHp
+ }
+ if(wave){
+ records.best=Math.max(records.best,wave);save()
+ if(wave===waveCount)return trialResult(true)
+ grow(50);reward('第 '+wave+' 波守住了 · +50 XP · 回复 20 生命',startSurvivalWave);return
+ }
+ if(b.kind==='level1-wild')return recruit('挑战')
+ if(b.kind==='final')return rescue(state.levelPaths.has('hidden')?'侧门突袭 · 营救月茸':'正面突破 · 营救月茸')
+ grow(55)
+ if(b.kind==='level2')return reward('击破钢甲 · +55 XP',()=>completeLevel(2,'钢壳巨兽倒下了。'))
+ const n=+b.kind.slice(-1);state.levelProgress=n*33
+ reward('实验 '+n+' 完成 · +55 XP',()=>{
+ if(n===3)return completeLevel(3,'完成三场元素试炼。')
+ dialog('元素实验室　 /　 0'+(n+1),n===1?'寒溪':'风口',`<p>${n===1?'用冰桥靠近钢壳侧面，或在岸边远程压制。':'试试先点燃草地，再把敌人推向火线。'}</p>`,
+ button('edit','调整编队')+button('begin','保持阵容','gold'))
+ const go=()=>startBattle('lab-'+(n+1))
+ $('begin').onclick=go;$('edit').onclick=()=>manage(go)
+ })
+}
+function trialResult(won){
+ const s=state.stats
+ const build=state.creatures.map(c=>`<p>${c.icon} ${c.name} Lv.${c.level}　${Object.entries(c.build||{}).map(([id,n])=>UPGRADE_OPTIONS.find(u=>u.id===id).name+' ×'+n).join(' / ')}</p>`).join('')
+ dialog('回响试炼　 /　 '+$('timer').textContent,won?'守林成功':'止步第 '+state.survival.wave+' 波',`<p>击倒 ${s.kills}　回合 ${s.turns}　传导 ${s.chains} 次　击退 ${s.push} 次　燃烧伤害 ${s.fire}</p>${build}`,
+ button('backLevels','关卡')+button('edit','更换阵容')+button('retry','再来一局','gold'))
+ const ids=state.creatures.map(c=>c.id)
+ $('retry').onclick=()=>startSurvival(ids);$('edit').onclick=()=>pickTeam(ids,startSurvival,()=>{});$('backLevels').onclick=showLevelSelect
+}
+const handled=new WeakSet()
+function processEvents(bs){
+ for(const e of bs.feedbackHistory){
+ if(handled.has(e))continue
+ handled.add(e)
+ if(e.kind==='reaction'&&e.element==='雷'&&e.text.includes('传导')&&!e.text.includes('没有'))state.stats.chains++
+ if(e.kind==='knockback')state.stats.push++
+ if(!e.pos)continue
+ if(e.damage!=null){
+ if(e.text.startsWith('燃烧')&&bs.units.find(u=>u.id===e.unitId)?.team==='enemy')state.stats.fire+=e.damage
+ const t=document.createElement('strong');t.className='float-hit';t.textContent=e.damage?'-'+e.damage:'格挡'
+ const {x,y}=project(e.pos,2);t.style.left=x+'px';t.style.top=y+'px';$('app').append(t);setTimeout(()=>t.remove(),860)
+ sound(190,55,.19)
+ }
+ }
+}
+const locate=u=>({x:Math.round(u.mesh.position.x),z:Math.round(u.mesh.position.z)})
+function renderBattle(){
+ if(!tacticalBattle)return
+ const bs=tacticalBattle.state,b=state.battle,el=$('battle'),u=bs.selected
+ processEvents(bs);syncTerrain()
+ const allies=bs.units.filter(v=>v.team==='player'),foes=bs.units.filter(v=>v.team==='enemy'&&v.hp)
+ if(!foes.some(v=>v.id===b.targetId))b.targetId=foes.sort((a,c)=>u.mesh.position.distanceTo(a.mesh.position)-u.mesh.position.distanceTo(c.mesh.position))[0]?.id
+ const skill=b.skill
+ const name=id=>bs.units.find(v=>v.id===id)?.name
+ const threat=bs.threats.filter(t=>t.kind==='attack').map(t=>name(t.enemyId)+' → '+name(t.targetId)+' −'+t.damage).join('　')
+ const cast=i=>skillFor(u,i)
+ const plan=b.pos?tacticalBattle.check(skill,b.pos):null
+ const preview=plan?.text||(!bs.ap?'行动点已用完，请结束回合':skill?'点击单位或地面选定落点':'点击绿格移动 · 选技能预览 · 点击敌人锁定')
+ const status=bs.ap+' / '+bs.maxAP+' AP'
+ el.classList.remove('hidden')
+ el.innerHTML=`<div class="turn"><b>${b.title}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat|| (u.type==='敌'?'':getCreatureProfile(u).passiveLabel)}</span></div>
+ <div class="dock"><div class="notice">${b.logs[0]||'绿色为移动范围，橙色路径经过火焰。'}</div>
+ <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd ${u===v?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name} <small>${v.hp}/${v.maxHp}${v.shield?' 🛡'+v.shield:''}</small></button>`).join('')}</div>
+ <div class="lineup">${[0,1,2].map(i=>{const s=cast(i),used=u.used.has(s.id);return `<button title="${s.desc}" data-skill="${i}" class="cmd ${skill?.id===s.id?'picked':''}" ${used||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${used?'已用':s.cost+' AP · '+s.range+' 格'}</small></button>`}).join('')}</div>
+ <div class="forecast ${plan&&!plan.ok?'danger':''}">${preview}</div>
+ <div class="orders">${button('retreat','撤退','secondary')}${button('move','移动')}${button('endTurn','结束回合',!bs.ap?'gold':'')}${button('commit',skill?'施放':'前往','gold')}</div></div>`
+ $('commit').disabled=!plan?.ok
+ el.querySelectorAll('[data-creature]').forEach(x=>x.onclick=()=>selectUnit(x.dataset.creature))
+ el.querySelectorAll('[data-skill]').forEach(x=>x.onclick=()=>{
+ const s=cast(+x.dataset.skill)
+ if(s.id===skill?.id){resetAim();return}
+ b.skill=s;tacticalBattle.previewSkill(s)
+ const target=foes.find(v=>v.id===b.targetId)
+ b.pos=['heal','shield'].includes(s.id)?locate(u):s.id==='dash'||s.id==='bridge'||(s.element==='岩'&&s.id==='cast')?null:locate(target)
+ renderBattle()
+ })
+ $('commit').onclick=()=>{
+ if(!plan?.ok)return
+ if(skill)tacticalBattle.useSkill(skill,b.pos);else tacticalBattle.moveTo(b.pos)
+ if(tacticalBattle)resetAim()
+ }
+ $('move').onclick=resetAim
+ $('endTurn').onclick=()=>{tacticalBattle.endTurn();if(tacticalBattle)resetAim()}
+ $('retreat').onclick=()=>{b.retreat=true;tacticalBattle.finish(false)}
+ updateHUD()
+}
+function selectUnit(id){if(tacticalBattle.select(id))resetAim()}
+function resetAim(){state.battle.skill=null;state.battle.pos=null;tacticalBattle.preview();renderBattle()}
+function aim(pos,unit){
+ const b=state.battle;if(!b||paused())return
+ if(unit?.team==='player'&&!['heal','shield'].includes(b.skill?.id))return selectUnit(unit.id)
+ if(unit?.team==='enemy')b.targetId=unit.id
+ b.pos=unit&&!b.skill?null:pos
+ renderBattle()
 }
 
-function renderBattle(){
-  const b=state.battle, el=document.getElementById('battle'); if(!b||!tacticalBattle)return;
-  const bs=tacticalBattle.state, selected=bs.selected, selectedCreature=state.creatures.find(c=>c.id===selected?.id)||state.creatures[0];
-  const alive=bs.units.filter(u=>u.hp>0), enemies=bs.units.filter(u=>u.team==='enemy'&&u.hp>0);
-  el.classList.remove('hidden');
-  const battleTitles={level2:'以弱胜强 · 钢壳巨兽','lab-1':'实验室 A · 水雷导电','lab-2':'实验室 B · 冰桥与火风','lab-3':'实验室 C · 掩体走廊',final:'遗迹营救 · 综合遭遇','level1-wild':'初遇伙伴 · 林地挑战'};
-  el.innerHTML=`<div class="battle-head"><div><div class="battle-title">${battleTitles[b.kind]||'林间遭遇 · 原地战术'}</div><div class="battle-sub">战斗发生在当前森林场景，点击 3D 单位选择，点击地面移动。${b.kind==='level2'?'钢壳巨兽正面防御很高，先找位置。':b.kind.startsWith('lab')?'试试不同元素组合，不必照固定顺序。':'自由选择伙伴和路线。'}</div></div><div class="battle-round">回合 ${bs.round} · ${bs.turn==='player'?'玩家行动':'敌方行动'}</div></div><div class="battle-content"><div class="battle-side"><div class="side-panel"><div class="panel-title">行动点 AP · ${bs.ap}</div><div class="ap-row">${[0,1,2,3].map(i=>`<div class="ap-pip ${i<bs.ap?'on':''}"></div>`).join('')}</div><div class="battle-note">当前伙伴：${selected?.name||'—'}<br>己方 ${alive.filter(u=>u.team==='player').length}/${battleParty().length} · 敌人 ${enemies.length}</div></div><div class="side-panel"><div class="panel-title">伙伴</div><div class="battle-party">${battleParty().map(c=>`<button class="battle-creature ${c.id===selected?.id?'active':''}" data-creature="${c.id}">${c.icon} ${c.name}</button>`).join('')}</div></div><div class="side-panel"><div class="panel-title">技能 · 点击后以最近敌人为目标</div><div class="skill-list">${(selectedCreature?.skills||[]).map((s,i)=>{const sk=battleSkillFor(selectedCreature,i);return `<button class="skill ${bs.ap<sk.cost||bs.turn!=='player'?'disabled':''}" data-skill="${i}"><div class="skill-icon">${s[1]}</div><div><div class="skill-name">${s[0]}</div><div class="skill-meta">${s[2]} AP · ${s[3]}</div></div></button>`}).join('')}</div></div><div class="side-panel battle-log"><div class="panel-title">战况</div>${b.logs.map(x=>`<div class="log-line">${x}</div>`).join('')||'<span style="color:#78968c">点击伙伴或技能开始行动。</span>'}</div></div></div><div class="battle-footer"><button class="btn secondary" id="endTurn" ${bs.turn!=='player'?'disabled':''}>结束回合</button><button class="btn" id="retreat">撤退</button></div>`;
-  el.querySelectorAll('[data-creature]').forEach(btn=>btn.onclick=()=>{tacticalBattle.select(btn.dataset.creature);renderBattle()});
-  el.querySelectorAll('[data-skill]').forEach(btn=>{btn.onpointerenter=()=>tacticalBattle.previewSkill(battleSkillFor(selectedCreature,Number(btn.dataset.skill)));btn.onclick=()=>{const sk=battleSkillFor(selectedCreature,Number(btn.dataset.skill));if(tacticalBattle.useSkill({...sk,targetId:b.targetId}))renderBattle()}});
-  el.querySelector('#endTurn').onclick=()=>tacticalBattle.endTurn();
-  el.querySelector('#retreat').onclick=()=>tacticalBattle.finish(false);
-  updateHUD();
+
+import {decorateGrove} from './src/grove.js'
+const updateGrove=decorateGrove(THREE,world)
+sun.shadow.camera.left=-22;sun.shadow.camera.right=22;sun.shadow.camera.top=22;sun.shadow.camera.bottom=-22;sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.04
+const palette={water:'#49c8eb',ice:'#cefaff',fire:'#ff5b28',rock:'#937e65',vegetation:'#aac35c',plank:'#b27549',vine:'#60953c',river:'#209ac1'}
+const tileGeo=new THREE.BoxGeometry(.98,1,.98)
+const tiles=new Map()
+let lastField,lastVersion
+function syncTerrain(){
+ const f=state.elementTerrain
+ if(f===lastField&&lastVersion===f.version)return
+ lastField=f;lastVersion=f.version
+ for(const [key,m] of terrainActors)if(m.name!==f.cells.get(key)){m.removeFromParent();terrainActors.delete(key)}
+ for(const [key,t] of f.cells){
+ if(!palette[t]||terrainActors.has(key))continue
+ const [x,z]=key.split(',').map(Number)
+ if(x<=-6&&x>=-10&&t==='river')continue
+ if(!tiles.has(t))tiles.set(t,new THREE.MeshStandardMaterial({color:palette[t],emissive:t==='fire'?'#e73200':'#000000'}))
+ const h=t==='rock'?1.25:t==='vine'?.8:.08
+ const m=new THREE.Mesh(tileGeo,tiles.get(t));m.name=t;m.position.set(x,heightAt(x,z)+h/2+.04,z);m.scale.y=h;world.add(m);terrainActors.set(key,m)
+ }
 }
-function persistBattleTerrain(bs){
-  if(!bs?.terrain)return;
-  for(const [cell,tile] of bs.terrain.entries()){
-    const [x,z]=cell.split(',').map(Number); const arr=tile.state==='water'?'water':tile.state==='ice'?'frozen':tile.state==='fire'?'burning':tile.state==='rock'?'cover':null;
-    if(arr){state.elementTerrain[arr]=Array.from(new Set([...(state.elementTerrain[arr]||[]),cell]));drawTerrainCell(x,z,tile.state)}
-    if(tile.state==='water')state.flags.water=true;if(tile.state==='ice')state.flags.ice=true;if(tile.state==='fire')state.flags.fire=true;if(tile.state==='rock')state.flags.rock=true;
+function frameCamera(battle){
+ const portrait=innerWidth/innerHeight<.94
+ const center=player.position.clone()
+ if(!battle&&state.currentLevel===1)center.z-=1
+ if(battle)center.z+=portrait?1.8:2.1
+ controls.target.copy(center)
+ const distance=battle?Math.max(15,10/Math.min(1,innerWidth/innerHeight)):Math.max(10,7/Math.min(1,innerWidth/innerHeight))
+ camera.position.copy(center).add(new THREE.Vector3(battle?0:1,battle?.82:.64,battle?.59:.77).normalize().multiplyScalar(distance))
+ controls.update()
+}
+function refreshFollowerActors(){
+ for(const a of followerActors)a.removeFromParent()
+ followerActors=state.creatures.map((c,i)=>{
+ record('seen',c.id)
+ const a=createCreatureAvatar(THREE,c,{recruited:true,position:player.position.clone().add(new THREE.Vector3((i-1)*1.3,0,1.6))})
+ setCreatureEvolution(a,c.level);world.add(a);return a
+ })
+}
+wildActors=createWildlife(THREE,world,['brookit','voltkit','galeowl'].map(id=>creatureCatalog[id]),{positions:[[0,0,10],[3,0,10],[6,0,12]]})
+wildActors.forEach((a,i)=>{a.userData.wander.radius=.6;a.userData.label=['溪角 · 喂养','闪尾 · 救助','风鸮 · 挑战'][i];a.userData.id='wildlife'})
+Object.assign(nodes.wild.userData,{label:'藤桥 · 火 / 岩'})
+nodes.river.userData.label='浅滩 · 水 / 冰';nodes.cliff.userData.label='风口 · 风';nodes.cave.userData.label='晶洞 · 终点'
+function interactablesNow(){return [...wildActors,...interactables].filter(a=>a.visible)}
+function near(){
+ const p=player.position
+ return interactablesNow().filter(a=>p.distanceTo(a.position)<5).sort((a,b)=>p.distanceTo(a.position)-p.distanceTo(b.position))[0]
+}
+function interact(a=near()){
+ if(paused()||state.battle||state.crossing)return
+ if(!a||player.position.distanceTo(a.position)>5)return showToast('向目标靠近一些')
+ if(a.userData.id==='wildlife')showWildChoice(a)
+ else if(a===nodes.camp)showCamp()
+ else if(state.currentLevel===4)cross(a)
+}
+function updateHUD(){
+ $('xpTotal').textContent=state.creatures.reduce((a,c)=>a+(c.level-1)*100+c.xp,0)
+ const l=LEVELS[state.currentLevel-1]
+ $('questText').textContent=l?l.title+' · '+(state.route?'前往对岸晶洞领取奖励':l.goal):'回响生存 · 第 '+state.survival.wave+' / 5 波'
+ $('questProgress').style.width=(l?Math.max(8,state.levelProgress):state.survival.wave*20)+'%'
+ $('roster').innerHTML=state.creatures.map(c=>`<button class="creature-card ${c.id===state.activeId?'active':''}" data-id="${c.id}"><div class="creature-top">${c.icon} <b>${c.name}</b></div><div class="mini-bar"><span style="width:${c.hp/c.maxHp*100}%;background:${c.color}"></span></div><div class="creature-level">Lv.${c.level} · ${c.xp} XP</div></button>`).join('')+(state.currentLevel===4?button('edit','编队'):'')
+ $('roster').querySelectorAll('[data-id]').forEach(x=>x.onclick=()=>{state.activeId=x.dataset.id;const c=active();showToast(c.name+' · '+getCreatureProfile(c).passiveLabel);updateHUD()})
+ const edit=$('roster').querySelector('#edit');if(edit)edit.onclick=()=>{if(!state.crossing)manage(()=>{})}
+}
+const project=(p,dy=0)=>{
+ const v=new THREE.Vector3(p.x,(p.y??heightAt(p.x,p.z))+dy,p.z).project(camera)
+ return {x:(v.x+1)*innerWidth/2,y:(1-v.y)*innerHeight/2}
+}
+const labels=new Map()
+const aimSvg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+$('world-labels').append(aimSvg)
+function drawLabels(){
+ const bs=tacticalBattle?.state,b=state.battle
+ const list=paused()?[]:bs?bs.units.filter(u=>u.hp):interactablesNow()
+ const taken=[]
+ for(const [a,label] of labels)if(!list.includes(a)){label.remove();labels.delete(a)}
+ for(const a of list){
+ let el=labels.get(a)
+ if(!el){
+ el=document.createElement('button');el.className='tag';$('world-labels').appendChild(el);labels.set(a,el)
+ el.onclick=()=>bs?aim(locate(a),a):interact(a)
+ }
+ const m=bs?a.mesh:a,p=project(m.position,bs?1.65:1.93)
+ const enemy=bs&&a.team==='enemy'
+ const locked=bs&&(enemy?a.id===b.targetId:a===bs.selected)
+ const txt=bs?(enemy?a.name+' '+a.hp+' 弱'+a.weak+(a.stunned?' ❄'+a.stunned:''):a.name):a.userData.label
+ if(txt!==el.textContent)el.textContent=txt
+ el.className='tag'+(enemy?' foe':'')+(locked?' locked':'')
+ const w=el.offsetWidth
+ const x=Math.max(w/2+4,Math.min(innerWidth-w/2-4,p.x))
+ let y=p.y
+ while(taken.some(v=>Math.abs(x-v.x)<(w+v.w)/2+2&&Math.abs(y-v.y)<25))y-=26
+ taken.push({x,y,w})
+ el.style.transform=`translate(${Math.round(x-w/2)}px,${Math.round(y-20)}px)`
+ }
+ let svg=''
+ if(bs&&b.pos&&!paused()){
+ const plan=bs.preview.check
+ const line=(p,q,col)=>{const a=project(p,.2),v=project(q,.2)
+ return `<line x1="${a.x}" y1="${a.y}" x2="${v.x}" y2="${v.y}" stroke="${col}" stroke-width="3" stroke-dasharray="6 4"/><circle cx="${v.x}" cy="${v.y}" r="11" fill="none" stroke="${col}" stroke-width="3"/>`}
+ svg=line(bs.selected.mesh.position,b.pos,plan?.ok?'#ffea89':'#ff655b')
+ for(const hit of plan?.hits||[])if(hit.moved)svg+=line(hit.from,hit,'white');else if(plan.hits.length>1)svg+=line(b.pos,hit,'#9df5ff')
+ }
+ if(aimSvg._last!==svg){aimSvg.innerHTML=svg;aimSvg._last=svg}
+}
+const joystick=$('joystick'),stick=$('joystick-stick')
+let axis={x:0,y:0},finger=null,tap=null
+function resetInput(){
+ finger=null;axis={x:0,y:0};stick.style.transform='none';tap=null
+ for(const k in keys)keys[k]=false
+}
+function drag(e){
+ if(e.pointerId!==finger)return
+ const r=joystick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2
+ const scale=Math.max(r.width*.34,Math.hypot(x,y))
+ axis={x:x/scale,y:y/scale};stick.style.transform=`translate(${axis.x*r.width*.34}px,${axis.y*r.width*.34}px)`
+}
+joystick.onpointerdown=e=>{if(finger!==null)return;e.preventDefault();finger=e.pointerId;joystick.setPointerCapture(finger);drag(e)}
+joystick.onpointermove=drag
+for(const evt of ['pointerup','pointercancel','lostpointercapture'])joystick.addEventListener(evt,e=>{if(e.pointerId===finger)resetInput()})
+$('mobile-interact').onclick=()=>interact()
+window.addEventListener('blur',resetInput);document.addEventListener('visibilitychange',resetInput)
+window.addEventListener('keydown',e=>{
+ const k=e.key.toLowerCase()
+ if(e.repeat)return
+ if(k==='escape'||k==='l'){
+ if(!menu.classList.contains('hidden'))$('resume')?.click()
+ else if(!paused())showLevelSelect()
+ return
+ }
+ if(paused())return
+ keys[k]=true
+ if(state.battle){
+ if(['1','2','3'].includes(k))$('battle').querySelectorAll('[data-creature]')[+k-1]?.click()
+ if(k==='e')$('commit').click()
+ if(k===' '){e.preventDefault();$('endTurn').click()}
+ }else if(k==='e')interact()
+})
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false)
+window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);frameCamera(!!state.battle)})
+const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0)
+canvas.addEventListener('pointerdown',e=>{tap=e.button===0&&e.isPrimary?e:null})
+canvas.addEventListener('pointercancel',()=>tap=null)
+canvas.addEventListener('pointerup',e=>{
+ if(!tap||tap.pointerId!==e.pointerId||Math.hypot(e.clientX-tap.clientX,e.clientY-tap.clientY)>7||paused())return
+ tap=null
+ ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera)
+ const units=tacticalBattle?.state.units.filter(u=>u.hp>0)
+ const targets=units?.map(u=>u.mesh)||interactablesNow()
+ let hit=ray.intersectObjects(targets,true)[0]?.object
+ while(hit&&!targets.includes(hit))hit=hit.parent
+ if(hit){
+ if(!units)return interact(hit)
+ const u=units.find(v=>v.mesh===hit);return aim(locate(u),u)
+ }
+ const v=new THREE.Vector3()
+ if(units&&ray.ray.intersectPlane(plane,v))aim({x:Math.round(v.x),z:Math.round(v.z)})
+})
+
+
+// --- V0.4 runtime loop ---
+let elapsed=0,lastFrame=performance.now(),lastInteractionId='',lastTimer=-1
+function updateInteraction(){
+  const a=near(), panel=$('interaction')
+  if(paused()||state.battle||state.crossing||!a){panel.classList.add('hidden');lastInteractionId='';return}
+  const id=a.userData.id==='wildlife'?'wild:'+a.userData.creatureId:a.userData.id
+  if(id!==lastInteractionId){
+    const label=a.userData.label||'互动地点'
+    panel.innerHTML='<div><strong>'+label+'</strong><small>靠近后按 E，或点击互动</small></div><button class="btn gold" id="nearInteract">互动</button>'
+    $('nearInteract').onclick=()=>interact(a)
+    lastInteractionId=id
   }
-  // Element reactions write directly to the shared field. Mirror every
-  // changed cell back into the exploration scene so the battlefield remains
-  // altered after the encounter ends.
-  if(state.elementTerrain?.cells instanceof Map){
-    for(const [cell,type] of state.elementTerrain.cells.entries()){
-      if(!['water','ice','fire','rock'].includes(type))continue;
-      const [x,z]=cell.split(',').map(Number); drawTerrainCell(x,z,type);
-      if(type==='water')state.flags.water=true;if(type==='ice')state.flags.ice=true;if(type==='fire')state.flags.fire=true;if(type==='rock')state.flags.rock=true;
+  panel.classList.remove('hidden')
+}
+function updateCrossing(dt){
+  if(!state.crossing)return
+  const c=state.crossing
+  c.t=Math.min(1,c.t+dt/1.05)
+  const from=c.from
+  const targetX=-11
+  const lift=state.route==='乘风飞渡'?Math.sin(c.t*Math.PI)*2.1:0
+  player.position.set(from.x+(targetX-from.x)*c.t,lift,from.z+(c.z-from.z)*c.t)
+  player.rotation.y=Math.atan2(targetX-from.x,c.z-from.z||.001)
+  if(c.t>=1){
+    player.position.y=0
+    state.crossing=null
+    showToast('通路形成了，继续向晶洞前进',true)
+    updateHUD();frameCamera(false)
+  }
+}
+function updateExplore(dt){
+  if(state.crossing){updateCrossing(dt);return}
+  const mx=axis.x+(keys.d?1:0)-(keys.a?1:0)
+  const my=axis.y+(keys.s?1:0)-(keys.w?1:0)
+  const mag=Math.hypot(mx,my)
+  if(mag>.08){
+    const len=Math.min(1,mag), nx=mx/Math.max(mag,1), nz=my/Math.max(mag,1)
+    const view=new THREE.Vector3().subVectors(camera.position,controls.target)
+    const yaw=Math.atan2(view.x,view.z)
+    const dx=(Math.cos(yaw)*nx+Math.sin(yaw)*nz)*len
+    const dz=(-Math.sin(yaw)*nx+Math.cos(yaw)*nz)*len
+    const speed=5
+    const px=player.position.x+dx*speed*dt,pz=player.position.z+dz*speed*dt
+    const terrain=state.elementTerrain
+    if(px>-24&&px<24&&pz>-19&&pz<19&&canTraverse(terrain,px,pz)){
+      player.position.x=px;player.position.z=pz
+      player.rotation.y=Math.atan2(dx,dz)
+      const parts=player.userData.parts
+      const walk=Math.sin(elapsed*11)*.35
+      parts.leftLeg.rotation.x=walk;parts.rightLeg.rotation.x=-walk
+      controls.target.x+=dx*speed*dt;controls.target.z+=dz*speed*dt
+      camera.position.x+=dx*speed*dt;camera.position.z+=dz*speed*dt
     }
   }
+  updateFollowers(followerActors,player,dt,{heightAt})
 }
-function drawTerrainCell(x,z,type){const key=`${Math.round(x)},${Math.round(z)}`;if(terrainActors.has(key))return;const color=type==='water'?'#63c9ff':type==='fire'?'#ff7b61':type==='ice'?'#9be7ff':'#a98761';const patch=new THREE.Mesh(new THREE.CircleGeometry(1.35,16),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.35}));patch.rotation.x=-Math.PI/2;patch.position.set(Math.round(x),.045,Math.round(z));patch.userData.terrain=true;world.add(patch);terrainActors.set(key,patch)}
-function finishTacticalBattle(won,bs){
-  persistBattleTerrain(bs); const battle=state.battle||{}; const kind=battle.kind; tacticalBattle=null; state.battle=null; followerActors.forEach(a=>a.visible=true); setMobileBattleMode(false); document.getElementById('battle').classList.add('hidden');
-  if(!won){state.creatures.forEach(c=>c.hp=c.maxHp||c.hp||100);showToast('队伍撤退了，可以重新挑战本关。');updateHUD();return;}
-  battleParty().forEach(c=>gainXp(c,kind?.startsWith('lab')?25:35));
-  if(kind==='level1-wild'){const id=battle.recruitId||'voltkit';if(state.creatures.length<3&&!state.creatures.some(c=>c.id===id)){state.creatures.push(cloneCreature(id));showToast(`${creatureCatalog[id].name} 愿意加入队伍！`,true);refreshFollowerActors()}state.interacted.wild=true;state.levelProgress=100;completeLevel(1);}
-  else if(kind==='level2'){state.levelProgress=100;completeLevel(2);}
-  else if(kind?.startsWith('lab-')){const stage=Number(kind.slice(4));state.levelProgress=stage*33;if(stage<3){showToast(`实验 ${stage} 完成，下一组实验开始。`,true);setTimeout(()=>startBattle(`lab-${stage+1}`),500)}else completeLevel(3);}
-  else if(kind==='final'){state.won=true;state.levelProgress=100;rescueMoonhare();refreshFollowerActors();completeLevel(5);}
-  else if(kind==='ruin'){state.won=true;completeLevel(state.currentLevel||5);}
-  updateHUD();
+function animate(now=performance.now()){
+  requestAnimationFrame(animate)
+  const dt=Math.min(.05,Math.max(.001,(now-lastFrame)/1000));lastFrame=now;elapsed+=dt
+  if(!paused()&&!state.battle)updateExplore(dt)
+  if(tacticalBattle)tacticalBattle.update(dt)
+  updateCreatureAvatar(player,elapsed,dt)
+  updateFollowers(followerActors,player,dt,{heightAt})
+  updateWildlife(wildActors,elapsed,dt,{minX:-7,maxX:8,minZ:8,maxZ:15})
+  controls.update();camera.updateMatrixWorld()
+  updateGrove(elapsed,camera,controls.target)
+  syncTerrain();drawLabels();updateInteraction()
+  const sec=Math.floor((Date.now()-state.started)/1000)
+  if(sec!==lastTimer){lastTimer=sec;$('timer').textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
+  renderer.render(scene,camera)
 }
-
-
-const player=new THREE.Mesh(new THREE.CapsuleGeometry(.55,1.1,6,12),mat('#f2c77e'));player.position.set(-1,.8,12);player.castShadow=true;world.add(player);const playerRing=new THREE.Mesh(new THREE.TorusGeometry(.75,.05,8,24),new THREE.MeshBasicMaterial({color:'#8ef0be'}));playerRing.rotation.x=-Math.PI/2;playerRing.position.y=-.35;player.add(playerRing);
-function refreshFollowerActors(){
-  const wanted=state.creatures.slice(0,3);
-  const existing=new Map(followerActors.map(a=>[a.userData.creatureId,a]));
-  followerActors=[];
-  wanted.forEach((c,i)=>{let actor=existing.get(c.id);if(!actor){actor=createCreatureAvatar(THREE,c,{recruited:true,position:player.position.clone().add(new THREE.Vector3((i-1)*1.4,0,2))});world.add(actor)}actor.userData.recruited=true;actor.userData.wild=false;actor.visible=!tacticalBattle;followerActors.push(actor)});
-}
-function initWildlife(){
-  wildActors=createWildlife(THREE,world,[creatureCatalog.voltkit,creatureCatalog.frosthorn,creatureCatalog.mossback,creatureCatalog.galeowl],{positions:[[7,.2,12],[4,.2,14],[-12,.2,5],[8,.2,-4]]});
-  wildActors.forEach(a=>{a.userData.id='wild';a.userData.label='野生伙伴';interactables.push(a)});
-}
-refreshFollowerActors(); initWildlife();
-function setMobileBattleMode(on){document.getElementById('mobile-controls')?.classList.toggle('battle-mode',on)}
-window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;if(k==='l'&&!e.repeat&&!state.battle){showLevelSelect();return}if(!e.repeat&&!state.battle&&state.currentLevel&&['w','a','s','d'].includes(k)){const step={w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]}[k];player.position.x+=step[0]*.72;player.position.z+=step[1]*.72;player.position.x=Math.max(-24,Math.min(24,player.position.x));player.position.z=Math.max(-18,Math.min(18,player.position.z));}if(k==='e'){const n=nearby();if(n)interact(n.o.userData.id,n.o)}});window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;renderer.setSize(innerWidth,innerHeight)});
-const joystick=document.getElementById('joystick'), joystickStick=document.getElementById('joystick-stick');let joystickPointer=null;let joystickAxes={x:0,y:0};
-function resetJoystick(){joystickPointer=null;joystickAxes={x:0,y:0};joystickStick.style.transform='translate(0,0)';keys.a=keys.d=keys.w=keys.s=false}
-
-function updateJoystick(ev){if(joystickPointer!==ev.pointerId)return;ev.preventDefault();const r=joystick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let x=ev.clientX-cx,y=ev.clientY-cy;const max=r.width*.34,len=Math.hypot(x,y)||1;if(len>max){x=x/len*max;y=y/len*max}joystickAxes={x:x/max,y:y/max};joystickStick.style.transform=`translate(${x}px,${y}px)`;keys.a=x<-10;keys.d=x>10;keys.w=y<-10;keys.s=y>10}
-joystick?.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();joystickPointer=e.pointerId;joystick.setPointerCapture(e.pointerId);updateJoystick(e)});joystick?.addEventListener('pointermove',updateJoystick);joystick?.addEventListener('pointerup',e=>{if(joystickPointer===e.pointerId){e.preventDefault();resetJoystick()}});joystick?.addEventListener('pointercancel',resetJoystick);window.addEventListener('pointerup',e=>{if(joystickPointer===e.pointerId)resetJoystick()});document.getElementById('mobile-interact')?.addEventListener('pointerup',e=>{e.preventDefault();e.stopPropagation();const n=nearby();if(n)interact(n.o.userData.id,n.o);else showToast('靠近发光地点再点击互动。')});
-const raycaster=new THREE.Raycaster(); const pointer=new THREE.Vector2(); const battlePlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
-renderer.domElement.addEventListener('pointerdown',e=>{if(!tacticalBattle||e.button!==0)return;const rect=renderer.domElement.getBoundingClientRect();pointer.x=((e.clientX-rect.left)/rect.width)*2-1;pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(pointer,camera);const hits=raycaster.intersectObjects(tacticalBattle.state.units.map(u=>u.mesh),true);if(hits.length){let root=hits[0].object;while(root.parent&&!root.userData?.battleUnitId)root=root.parent;const id=root.userData?.battleUnitId;if(id){const unit=tacticalBattle.state.units.find(u=>u.id===id);if(unit?.team==='player')tacticalBattle.select(id);else if(unit?.team==='enemy'&&state.battle){state.battle.targetId=id;addBattleLog(`已锁定 ${unit.name}`)}renderBattle();return}}if(tacticalBattle.state.turn==='player'){const point=new THREE.Vector3();if(raycaster.ray.intersectPlane(battlePlane,point))tacticalBattle.moveTo(point);renderBattle()}});
-const clock=new THREE.Clock();
-function animate(){
-  requestAnimationFrame(animate);
-  const dt=Math.min(clock.getDelta(),.05);
-  let dx=(keys.d?1:0)-(keys.a?1:0), dz=(keys.s?1:0)-(keys.w?1:0);
-  if(joystickPointer!==null){
-    const yaw=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z);
-    const fx=-Math.sin(yaw),fz=-Math.cos(yaw),rx=Math.cos(yaw),rz=-Math.sin(yaw);
-    dx=joystickAxes.x*rx+(-joystickAxes.y)*fx;
-    dz=joystickAxes.x*rz+(-joystickAxes.y)*fz;
-  }
-  const canExplore=Boolean(state.currentLevel)&&!state.battle&&!document.querySelector('#modal:not(.hidden)')&&!document.querySelector('#level-select:not(.hidden)');
-  if(canExplore){
-    const len=Math.hypot(dx,dz)||1;
-    const nx=player.position.x+dx/len*dt*5,nz=player.position.z+dz/len*dt*5;
-    if(canTraverse(state.elementTerrain,nx,nz)){player.position.x=nx;player.position.z=nz}
-    player.position.x=Math.max(-24,Math.min(24,player.position.x));
-    player.position.z=Math.max(-18,Math.min(18,player.position.z));
-    if(dx||dz)player.rotation.y=Math.atan2(dx,dz);
-  }
-  refreshFollowerActors();
-  updateFollowers(followerActors,player,dt);
-  followerActors.forEach(a=>updateCreatureAvatar(a,performance.now()/1000,dt));
-  updateWildlife(wildActors,performance.now()/1000,dt,{minX:-24,maxX:24,minZ:-18,maxZ:18});
-  controls.target.lerp(new THREE.Vector3(player.position.x,0,player.position.z),.06);
-  controls.update();
-  if(canExplore)interactPrompt();
-  tacticalBattle?.update?.(dt);
-  renderer.render(scene,camera);
-}
-animate();updateHUD();showLevelSelect();document.getElementById('level-menu-button')?.addEventListener('click',showLevelSelect);
+startLevel(1)
+animate()
 
 
 

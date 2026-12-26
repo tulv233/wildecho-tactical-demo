@@ -3,15 +3,15 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>野境回响 · 生物伙伴战术冒险</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css" />
+<title>野境回响 · V0.4 · 回响试炼</title>
+
+
+<link rel="stylesheet" href="styles.css?v=04" />
 </head>
 <body>
 <div id="app">
   <div id="hud" class="hud">
-    <div class="brand"><div class="brand-mark">✦</div><div><div class="brand-title">野境回响</div><div class="brand-sub">WILDECHO · Tactical Demo</div></div></div>
+    <div class="brand"><div class="brand-mark">✦</div><div><div class="brand-title">野境回响</div><div class="brand-sub">WILDECHO · V0.4</div></div></div>
     <div class="quest"><div class="eyebrow">当前目标</div><div id="questText">探索雾杉林，找到被占领的遗迹</div><div class="progress"><span id="questProgress"></span></div></div>
     <div class="hud-stats"><span>⏱ <b id="timer">00:00</b></span><span>✦ <b id="xpTotal">0</b> XP</span></div>
   </div>
@@ -28,8 +28,9 @@
   <div id="modal" class="modal hidden"></div>
 </div>
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
 </script>
-<script type="module" src="game.js"></script>
+<script type="module" src="game.js?v=04"></script>
 </body>
 </html>
+
