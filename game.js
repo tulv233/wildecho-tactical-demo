@@ -622,7 +622,7 @@ function drag(e){
 }
 joystick.onpointerdown=e=>{if(finger!==null)return;e.preventDefault();e.stopPropagation();finger=e.pointerId;joystick.setPointerCapture(finger);drag(e)}
 joystick.onpointermove=e=>{e.preventDefault();e.stopPropagation();drag(e)}
-for(const evt of ['pointerup','pointercancel','lostpointercapture'])joystick.addEventListener(evt,e=>{e.preventDefault();e.stopPropagation();if(e.pointerId===finger)resetInput()})
+for(const evt of ['pointerup','pointercancel','lostpointercapture'])joystick.addEventListener(evt,e=>{e.preventDefault();e.stopPropagation();if(evt==='lostpointercapture'||e.pointerId===finger)resetInput()})
 $('mobile-interact').onclick=()=>interact()
 window.addEventListener('blur',resetInput);document.addEventListener('visibilitychange',resetInput)
 window.addEventListener('keydown',e=>{
