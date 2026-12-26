@@ -443,15 +443,25 @@ function renderBattle(){
  const matchup=skill?.element&&planTarget?(planTarget.weak===skill.element?'效果拔群 ×2':planTarget.resist===skill.element?'效果减弱 ×0.5':'通常伤害'):''
  const targetDetail=skill&&planTarget?` · 目标 ${planTarget.name}　${planTarget.hp}/${planTarget.maxHp} HP`:' · 先点选场上目标'
  const skillDetail=skill?`${skill.icon} ${skill.name}　<span class="move-category">${skill.category||'战术'}</span>　${skill.element||'无属性'} · 威力 ${skill.damage||'—'} · ${skill.range} 格 · PP ${skill.pp===Infinity?'∞':skill.pp+'/'+skill.maxPP} · ${skill.desc}${skill.environment?' · '+skill.environment:''}${targetDetail}${matchup?' · <b class="matchup '+(matchup.includes('拔群')?'strong':'resist')+'">'+matchup+'</b>':''}`:''
+ const targetLine=skill&&!['heal','shield','tideguard','stoneguard','moonheal'].includes(skill.id)
+  ?`<div class="target-lineup" aria-label="选择敌人">${foes.map(v=>{const affinity=skill.element?(v.weak===skill.element?'弱点':v.resist===skill.element?'抗性':'通常'):'无属性';return `<button data-target="${v.id}" class="cmd target-cmd ${b.targetId===v.id?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name}<small>${v.hp}/${v.maxHp} HP · ${affinity}</small></button>`}).join('')}</div>`:''
  el.classList.remove('hidden')
  el.innerHTML=`<div class="turn"><b>${b.title}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat|| (u.type==='敌'?'':getCreatureProfile(u).passiveLabel)}</span></div>
  <div class="dock"><div class="notice">${b.logs[0]||'绿色为移动范围，橙色路径经过火焰。'}</div>
  <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd ${u===v?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name} <small>${v.hp}/${v.maxHp}${v.shield?' 🛡'+v.shield:''}</small></button>`).join('')}</div>
+ ${targetLine}
  <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),empty=s.pp<=0,element=s.element?` · ${s.element}`:' · 无属性',pp=s.pp===Infinity?'∞':s.pp+'/'+s.maxPP;return `<button title="${s.desc}${s.environment?' · '+s.environment:''}" data-element="${s.element||'none'}" data-skill="${i}" class="cmd skill-cmd ${skill?.key===s.key?'picked':''}" ${empty||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${empty?'PP 耗尽':s.cost+' AP · '+pp+' PP · '+(s.damage||'—')+' 威力 · '+s.range+' 格'+element}</small></button>`}).join('')}</div>
  <div class="skill-detail">${skillDetail||'选择招式后查看属性、威力和环境用途'}</div><div class="forecast ${plan&&!plan.ok?'danger':''}">${preview}</div>
  <div class="orders">${button('retreat','撤退','secondary')}${button('move','移动')}${button('endTurn','结束回合',!bs.ap?'gold':'')}${button('commit',skill?'施放':'前往','gold')}</div></div>`
  $('commit').disabled=!plan?.ok
  el.querySelectorAll('[data-creature]').forEach(x=>x.onclick=()=>selectUnit(x.dataset.creature))
+ el.querySelectorAll('[data-target]').forEach(x=>x.onclick=()=>{
+  const targetUnit=foes.find(v=>v.id===x.dataset.target)
+  if(!targetUnit)return
+  b.targetId=targetUnit.id
+  if(skill)b.pos=locate(targetUnit)
+  renderBattle()
+ })
  el.querySelectorAll('[data-skill]').forEach(x=>x.onclick=()=>{
  const s=cast(+x.dataset.skill)
  if(s.id===skill?.id){resetAim();return}
