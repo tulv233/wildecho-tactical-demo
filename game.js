@@ -339,7 +339,7 @@ function processEvents(bs){
  for(const e of bs.feedbackHistory){
  if(handled.has(e))continue
  handled.add(e)
- if(e.kind==='reaction'&&e.element==='雷'&&e.text.includes('传导')&&!e.text.includes('没有'))state.stats.chains++
+ if(e.kind==='reaction'){state.stats.chains+=(e.chainCount||0);state.stats.fire+=(e.fireDamage||0)}
  if(e.kind==='knockback')state.stats.push++
  if(!e.pos)continue
  if(e.damage!=null){
@@ -616,7 +616,6 @@ function updateExplore(dt){
       camera.position.x+=dx*speed*dt;camera.position.z+=dz*speed*dt
     }
   }
-  updateFollowers(followerActors,player,dt,{heightAt})
 }
 function animate(now=performance.now()){
   requestAnimationFrame(animate)
@@ -635,7 +634,3 @@ function animate(now=performance.now()){
 }
 startLevel(1)
 animate()
-
-
-
-
