@@ -1,4 +1,5 @@
 import { createCreatureAvatar, updateCreatureAvatar } from './creatureWorld.js';
+import { movePP } from './encounters.js';
 const colors = { 火:'#ff7b61', 水:'#63c9ff', 雷:'#ffe272', 冰:'#9be7ff', 岩:'#c5a477', 风:'#b5f4df' };
 const directions = [[1,0],[-1,0],[0,1],[0,-1]];
 const cell = p => ({ x:Math.round(p.x), z:Math.round(p.z) });
@@ -11,11 +12,6 @@ const wet = t => t === 'water' || t === 'river';
 const support = s => ['heal','shield','tideguard','stoneguard','moonheal'].includes(s.id) || s.role === 'support' || s.effect === 'heal' || s.effect === 'shield';
 const no = text => ({ok:false, text, damage:0, hits:[]});
 const fireDamage = 8;
-// A familiar PP budget gives every move a readable long-term limit while the
-// tactical layer still keeps its once-per-round action economy. Basic attacks
-// stay unlimited so the player is never soft-locked by an empty loadout.
-const defaultPP = id => ({cast:10, blast:6, bridge:8, emberburst:5, frostfield:5, voltmark:6, gustpull:7, quake:5, dash:8,
-  shield:6, heal:6, tideguard:6, stoneguard:6, moonheal:5, basic:Infinity}[id] ?? 8);
 // Positions are world coordinates. The combat rectangle follows the encounter,
 // while the shared field, scenery and exploration player stay in place.
 export function createTacticalBattle({
@@ -323,7 +319,7 @@ export function createTacticalBattle({
     s.role ||= support(s) ? 'support' : 'attack';
     s.range=Number(s.range ?? ({basic:1,dash:6,quake:5,bridge:4,emberburst:7,frostfield:6,gustpull:7,voltmark:7}[s.id] ?? 4));
     s.damage=Number(s.damage ?? u.atk ?? 20);
-    s.maxPP=Number(s.maxPP ?? defaultPP(s.id));
+    s.maxPP=Number(s.maxPP ?? movePP(s.key));
     s.pp=u.pp[s.key] ?? s.maxPP;
     return s;
   }
@@ -341,12 +337,12 @@ export function createTacticalBattle({
     // AP limits how much a creature can do this turn. PP is the long-term
     // familiar move resource, so a move may be used again in the same turn
     // when the player can still afford it.
-    if (s.id!=='basic' && (u.pp[s.key || s.id] ?? defaultPP(s.id)) <= 0) return '招式 PP 已耗尽';
+    if (s.id!=='basic' && s.pp <= 0) return '招式 PP 已耗尽';
     if (state.ap<s.cost) return '行动点不足';
     if (!p || !inBounds(p.x,p.z)) return '目标不在战斗范围内';
     if (distance(at(u),p)>s.range) return '目标超出技能范围';
     if (support(s)) return unitAt(p,'player') ? '' : '请选择存活的伙伴';
-    if (blocked(at(u),p)) return '被掩体遮挡';
+    if (s.key!=='updraft' && blocked(at(u),p)) return '被掩体遮挡';
     const tile=terrainAt(p.x,p.z);
     if (s.id==='dash' && !walkable(p)) return '冲刺落点不可通行';
     if (s.element==='风' && !distance(at(u),p)) return '请指定风向';
@@ -390,6 +386,9 @@ export function createTacticalBattle({
     if (u.team==='player' && damage>0) {
       const bonus=u.type==='火' && tile==='fire'?8:wet(tile)?({水:6,雷:8}[u.type]||0):0;
       if (bonus) { damage+=bonus; notes.push('被动 +'+bonus); }
+    }
+    if (s.key==='starfall' && !living(t.team).some(other=>other!==t && distance(at(other),b)<=2)) {
+      damage*=1.5; notes.push('孤立 +50%');
     }
     const affinity=s.id==='quake'?'岩':s.element;
     if (affinity && t.weak===affinity) { damage*=2; notes.push('效果拔群 ×2'); }
@@ -454,7 +453,7 @@ export function createTacticalBattle({
     if (!s.element || !field?.react) return {text:'',hits:[]};
     const point=t=>({id:t.id,...at(t)});
     const bridgeOnly=s.id==='bridge';
-    const options={...u.bonuses, evolved:u.evolved, occupied:living().map(point), inBounds, skillId:s.id, bridgeOnly};
+    const options={...u.bonuses, evolved:u.evolved, occupied:living().map(point), inBounds, skillId:s.id, skillKey:s.key, bridgeOnly, fireDamage};
     const reaction=field.react(s.element,at(u),p,bridgeOnly?[]:living('enemy').map(point),previewOnly,options);
     return reaction || {text:'',hits:[]};
   }
@@ -469,8 +468,17 @@ export function createTacticalBattle({
       const heal=['heal','moonheal'].includes(s.id) || s.effect==='heal';
       const base=heal?(s.id==='moonheal'?48:40):(s.id==='stoneguard'?48:(s.id==='tideguard'?38:35));
       const power=base+(u.bonuses.supportPower||0);
-      const amount=Math.max(0,heal?Math.min(power,target.maxHp-target.hp):power-target.shield);
-      return {...result,amount,text:target.name+(heal?' 恢复生命 +':' 护盾 +')+amount};
+      const teamShield=s.id==='shield' && u.type==='稀有';
+      const benefits=(teamShield?living('player'):[target]).map(friend=>({
+        id:friend.id, amount:Math.max(0,heal?Math.min(power,friend.maxHp-friend.hp):power-friend.shield)
+      }));
+      const amount=benefits.find(b=>b.id===target.id).amount;
+      const extinguish=s.id==='moonheal' && burning(p);
+      const cleanse=s.id==='moonheal' && (extinguish || hasStatus(target,'burning'));
+      const text=teamShield
+        ? '全队护盾 · '+benefits.map(b=>state.units.find(t=>t.id===b.id).name+' +'+b.amount).join(' / ')
+        : target.name+(heal?' 恢复生命 +':' 护盾 +')+amount+(cleanse?' · 清除灼烧':'')+(extinguish?' · 扑灭脚下火焰':'');
+      return {...result,amount,benefits,heal,cleanse,extinguish,text};
     }
     if (s.id==='dash') return movementPlan(u,[p],s.cost);
     const reaction=reactionFor(u,s,p,true);
@@ -564,10 +572,19 @@ export function createTacticalBattle({
       travel(u,result.path);
       log(u.name+' 快速移动');
     } else if (support(s)) {
-      const friend=result.target;
-      if (['heal','moonheal'].includes(s.id) || s.effect==='heal') friend.hp=Math.min(friend.maxHp,friend.hp+result.amount);
-      else { friend.shield+=result.amount; friend.cover=true; }
-      feedback({kind:s.id,text:result.text,unitId:friend.id,amount:result.amount,pos:p,color:s.id==='heal'?'#8ef0be':'#9be7ff'});
+      if (result.extinguish) {
+        const base=field?.fireUnderlay?.get(key(p)) || '';
+        field?.set?.(p.x,p.z,base);
+        state.terrain.delete(key(p));
+      }
+      for (const benefit of result.benefits) {
+        const friend=state.units.find(t=>t.id===benefit.id);
+        if (result.heal) friend.hp=Math.min(friend.maxHp,friend.hp+benefit.amount);
+        else { friend.shield+=benefit.amount; friend.cover=friend.shield>0; }
+        if (result.cleanse) clearStatus(friend,'burning');
+        if (friend!==result.target) spellVisual(u,s,at(friend));
+        feedback({kind:s.id,text:result.text,unitId:friend.id,amount:benefit.amount,pos:at(friend),color:result.heal?'#8ef0be':'#9be7ff'});
+      }
       log(result.text);
     } else {
       const reaction=reactionFor(u,s,p,false);

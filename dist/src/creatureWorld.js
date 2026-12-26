@@ -65,7 +65,7 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   const base = mat(THREE, color, !hostile);
   const dark = mat(THREE, hostile ? '#292535' : '#13293c');
   const trim = mat(THREE, profile.accent, true);
-  const cream = mat(THREE, '#fff0ca');
+  const cream = mat(THREE, '#fff0ca', !hostile);
   const glow = new THREE.MeshBasicMaterial({ color: hostile ? '#ff4255' : profile.accent });
   const shapes = {
     ball: new THREE.IcosahedronGeometry(1, 1),
@@ -79,7 +79,7 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
     mesh.scale.set(sx,sy,sz);
     return mesh;
   }
-  const legs=[], ears=[], wings=[], tailParts=[], eyes=[];
+  const legs=[], ears=[], wings=[], tailParts=[], eyes=[], paws=[];
   const sides = [-1,1];
   const armor = hostile && !!creature.armor;
   const ranged = hostile && creature.range > 1;
@@ -114,20 +114,37 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
     add('gem',glow,0,.71,.55,.15,.23,.12);
   } else {
     const fox = type === '火', owl = type === '风', hare = type === '稀有';
-    add('ball',base, 0,0,0, owl ? .62:.55,.5,.47,head);
-    add('ball',cream, 0,.78,.31, .37,.45,.27);
+    const water = type === '水', volt = type === '雷', frost = type === '冰';
+    const glint = new THREE.MeshBasicMaterial({color:'#ffffff'});
+    const cheeks = mat(THREE, water ? '#3576b8' : frost ? '#5e97dc' : volt ? '#be7031' : hare ? '#fa72a8' : '#ffd78d',true);
+    // Keep the eyes legible from above as well as in the camp close-up.
+    head.rotation.x = -.18;
+    add(wide?'plate':'ball',base, 0,0,0, owl ? .65 : wide ? .67 : .59,wide ? .47 : .53,.5,head);
+    if (!wide) add('ball',cream, 0,.78,.31, .37,.45,.27);
+    if (fox || hare) add('ball',cream,0,-.15,.41,.25,.145,.117,head);
     for (const s of sides) {
-      if (owl) add('ball',cream, s*.23,.01,.31, .26,.28,.16,head);
-      eyes.push(add('ball',dark,s*.214,.042,owl ? .46:.425,owl ? .105:.073,owl ? .14:.095,.06,head));
-      const spread = type==='水' ? 1.13 : type==='雷' ? .75 : owl ? .96 : .39;
-      const ear = add(hare ? 'ball' : 'tip', type==='水'||owl ? trim : base, s*.36,hare ? .54:.38,-.04, .19,hare ? .48:.33,.16,head);
-      ear.rotation.z = -s*spread;
-      ears.push(ear);
-      if (fox || hare || type === '雷') {
-        add('tip',type==='雷'?dark:cream, s*.38,.43,.05, .11,.23,.09,head).rotation.z=-s*spread;
+      if (owl) add('ball',cream, s*.23,.01,.31, .29,.305,.19,head);
+      const eye = add('ball',dark,s*.225,.042,owl ? .5 : wide ? .399 : .45,owl ? .127 : .093,owl ? .158 : wide ? .084 : .126,.072,head);
+      eye.userData.open = eye.scale.y;
+      // The highlight inherits the blink so it never floats outside a closed eye.
+      add('plate',glint,-.23,.34,.85,.34,.28,.22,eye);
+      eyes.push(eye);
+      if (!owl && !wide) {
+        const mark = add(volt || frost ? 'gem' : 'ball',cheeks,s*.33,-.092,.386,.087,.04,.035,head);
+        mark.rotation.y=s*.6;
+        mark.rotation.z=s*(volt ? -.59 : .13);
       }
+      if (!owl && !volt) {
+        const paw=add(wide ? 'plate' : 'ball',wide ? trim : base,s*(wide ? .55 : .4),.78,wide ? .3 : .32,.15,wide ? .18 : .23,.16);
+        paws.push(paw);
+      }
+      const spread = water ? 1.85 : volt ? .82 : owl ? .96 : wide ? 1.43 : .38;
+      const ear = add(hare || wide ? 'ball' : water || frost ? 'gem' : 'tip',water || owl || wide ? trim : base, s*(wide || water ? .54 : .37),hare ? .64 : wide || water ? .17 : .43,-.04, wide ? .135 : .22,hare ? .52 : wide ? .18 : .38,.16,head);
+      ear.rotation.z = ear.userData.rest = -s*spread;
+      ears.push(ear);
+      if (fox || hare || volt) add(hare?'ball':'tip',volt?dark:cream,0,0,.48,.61,.76,.64,ear);
     }
-    add('gem',owl ? mat(THREE,'#f49e37') : dark, 0,-.093,.476, .085,owl ? .14:.059,.081,head);
+    add('gem',owl ? mat(THREE,'#f49e37',true) : dark, 0,-.093,fox || hare ? .538 : wide ? .44 : .498, .085,owl ? .14:.059,.081,head);
     switch(type) {
       case '火':
         tailParts.push(add('ball',trim,0,.92,-.61,.32,.35,.54));
@@ -135,7 +152,7 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
         for (const s of sides) add('tip',trim,s*.43,1.27,-.61,.29,.67,.3,crown).rotation.z=-s*.56;
         break;
       case '水':
-        add('gem',glow,0,.53,.21,.14,.28,.14,head);
+        add('ball',glow,0,.48,.21,.116,.2,.116,head);
         for (const s of sides) {
           tailParts.push(add('gem',trim,s*.21,.82,-.65,.25,.39,.19));
           add('gem',trim,s*.52,1.32,-.27,.18,.68,.28,crown).rotation.z=-s*.5;
@@ -191,12 +208,11 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   ring.rotation.x=-Math.PI/2;
   ring.position.y=.04;
   root.add(ring);
-  // Evolution has a readable silhouette cue in the world. The wire shell is
-  // intentionally simple and original, but makes the evolved stage visible
-  // during exploration and in tactical combat without replacing the model.
-  const aura = new THREE.Mesh(new THREE.SphereGeometry(1.08*scale,12,8),
-    new THREE.MeshBasicMaterial({color:profile.accent,transparent:true,opacity:.18,wireframe:true,depthWrite:false}));
-  aura.position.y=.92;
+  // Leave the face and silhouette unobstructed during evolution.
+  const aura = new THREE.Mesh(new THREE.RingGeometry(.72*scale,.91*scale,24),
+    new THREE.MeshBasicMaterial({color:profile.accent,transparent:true,opacity:.18,depthWrite:false}));
+  aura.rotation.x=-Math.PI/2;
+  aura.position.y=.03;
   aura.visible=false;
   root.add(aura);
   const hp = creature.hp ?? creature.baseHp ?? 100;
@@ -206,9 +222,9 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
     hp, maxHp:creature.maxHp ?? creature.baseHp ?? hp, recruited:!!options.recruited,
     wild:!hostile && !!options.wild, trust:options.trust || 0, interactionCount:0,
     bob:Math.random()*Math.PI*2, idleTime:0, hitTime:0, happyTime:0,
-    profile, passive:profile.passive, passiveLabel:profile.passiveLabel,
+    profile, passive:profile.passive, passiveLabel:profile.passiveLabel, baseModelScale:scale,
     evolution:profile.evolution, evolutionLabel:profile.evolutionLabel, guide:profile.guide,
-    ring, aura, profileBadge:badge, parts:{model,body,head,ears,wings,tailParts,legs,eyes,badge,crown,aura}
+    ring, baseRingColor:ring.material.color.clone(), aura, profileBadge:badge, parts:{model,body,head,ears,wings,tailParts,legs,eyes,paws,badge,crown,aura}
   };
   return setCreatureEvolution(root, creature.level ?? (creature.evolved || creature.id===profile.evolution ? profile.evolutionLevel : 1));
 }
@@ -219,13 +235,21 @@ export function setCreatureEvolution(actor, level = 1) {
   const stage = u.hostile ? 1 : level >= 5 ? 3 : level >= u.profile.evolutionLevel ? 2 : 1;
   if (u.evolutionStage === stage) return actor;
   u.evolutionStage = stage;
-  const {badge,crown,aura} = u.parts;
+  const {badge,crown,aura,model} = u.parts;
   crown.visible = stage > 1;
   crown.scale.setScalar(stage === 3 ? 1.1 : 1);
   badge.visible = u.hostile || u.wild || stage > 1;
-  badge.scale.set(.1*stage,.15*stage,.1*stage);
+  const badgeSize = .08 + .02*stage;
+  badge.scale.set(badgeSize,1.5*badgeSize,badgeSize);
   aura.visible = !u.hostile && stage > 1;
   aura.scale.setScalar(stage === 3 ? 1.1 : 1);
+  // Evolution reads at a glance in the shared 3D world. The silhouette grows,
+  // its ground ring brightens, and the aura becomes stronger at the final stage.
+  const baseScale = u.baseModelScale || .78;
+  model.scale.setScalar(baseScale * (stage === 3 ? 1.16 : stage === 2 ? 1.07 : 1));
+  u.ring.material.color.set(stage === 3 ? '#fff0a3' : stage === 2 ? u.profile.accent : u.baseRingColor);
+  u.ringOpacity = u.hostile ? .85 : stage === 3 ? .9 : stage === 2 ? .72 : .55;
+  u.ring.material.opacity = u.ringOpacity;
   badge.userData.evolutionStage = stage;
   return actor;
 }
@@ -233,29 +257,40 @@ export function setCreatureEvolution(actor, level = 1) {
 export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   if (!actor?.userData?.isCreatureActor) return;
   const u = actor.userData;
-  const {model,head,wings,eyes,legs,badge,tailParts,aura} = u.parts;
+  const {model,head,wings,eyes,legs,badge,tailParts,aura,ears,paws} = u.parts;
   const moving = u.state === 'move';
-  u.bob += dt * (moving ? 8 : 3);
+  const happy = u.state === 'happy';
+  const behavior = u.profile.behavior;
+  u.bob += dt * (moving ? 8 : behavior==='restless' ? 4.7 : behavior==='steady' ? 1.9 : 3);
   u.idleTime = u.state === 'idle' ? u.idleTime+dt : 0;
   const wave = Math.sin(u.bob);
   const stride = moving ? Math.sin(u.bob*1.5) : 0;
   const blink = u.idleTime>0 && (u.idleTime % 4.8)>4.62;
   model.position.y = wings.length ? .13+.088*wave : Math.abs(stride)*.07;
   head.rotation.y = Math.sin(u.bob*.68)*.085;
-  head.rotation.x = wave*.045;
+  head.rotation.x = (u.hostile ? 0 : -.18) + wave*(behavior==='steady' ? .1 : .045);
+  head.rotation.z = wave*(behavior==='curious' ? .18 : happy ? .13 : 0);
   legs[0].rotation.x = stride*.41;
   legs[1].rotation.x = -stride*.41;
-  wings.forEach((wing,i) => wing.rotation.z = (i ? 1 : -1)*Math.sin(u.bob*2.6)*.55);
-  eyes.forEach(eye => eye.scale.y = blink ? .015 : wings.length ? .14 : .095);
+  wings.forEach((wing,i) => wing.rotation.z = (i ? 1 : -1)*Math.sin(u.bob*2.6)*(happy ? .95 : .55));
+  ears.forEach((ear,i)=>{
+    const twitch = behavior==='restless' ? Math.sin(u.bob*3+i)*.12 : behavior==='dreamy' ? Math.sin(u.bob+i)*.19 : wave*.046;
+    ear.rotation.z = ear.userData.rest + (i ? 1 : -1)*(twitch+(happy ? .16 : 0));
+  });
+  paws.forEach((paw,i)=>{
+    const lift = happy && i===1 ? .48 + wave*.1 : 0;
+    paw.position.y = .78+lift;
+    paw.rotation.z = (i ? 1 : -1)*(.42+lift*2);
+    paw.rotation.x = (i ? 1 : -1)*stride*.62;
+  });
+  eyes.forEach(eye => eye.scale.y = blink ? .015 : eye.userData.open);
   tailParts.forEach((tail,i) => tail.rotation.z = Math.sin(u.bob*1.4+i)*.25);
   badge.position.y = badge.userData.baseY + (u.evolutionStage>1 ? .3 : 0) + wave*.055;
   badge.rotation.y += dt*1.5;
   if (aura.visible) {
-    aura.rotation.y += dt*.7;
-    aura.rotation.z = wave*.025;
     aura.material.opacity = .15 + (u.evolutionStage===3 ? .08 : .04) * (wave+1);
   }
-  u.ring.material.opacity = (u.hostile ? .85 : .55) + wave*.12;
+  u.ring.material.opacity = Math.min(1, u.ringOpacity + wave*.12);
   model.rotation.z = wave*.024;
   model.rotation.x = 0;
   model.position.z = 0;

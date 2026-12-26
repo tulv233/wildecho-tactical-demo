@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createField } from '../src/elements.js'
 import { createTacticalBattle } from '../src/battle3d.js'
 import { creatureCatalog, enemyCatalog } from '../src/catalog.js'
-import { skillFor } from '../src/encounters.js'
+import { skillFor, movePP } from '../src/encounters.js'
 
 const copy = id => ({ ...creatureCatalog[id], skills: creatureCatalog[id].skills.map(skill => Array.isArray(skill) ? skill.slice() : { ...skill }), skillPool: (creatureCatalog[id].skillPool || []).map(skill => ({ ...skill })), maxHp: creatureCatalog[id].hp, hp: creatureCatalog[id].hp, bonuses: {} })
 const foe = (id = 'target', hp = 140) => ({ ...enemyCatalog[0], id, name: id, hp, maxHp: hp, range: 1, weak: '火' })
@@ -100,6 +100,94 @@ for (const creature of Object.values(creatureCatalog)) {
   assert.ok(controller.useSkill(move, p(3)))
   assert.ok(controller.useSkill(move, p(3)))
   assert.equal(controller.state.units[0].pp.cast, 8)
+  controller.finish(false)
+}
+
+// Learned variants share action types but use their own PP and spatial rules.
+function learned(id, seed = {}, enemies = [foe()], evolved = false) {
+  const c = copy(id)
+  c.skills[3] = c.skillPool[0]
+  c.evolved = evolved
+  c.level = evolved ? 3 : 2
+  const move = skillFor(c, 3)
+  assert.equal(move.maxPP, movePP(move.key))
+  const { controller, field } = battle([c], enemies, seed)
+  function cast(pos = p(3)) {
+    const previous = field.version
+    const preview = controller.check(move, pos)
+    assert.ok(preview.ok, preview.text)
+    assert.equal(field.version, previous, 'previews cannot change the terrain')
+    const targets = controller.state.units.slice(1)
+    const hp = targets.reduce((sum, target) => sum + target.hp, 0)
+    assert.ok(controller.useSkill(move, pos))
+    assert.equal(controller.state.selected.pp[move.key], move.maxPP - 1)
+    assert.equal(hp - targets.reduce((sum, target) => sum + target.hp, 0), preview.damage)
+    controller.finish(false)
+    return preview
+  }
+  return {controller, field, cast, move, c}
+}
+{
+  const {field,cast} = learned('emberling')
+  cast()
+  assert.equal(field.get(1,0),'fire')
+  assert.equal(field.get(0,0),'')
+}
+for (const evolved of [true,false]) {
+  const {field,cast} = learned('brookit',{},[foe()],evolved)
+  cast()
+  assert.equal(field.get(6,0),'water')
+  assert.equal(field.get(7,0),evolved ? 'water' : '')
+}
+{
+  const {cast} = learned('voltkit',{'3,0':'water','5,0':'water'},[foe('wet'),foe('shore'),foe('separate')])
+  assert.deepEqual(cast().hits.map(h=>h.id),['wet','shore'])
+}
+{
+  const {cast} = learned('frosthorn',{'3,0':'ice','4,0':'water'},[foe('ice'),foe('water')])
+  const {reaction} = cast()
+  assert.deepEqual(reaction.hits.map(h=>h.damage),[36,18])
+}
+{
+  const {field,cast} = learned('mossback',{'4,0':'fire'})
+  const {hits} = cast(p(2))
+  assert.equal(hits[0].x,4)
+  assert.equal(field.get(2,0),'')
+}
+{
+  const {controller,cast,c} = learned('galeowl',{'1,0':'rock'})
+  assert.equal(controller.check(skillFor(c,1),p(2)).ok,false)
+  cast(p(2))
+  assert.equal(controller.state.selected.mesh.position.x,2)
+}
+{
+  const {cast,move} = learned('moonhare')
+  assert.equal(cast().damage,Math.round(move.damage*1.5))
+  assert.equal(learned('moonhare',{},[foe('pair'),foe('buddy')]).cast().damage,move.damage)
+}
+
+{
+  const moon = copy('moonhare'), fire = copy('emberling'), rock = copy('mossback')
+  fire.hp = 25
+  const {controller,field} = battle([moon,fire,rock],[foe()],{'2,0':'vegetation'})
+  controller.select(fire.id)
+  controller.useSkill(skillFor(fire,0),p(2))
+  controller.select(moon.id)
+  const [caster,injured,tank] = controller.state.units
+  const heal = skillFor(moon,3), shield = skillFor(moon,1)
+  assert.ok(injured.statuses.burning)
+  assert.match(controller.check(heal,p(2)).text,/清除灼烧.*扑灭/)
+  assert.equal(field.get(2,0),'fire')
+  assert.ok(controller.useSkill(heal,p(2)))
+  assert.equal(injured.hp,73)
+  assert.equal(injured.statuses.burning,undefined)
+  assert.equal(field.get(2,0),'vegetation')
+  assert.equal(field.remaining(2,0),0)
+  tank.shield=48
+  const delta = controller.check(shield,p(0)).benefits.map(b=>b.amount)
+  assert.deepEqual(delta,[35,35,0])
+  assert.ok(controller.useSkill(shield,p(0)))
+  assert.deepEqual([caster.shield,injured.shield,tank.shield],[35,35,48])
   controller.finish(false)
 }
 

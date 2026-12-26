@@ -120,11 +120,7 @@ export function createField(seed = {}) {
     const enemies = units.map(unit => ({ id: unit.id, ...point(unit) }));
     const taken = new Set([...occupied, ...enemies, caster].map(u => key(u.x, u.z)));
     const area = radius => radiusCells(target, radius, inBounds);
-    // The named fourth skills use the same elemental rules as the starter
-    // casts, with a slightly wider tactical footprint. This keeps every
-    // skill discoverable through the shared terrain system.
-    const skillRadius = (base, upgraded = base) =>
-      options.skillId === 'emberburst' ? 2 : options.skillId === 'frostfield' ? 2 : (evolved ? upgraded : base);
+    const move = options.skillKey || options.skillId;
     const terrain = cell => field.cells.get(cell) || '';
     const write = (cell, value, turns = 3) => {
       if (preview) return;
@@ -138,7 +134,7 @@ export function createField(seed = {}) {
       .map(u => ({ ...u, damage, stun: true }));
     let hits = [], text = '';
     if (element === '水') {
-      const wet = area(evolved ? 3 : 2).filter(cell => ['', 'grass', 'vegetation', 'fire'].includes(terrain(cell)));
+      const wet = area(2 + Number(evolved) + Number(move === 'springecho')).filter(cell => ['', 'grass', 'vegetation', 'fire'].includes(terrain(cell)));
       for (const cell of wet) write(cell, 'water');
       text = wet.length ? `制造 ${wet.length} 格积水，浇灭范围内的火焰。` : '附近没有可以蓄水的地面。';
     } else if (element === '雷') {
@@ -152,18 +148,35 @@ export function createField(seed = {}) {
           if (inBounds(nx, nz) && onWater(terrain(next))) connected.add(next);
         }
       }
+      // The net reaches one tile past the bank. The fringe can't conduct
+      // across dry land into another pond, so extend only the original set.
+      if (move === 'stormnet') {
+        for (const cell of [...connected]) {
+          const [x,z] = coords(cell);
+          for (const [nx,nz] of [[x+1,z], [x-1,z], [x,z+1], [x,z-1]]) {
+            if (inBounds(nx,nz) && field.walk(nx,nz)) connected.add(key(nx,nz));
+          }
+        }
+      }
       const damage = 30 + (options.chainDamage || 0) + (evolved ? 12 : 0);
       hits = affected(connected, damage);
       text = connected.size ? `水面传导，${hits.length} 个敌人各受 ${damage} 点额外伤害并麻痹。` : '目标脚下无水，无法传导。';
     } else if (element === '冰') {
-      const cells = area(skillRadius(3, 3)), frozen = cells.filter(cell => onWater(terrain(cell)));
-      for (const cell of frozen) write(cell, 'ice');
+      const cells = area(move === 'frostfield' ? 2 : 3), frozen = cells.filter(cell => onWater(terrain(cell)));
       if (!options.bridgeOnly) hits = affected(new Set(cells), 18);
+      if (move === 'iceburst') {
+        for (const hit of hits) if (field.get(hit.x,hit.z) === 'ice') hit.damage += 18;
+      }
+      for (const cell of frozen) write(cell, 'ice');
       text = frozen.length ? `冻结 ${frozen.length} 格水面，形成通路。` : '附近没有水面。';
       if (hits.length) text += `冻住 ${hits.length} 个敌人。`;
     } else if (element === '火') {
       const turns = 3 + (options.fireTurns || 0);
-      const burning = area(skillRadius(1, 2)).filter(cell => flammable(terrain(cell)));
+      const footprint = new Set(area((move === 'emberburst' ? 2 : 1) + Number(evolved)));
+      if (move === 'emberstream') {
+        for (const cell of ray(caster,target)) if (inBounds(...coords(cell))) footprint.add(cell);
+      }
+      const burning = [...footprint].filter(cell => flammable(terrain(cell)));
       for (const cell of burning) write(cell, 'fire', turns);
       text = burning.length ? `点燃 ${burning.length} 格地面，持续 ${turns} 回合。` : '附近没有可点燃的地面。';
     } else if (element === '风') {
@@ -213,6 +226,20 @@ export function createField(seed = {}) {
       if (victim) text = path.length > 1 ? `击退 ${path.length - 1} 格。` : '目标身后有阻挡。';
       if (flames.size) text += `火势顺风蔓延，波及 ${hits.filter(h => h.damage).length} 个敌人。`;
       if (!text) text = '风向上没有敌人或火源。';
+    } else if (element === '岩' && options.skillId === 'quake') {
+      if (move === 'faultring') {
+        for (const unit of enemies) {
+          let dx = unit.x-target.x, dz = unit.z-target.z;
+          if (Math.abs(dx)+Math.abs(dz)>2) continue;
+          if (!dx && !dz) { dx=unit.x-caster.x; dz=unit.z-caster.z; }
+          const sx = Math.abs(dx)>=Math.abs(dz) ? Math.sign(dx) : 0;
+          const x = unit.x+sx, z = unit.z+(sx ? 0 : Math.sign(dz));
+          if (!inBounds(x,z) || !field.walk(x,z) || taken.has(key(x,z))) continue;
+          taken.add(key(x,z));
+          hits.push({ id:unit.id, x,z, damage:field.get(x,z)==='fire' ? (options.fireDamage ?? 8) : 0, stun:false });
+        }
+        text = hits.length ? `震开 ${hits.length} 个敌人。` : '敌人背后有阻挡。';
+      }
     } else if (element === '岩') {
       const old = terrain(origin);
       if (old === 'rock') {

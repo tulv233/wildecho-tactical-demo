@@ -161,7 +161,7 @@ function resolvePendingLearn(done){
  if(!entry)return done()
  const c=entry.creature, incoming=skillFor({...c,skills:[entry.skill]},0)
  const slots=c.skills.map((raw,i)=>skillFor(c,i))
- dialog('伙伴成长　 /　 Lv.'+c.level,incoming.name+' 想要加入招式栏',`<p>${c.name} 学会了 ${incoming.name}。${incoming.moveClass||'特殊'}招式 · ${incoming.status||'无附加状态'}。选择一个招式替换，或保留当前四个招式。</p><div class="upgrade-grid">${slots.map((s,i)=>`<button class="upgrade-choice" data-learn-slot="${i}"><b>${s.icon} ${s.name}</b><small>${s.element||'无属性'} · ${s.moveClass||'特殊'} · ${s.cost} AP · ${s.desc}</small></button>`).join('')}</div>`,button('skipLearn','暂不学习','secondary'))
+ dialog('伙伴成长　 /　 Lv.'+c.level,incoming.name+' 想要加入招式栏',`<p>${c.name} · ${incoming.element}系${incoming.moveClass} · ${incoming.cost} AP · 射程 ${incoming.range} 格 · ${incoming.maxPP} PP<br>${incoming.desc}。选择要替换的招式。</p><div class="upgrade-grid">${slots.map((s,i)=>`<button class="upgrade-choice" data-learn-slot="${i}"><b>${s.icon} ${s.name}</b><small>${s.element||'无属性'} · ${s.moveClass||'特殊'} · ${s.cost} AP · ${s.desc}</small></button>`).join('')}</div>`,button('skipLearn','暂不学习','secondary'))
  modal.querySelectorAll('[data-learn-slot]').forEach(b=>b.onclick=()=>{
   const slot=Number(b.dataset.learnSlot);c.skills[slot]=copySkill(entry.skill);showToast(c.name+' 学会了 '+incoming.name,true);sound(520,980,.24);resolvePendingLearn(done)
  })
@@ -215,7 +215,16 @@ function enter(index,continuous=false,party=null){
   if(index===3)for(let i=-3;i<=3;i++)f.set(x+i,z-1,'river')
  }
  for(const a of wildActors)a.visible=index===1
- for(const [k,v] of Object.entries(nodes))v.visible=index===4?['wild','river','cave','cliff'].includes(k):index===1?k==='camp':index===5&&k==='ruin'
+ for(const [k,v] of Object.entries(nodes))v.visible=index===4?['camp','wild','river','cave','cliff'].includes(k):index===1?k==='camp':index===5&&k==='ruin'
+ if(index===4){
+  // Re-open a quiet camp at the valley entrance so the inherited party can
+  // bond, rest and swap skills before trying the crossing.
+  nodes.camp.position.set(-1,.2,10)
+  nodes.camp.userData.label='河谷营火 · 休息 / 编队'
+ } else {
+  nodes.camp.position.set(-1,.2,12)
+  nodes.camp.userData.label='营地'
+ }
  for(const a of followerActors)a.removeFromParent()
  followerActors=[];refreshFollowerActors();updateHUD();frameCamera(false);syncTerrain()
 }
@@ -318,8 +327,29 @@ function recruit(method){
  reward(method+'成功 · '+c.name+' 加入队伍',()=>completeLevel(1,c.name+' '+c.bondStory+' '+creatureCatalog[third].name+' 从营地赶来支援。'))
 }
 function showCamp(){
- dialog('林间营火','训练伙伴','<p>休息一次，全队获得 25 XP。升级时可以学会新招式，Lv.3 时进化。</p>',button('leave','离开')+button('train','休息并训练','gold'))
- $('leave').onclick=close;$('train').onclick=()=>{close();const old=active().level;grow(25);if(active().level>old||state.pendingLearns.length||state.growth)reward('营地 · 升级',()=>{});else showToast('训练完成 · +25 XP')}
+ const moments={
+  火:'把尾焰靠近营火，像是在替你守夜。',
+  水:'用角尖画出一圈涟漪，水光映着你的脸。',
+  雷:'尾巴噼啪作响，主动站到你的身边。',
+  冰:'在草地上留下小小霜花，安静地靠着你。',
+  岩:'背上的小花开了一朵，把最柔软的一面给你看。',
+  风:'绕着营火盘旋一圈，把落叶吹成一条小路。',
+  稀有:'抬头听着林中的回声，确认你还在身边。'
+ }
+ const render=()=>{
+  const cards=state.creatures.map(c=>`<button class="upgrade-choice camp-companion" data-camp-companion="${c.id}"><b>${c.icon} ${c.name} · ${bondLabel(c)}</b><small>${moments[c.type]||'它安静地陪在你身边。'}<br>默契 ${bondHearts(c)}</small></button>`).join('')
+  dialog('林间营火','训练伙伴',`<p>伙伴会记住你在营火旁的陪伴。互动会让它更信任你，并在世界中做出回应。</p><div class="upgrade-grid camp-moments">${cards}</div><p class="level-foot">休息一次，全队获得 25 XP。升级时可以学会新招式，Lv.3 时进化。</p>`,button('leave','离开')+button('train','休息并训练','gold'))
+  modal.querySelectorAll('[data-camp-companion]').forEach(b=>b.onclick=()=>{
+   const c=state.creatures.find(v=>v.id===b.dataset.campCompanion);if(!c)return
+   const actor=followerActors.find(v=>v.userData.creatureId===c.id)
+   if(actor){actor.userData.state='happy';actor.userData.happyTime=0}
+   const old=bondValue(c);c.bond=Math.min(5,old+1)
+   showToast(c.name+' · '+(moments[c.type]||'它开心地回应了你。')+(c.bond>old?' · 默契 +1':''),true);sound(420,1120,.26);updateHUD();render()
+  })
+  $('leave').onclick=close
+  $('train').onclick=()=>{close();const old=active().level;grow(25);if(active().level>old||state.pendingLearns.length||state.growth)reward('营地 · 升级',()=>{});else showToast('训练完成 · +25 XP')}
+ }
+ render()
 }
 function cross(o){
  const id=o.userData.id,f=state.elementTerrain,has=t=>state.creatures.some(c=>c.type===t)
@@ -482,7 +512,7 @@ function renderBattle(){
  })
  el.querySelectorAll('[data-skill]').forEach(x=>x.onclick=()=>{
  const s=cast(+x.dataset.skill)
- if(s.id===skill?.id){resetAim();return}
+ if(s.key===skill?.key){resetAim();return}
  b.skill=s;tacticalBattle.previewSkill(s)
  const target=foes.find(v=>v.id===b.targetId)
  b.pos=['heal','shield','tideguard','stoneguard','moonheal'].includes(s.id)?locate(u):s.id==='dash'||s.id==='bridge'||(s.element==='岩'&&s.id==='cast')?null:locate(target)
@@ -737,8 +767,8 @@ function animate(now=performance.now()){
   if(!paused()&&!state.battle)updateExplore(dt)
   if(tacticalBattle)tacticalBattle.update(dt)
   updateRecruitEffects(dt)
-  updateCreatureAvatar(player,elapsed,dt)
   updateFollowers(followerActors,player,dt,{heightAt})
+  for(const actor of followerActors)if(actor.visible)updateCreatureAvatar(actor,elapsed,dt)
   updateWildlife(wildActors,elapsed,dt,{minX:-7,maxX:8,minZ:8,maxZ:15})
   controls.update();camera.updateMatrixWorld()
   updateGrove(elapsed,camera,controls.target)

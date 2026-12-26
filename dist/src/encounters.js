@@ -12,7 +12,7 @@ const waves=[
 ]
 export const waveCount=waves.length
 export function movePP(id){
- const table={cast:10,blast:6,bridge:8,emberburst:5,frostfield:5,voltmark:6,gustpull:7,quake:5,dash:8,shield:6,heal:6,tideguard:6,stoneguard:6,moonheal:5,basic:Infinity}
+ const table={cast:10,blast:6,bridge:8,emberburst:5,frostfield:5,voltmark:6,gustpull:7,quake:5,dash:8,shield:6,heal:6,tideguard:6,stoneguard:6,moonheal:5,basic:Infinity,emberstream:6,springecho:6,stormnet:5,iceburst:5,faultring:5,updraft:6,starfall:5}
  return table[id] ?? 8
 }
 export function encounter(kind,catalog,hidden=false){
@@ -36,7 +36,7 @@ export function encounter(kind,catalog,hidden=false){
 }
 export function skillFor(c,index){
  const b=c.bonuses||{}
- const tacticalMeta=(id,element,role,effect)=>({
+ const tacticalMeta=(id,element,role,effect,key=id)=>({
   category:(role==='support'||effect==='heal'||effect==='shield'||['heal','shield','tideguard','stoneguard','moonheal'].includes(id))?'支援':id==='basic'?'普通':'战术',
   // Familiar move labels make the four-slot loadout immediately readable.
   // They describe presentation while the tactical layer still owns the exact
@@ -48,7 +48,7 @@ export function skillFor(c,index){
   status:({cast:'元素状态',blast:'麻痹',bridge:'冻结地面',emberburst:'灼烧',frostfield:'冻结',voltmark:'导电标记',gustpull:'击退',quake:'压制',dash:'抢位',shield:'护盾',heal:'恢复',tideguard:'护盾',stoneguard:'护盾',moonheal:'恢复'}[id]||''),
   usage:id==='basic'?'可重复':'有限 PP · AP 足够可连续使用',
   environment:({cast:'改变地面元素',blast:'沿积水传导',bridge:'冻结水面开路',emberburst:'扩大燃烧区',frostfield:'冻结范围区域',voltmark:'标记雷击目标',gustpull:'改变单位位置',quake:'制造岩系压制',dash:'跨越障碍'}[id]||''),
-  maxPP:movePP(id)
+  maxPP:movePP(key)
  })
  const raw=c.skills?.[index]
  if(!raw){
@@ -65,7 +65,7 @@ export function skillFor(c,index){
    cost:Math.max(1,Number(raw.cost ?? 1)+(b.skillCost||0)),
    damage,power:damage,
    range:Number(raw.range ?? baseRange)+(b.range||0),
-   ...tacticalMeta(id,element,raw.role,raw.effect)}
+   ...tacticalMeta(id,element,raw.role,raw.effect,raw.key)}
  }
  const [name,icon,baseCost,desc,rawId,role,effect,rawRange]=raw
  const id=rawId || (index===2?'basic':index===0?'cast':({'水':'heal','火':'shield','雷':'blast','冰':'bridge','风':'dash','岩':'quake','稀有':'shield'})[c.type])
