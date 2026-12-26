@@ -7,7 +7,17 @@ import { createProgression, UPGRADE_OPTIONS, EVOLUTION_RULES } from './src/progr
 
 import {creatureCatalog, enemyCatalog} from './src/catalog.js'
 const copySkill=skill=>Array.isArray(skill)?skill.slice():({...skill});
-const freshCreature=id=>{const c=creatureCatalog[id];return {...c,skills:(c.skills||[]).map(copySkill),skillPool:(c.skillPool||[]).map(copySkill),level:1,xp:0,maxHp:c.hp,bond:1,bondMethod:'初见'}};
+const freshCreature=id=>{
+ const c=creatureCatalog[id]
+ const skills=(c.skills||[]).map(copySkill)
+ const pp={}
+ for(const raw of skills){
+  const key=Array.isArray(raw)?(raw[4]||'basic'):(raw.key||raw.id||'basic')
+  const max=movePP(key)
+  if(Number.isFinite(max))pp[key]=max
+ }
+ return {...c,skills,skillPool:(c.skillPool||[]).map(copySkill),level:1,xp:0,maxHp:c.hp,bond:1,bondMethod:'初见',pp}
+};
 const state={creatures:[freshCreature('emberling'),freshCreature('brookit')],activeId:'emberling',flags:{water:false,ice:false,rock:false,wind:false,fire:false,volt:false},interacted:{},questStep:0,started:Date.now(),battle:null,won:false,currentLevel:0,levelProgress:0,completedLevels:{},runMode:'independent',levelPaths:new Set(),hiddenReward:false,elementTerrain:createElementState({vegetation:['2,8','3,8','4,8','5,8','6,8','7,8']}),survival:null,progression:createProgression(),pendingUpgrades:[],pendingLearns:[]};
 const LEVELS=[
   {id:1,title:'初遇伙伴',subtitle:'发现、喂养、救助与招募',goal:'选择一位野生伙伴，按 E 或点击名字结识它。',preset:['emberling'],start:[2,13]},
@@ -342,6 +352,15 @@ function startBattle(kind){
 }
 function finishTacticalBattle(won,bs){
  const b=state.battle
+ if(won){
+  // PP belongs to the recruited creature and survives the next encounter.
+  // A failed attempt intentionally leaves the pre-battle loadout untouched,
+  // so retrying remains a fair tactical reset instead of a hidden penalty.
+  for(const c of state.creatures){
+   const u=bs.units.find(v=>v.id===c.id)
+   if(u)c.pp={...(c.pp||{}),...Object.fromEntries(Object.entries(u.pp||{}).filter(([key,value])=>key!=='basic'&&Number.isFinite(value)))}
+  }
+ }
  state.battle=null;tacticalBattle=null;player.visible=true;high.visible=false
  document.body.classList.remove('fighting');$('battle').classList.add('hidden');$('battle').replaceChildren()
  for(const a of followerActors)a.visible=true
@@ -420,13 +439,15 @@ function renderBattle(){
  const preview=plan?.text||(!bs.ap?'行动点已用完，请结束回合':skill?'点击单位或地面选定落点':'点击绿格移动 · 选技能预览 · 点击敌人锁定')
  const status=bs.ap+' / '+bs.maxAP+' AP'
  const target=skill&&b.targetId?bs.units.find(v=>v.id===b.targetId):null
- const matchup=skill?.element&&target?(target.weak===skill.element?'效果拔群 ×2':target.resist===skill.element?'效果减弱 ×0.5':'通常伤害'):''
- const skillDetail=skill?`${skill.icon} ${skill.name}　<span class="move-category">${skill.category||'战术'}</span>　${skill.element||'无属性'} · 威力 ${skill.damage||'—'} · ${skill.range} 格 · PP ${skill.pp===Infinity?'∞':skill.pp+'/'+skill.maxPP} · ${skill.desc}${skill.environment?' · '+skill.environment:''}${matchup?' · <b class="matchup '+(matchup.includes('拔群')?'strong':'resist')+'">'+matchup+'</b>':''}`:''
+ const planTarget=plan?.target||target
+ const matchup=skill?.element&&planTarget?(planTarget.weak===skill.element?'效果拔群 ×2':planTarget.resist===skill.element?'效果减弱 ×0.5':'通常伤害'):''
+ const targetDetail=skill&&planTarget?` · 目标 ${planTarget.name}　${planTarget.hp}/${planTarget.maxHp} HP`:' · 先点选场上目标'
+ const skillDetail=skill?`${skill.icon} ${skill.name}　<span class="move-category">${skill.category||'战术'}</span>　${skill.element||'无属性'} · 威力 ${skill.damage||'—'} · ${skill.range} 格 · PP ${skill.pp===Infinity?'∞':skill.pp+'/'+skill.maxPP} · ${skill.desc}${skill.environment?' · '+skill.environment:''}${targetDetail}${matchup?' · <b class="matchup '+(matchup.includes('拔群')?'strong':'resist')+'">'+matchup+'</b>':''}`:''
  el.classList.remove('hidden')
  el.innerHTML=`<div class="turn"><b>${b.title}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat|| (u.type==='敌'?'':getCreatureProfile(u).passiveLabel)}</span></div>
  <div class="dock"><div class="notice">${b.logs[0]||'绿色为移动范围，橙色路径经过火焰。'}</div>
  <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd ${u===v?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name} <small>${v.hp}/${v.maxHp}${v.shield?' 🛡'+v.shield:''}</small></button>`).join('')}</div>
- <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),used=u.used.has(s.key||s.id),empty=s.pp<=0,element=s.element?` · ${s.element}`:' · 无属性',pp=s.pp===Infinity?'∞':s.pp+'/'+s.maxPP;return `<button title="${s.desc}${s.environment?' · '+s.environment:''}" data-element="${s.element||'none'}" data-skill="${i}" class="cmd skill-cmd ${skill?.key===s.key?'picked':''}" ${used||empty||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${used?'本回合已用':empty?'PP 耗尽':s.cost+' AP · '+pp+' PP · '+(s.damage||'—')+' 威力 · '+s.range+' 格'+element}</small></button>`}).join('')}</div>
+ <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),empty=s.pp<=0,element=s.element?` · ${s.element}`:' · 无属性',pp=s.pp===Infinity?'∞':s.pp+'/'+s.maxPP;return `<button title="${s.desc}${s.environment?' · '+s.environment:''}" data-element="${s.element||'none'}" data-skill="${i}" class="cmd skill-cmd ${skill?.key===s.key?'picked':''}" ${empty||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${empty?'PP 耗尽':s.cost+' AP · '+pp+' PP · '+(s.damage||'—')+' 威力 · '+s.range+' 格'+element}</small></button>`}).join('')}</div>
  <div class="skill-detail">${skillDetail||'选择招式后查看属性、威力和环境用途'}</div><div class="forecast ${plan&&!plan.ok?'danger':''}">${preview}</div>
  <div class="orders">${button('retreat','撤退','secondary')}${button('move','移动')}${button('endTurn','结束回合',!bs.ap?'gold':'')}${button('commit',skill?'施放':'前往','gold')}</div></div>`
  $('commit').disabled=!plan?.ok
@@ -454,8 +475,12 @@ function resetAim(){state.battle.skill=null;state.battle.pos=null;tacticalBattle
 function aim(pos,unit){
  const b=state.battle;if(!b||paused())return
  if(unit?.team==='player'&&!['heal','shield','tideguard','stoneguard','moonheal'].includes(b.skill?.id))return selectUnit(unit.id)
- if(unit?.team==='enemy')b.targetId=unit.id
- b.pos=unit&&!b.skill?null:pos
+ if(unit?.team==='enemy'){
+  b.targetId=unit.id
+  if(b.skill)b.pos=locate(unit)
+ } else if(unit?.team==='player'&&b.skill&&['heal','shield','tideguard','stoneguard','moonheal'].includes(b.skill.id)) {
+  b.pos=locate(unit)
+ } else b.pos=unit&&!b.skill?null:pos
  renderBattle()
 }
 

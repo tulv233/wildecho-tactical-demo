@@ -116,7 +116,9 @@ export function createTacticalBattle({
     mesh.position.set(p.x,height(p),p.z);
     mesh.visible=d.hp>0;
     battleGroup.add(mesh);
-    state.units.push({...d,team,ref:d,mesh,avatar,bonuses:d.bonuses||{},pp:{},used:new Set(),stunned:0,immune:false,
+    // Keep PP local to the battle unit. The owning creature is synced only on
+    // a successful encounter, so a retry restores the pre-battle loadout.
+    state.units.push({...d,team,ref:d,mesh,avatar,bonuses:d.bonuses||{},pp:{...(d.pp||{})},used:new Set(),stunned:0,immune:false,
       cover:false,shield:0,facing:{x:0,z:1},movePath:[],anim:0});
   }
   function animate(u,action) {
@@ -230,7 +232,10 @@ export function createTacticalBattle({
   }
   function invalid(u,s,p) {
     if (!canAct(u)) return '没有可行动的伙伴';
-    if (s.id!=='basic' && (u.used.has(s.key || s.id) || (u.pp[s.key || s.id] ?? defaultPP(s.id)) <= 0)) return u.used.has(s.key || s.id) ? '本回合该技能已使用' : '招式 PP 已耗尽';
+    // AP limits how much a creature can do this turn. PP is the long-term
+    // familiar move resource, so a move may be used again in the same turn
+    // when the player can still afford it.
+    if (s.id!=='basic' && (u.pp[s.key || s.id] ?? defaultPP(s.id)) <= 0) return '招式 PP 已耗尽';
     if (state.ap<s.cost) return '行动点不足';
     if (!p || !inBounds(p.x,p.z)) return '目标不在战斗范围内';
     if (distance(at(u),p)>s.range) return '目标超出技能范围';

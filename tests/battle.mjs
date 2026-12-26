@@ -31,7 +31,9 @@ eq(field.get(3,0),'')
 ok(t.useSkill(skill('水'),pt(3)))
 eq(field.get(3,2),'water')
 eq(t.state.units[2].hp,280)
-eq(t.check(skill('水'),pt(3)).ok,false)
+// AP and PP are the two resources. A move can be selected again in the same
+// turn while its PP remains, which keeps the familiar move-loop readable.
+ok(t.check(skill('水'),pt(3)).ok)
 eq(t.check(skill(null,'basic'),pt(3)).damage,26)
 ok(t.select('b'))
 const {hits,damage,reaction}=t.check(skill('雷','blast'),pt(3))

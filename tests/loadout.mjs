@@ -89,4 +89,18 @@ for (const creature of Object.values(creatureCatalog)) {
   controller.finish(false)
 }
 
+// PP is a long-term resource, while AP only limits the current turn. A move
+// can be used twice in one turn when both resources allow it.
+{
+  const fire = copy('emberling')
+  fire.pp = { cast: 10 }
+  const { controller } = battle([fire], [foe('pp-target', 500)])
+  const move = skillFor(fire, 0)
+  assert.equal(controller.state.units[0].pp.cast, 10)
+  assert.ok(controller.useSkill(move, p(3)))
+  assert.ok(controller.useSkill(move, p(3)))
+  assert.equal(controller.state.units[0].pp.cast, 8)
+  controller.finish(false)
+}
+
 console.log('four-skill loadout checks passed')
