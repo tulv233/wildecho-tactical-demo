@@ -6,7 +6,9 @@ import { createCreatureAvatar, updateCreatureAvatar, updateFollowers, createWild
 import { createProgression, UPGRADE_OPTIONS, EVOLUTION_RULES } from './src/progression.js';
 
 import {creatureCatalog, enemyCatalog} from './src/catalog.js'
-const state={creatures:[{...creatureCatalog.emberling,level:1,xp:0},{...creatureCatalog.brookit,level:1,xp:0}],activeId:'emberling',flags:{water:false,ice:false,rock:false,wind:false,fire:false,volt:false},interacted:{},questStep:0,started:Date.now(),battle:null,won:false,currentLevel:0,levelProgress:0,completedLevels:{},runMode:'independent',levelPaths:new Set(),hiddenReward:false,elementTerrain:createElementState({vegetation:['2,8','3,8','4,8','5,8','6,8','7,8']}),survival:null,progression:createProgression(),pendingUpgrades:[]};
+const copySkill=skill=>Array.isArray(skill)?skill.slice():({...skill});
+const freshCreature=id=>{const c=creatureCatalog[id];return {...c,skills:(c.skills||[]).map(copySkill),skillPool:(c.skillPool||[]).map(copySkill),level:1,xp:0,maxHp:c.hp}};
+const state={creatures:[freshCreature('emberling'),freshCreature('brookit')],activeId:'emberling',flags:{water:false,ice:false,rock:false,wind:false,fire:false,volt:false},interacted:{},questStep:0,started:Date.now(),battle:null,won:false,currentLevel:0,levelProgress:0,completedLevels:{},runMode:'independent',levelPaths:new Set(),hiddenReward:false,elementTerrain:createElementState({vegetation:['2,8','3,8','4,8','5,8','6,8','7,8']}),survival:null,progression:createProgression(),pendingUpgrades:[],pendingLearns:[]};
 const LEVELS=[
   {id:1,title:'初遇伙伴',subtitle:'发现、喂养、救助与招募',goal:'选择一位野生伙伴，按 E 或点击名字结识它。',preset:['emberling'],start:[2,13]},
   {id:2,title:'以弱胜强',subtitle:'空间战术与伙伴分工',goal:'用移动、掩体和属性克制击败钢壳巨兽。',preset:['emberling','mossback','galeowl'],start:[0,1]},
@@ -46,13 +48,13 @@ const $=id=>document.getElementById(id)
 const modal=$('modal'),canvas=renderer.domElement
 const player=createRanger(THREE);world.add(player)
 const six=Object.keys(creatureCatalog).slice(0,6)
-const saveKey='wildecho.04'
+const saveKey='wildecho.05',legacySaveKey='wildecho.04'
 let records={done:{},seen:[],evolved:[],routes:[],best:0,checkpoint:null}
-try{Object.assign(records,JSON.parse(localStorage.getItem(saveKey)))}catch{}
+try{Object.assign(records,JSON.parse(localStorage.getItem(saveKey)||localStorage.getItem(legacySaveKey)||'{}'))}catch{}
 function save(){try{localStorage.setItem(saveKey,JSON.stringify(records))}catch{}}
 function record(key,value){if(!records[key].includes(value))records[key].push(value);save()}
 state.completedLevels=records.done
-function cloneCreature(id){const c=creatureCatalog[id];return {...c,level:1,xp:0,maxHp:c.hp}}
+function cloneCreature(id){return freshCreature(id)}
 const active=()=>state.creatures.find(c=>c.id===state.activeId)||state.creatures[0]
 function button(id,label,cls=''){return `<button class="btn ${cls}" id="${id}">${label}</button>`}
 function dialog(kicker,title,body,footer=''){
@@ -87,7 +89,7 @@ function showLevelSelect(){
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
- <div class="level-foot">选关使用预设队伍。连续闯关继承伙伴与强化，自动保存至下一关入口。</div></div>`
+ <div class="level-foot">选关使用预设队伍。连续闯关继承伙伴、强化和已学招式，升级时可以替换四个招式位。</div></div>`
  menu.classList.remove('hidden');$('resume').onclick=()=>menu.classList.add('hidden')
  menu.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level))
  menu.querySelector('[data-survival]').onclick=()=>pickTeam(squads[0].ids,startSurvival,showLevelSelect)
@@ -96,7 +98,7 @@ function showLevelSelect(){
 }
 function showDex(){
  menu.innerHTML=`<div class="level-card"><div class="level-kicker">FIELD NOTES　 /　 ${records.seen.length} 已结识</div><h1>伙伴图鉴</h1><div class="level-grid">
- ${Object.values(creatureCatalog).map(c=>{const p=getCreatureProfile(c);return `<div class="level-choice"><span>${c.icon}</span><span><b>${c.name} · ${c.explore} ${records.evolved.includes(c.id)?'→ '+p.evolutionLabel:''}</b><small>${p.passive} · ${p.passiveLabel}</small></span><em>${records.seen.includes(c.id)?'已结识':'未结识'}</em></div>`}).join('')}</div><p>路线记录 · ${records.routes.join(' / ')||'尚未发现'}</p>${button('goBack','返回')}</div>`
+ ${Object.values(creatureCatalog).map(c=>{const p=getCreatureProfile(c);const moves=(c.skills||[]).map((_,i)=>skillFor(c,i).name).join(' · ');return `<div class="level-choice"><span>${c.icon}</span><span><b>${c.name} · ${c.explore} ${records.evolved.includes(c.id)?'→ '+p.evolutionLabel:''}</b><small>${p.passive} · ${p.passiveLabel}</small><small>招式　${moves}</small></span><em>${records.seen.includes(c.id)?'已结识':'未结识'}</em></div>`}).join('')}</div><p>路线记录 · ${records.routes.join(' / ')||'尚未发现'}</p>${button('goBack','返回')}</div>`
  $('goBack').onclick=showLevelSelect
 }
 function pickTeam(initial,done,cancel){
@@ -123,6 +125,8 @@ function manage(done){
 
 function grow(xp){
  const gains=[]
+ state.pendingLearns=[]
+ state.growth=''
  for(const c of state.creatures){
   const result=state.progression.gainXp(c,xp)
   const ev=result.evolution
@@ -130,10 +134,27 @@ function grow(xp){
    c.evolved=true;c.name=ev.name;c.evolutionId=ev.to;c.atk+=ev.stat.atk;c.maxHp+=ev.stat.hp;c.hp=c.maxHp
    gains.push(ev.description);record('evolved',c.id)
   }else if(result.levels.length)gains.push(c.name+' 升至 Lv.'+c.level)
+  if(result.levels.some(level=>level>=2)){
+   const known=new Set(c.skills.map((_,i)=>skillFor(c,i).key||skillFor(c,i).id))
+   const learned=(c.skillPool||[]).find(skill=>!known.has(skill.key||skill.id))
+   if(learned)state.pendingLearns.push({creature:c,skill:copySkill(learned)})
+  }
  }
  state.growth=gains.join('　');refreshFollowerActors();updateHUD()
 }
+function resolvePendingLearn(done){
+ const entry=state.pendingLearns.shift()
+ if(!entry)return done()
+ const c=entry.creature, incoming=skillFor({...c,skills:[entry.skill]},0)
+ const slots=c.skills.map((raw,i)=>skillFor(c,i))
+ dialog('伙伴成长　 /　 Lv.'+c.level,incoming.name+' 想要加入招式栏',`<p>${c.name} 学会了 ${incoming.name}。选择一个招式替换，或保留当前四个招式。</p><div class="upgrade-grid">${slots.map((s,i)=>`<button class="upgrade-choice" data-learn-slot="${i}"><b>${s.icon} ${s.name}</b><small>${s.element||'无属性'} · ${s.cost} AP · ${s.desc}</small></button>`).join('')}</div>`,button('skipLearn','暂不学习','secondary'))
+ modal.querySelectorAll('[data-learn-slot]').forEach(b=>b.onclick=()=>{
+  const slot=Number(b.dataset.learnSlot);c.skills[slot]=copySkill(entry.skill);showToast(c.name+' 学会了 '+incoming.name,true);sound(520,980,.24);resolvePendingLearn(done)
+ })
+ $('skipLearn').onclick=()=>resolvePendingLearn(done)
+}
 function reward(reason,done){
+ const openReward=()=>{
  const prog=state.progression,offers=new Map()
  let c=active()
  function paint(){
@@ -152,10 +173,13 @@ function reward(reason,done){
  state.activeId=c.id;showToast(c.name+' · '+r.upgrade.name,true);sound(360,900,.28);close();updateHUD();done()
  })
  };paint()
+ }
+ resolvePendingLearn(openReward)
 }
 function resetRun(ids){
  state.creatures=ids.map(cloneCreature);state.activeId=ids[0];state.reserve={}
  state.progression=createProgression({refreshes:2});state.started=Date.now()
+ state.pendingLearns=[];state.growth=''
  state.stats={kills:0,chains:0,push:0,fire:0,turns:0}
 }
 function enter(index,continuous=false,party=null){
@@ -242,8 +266,8 @@ function recruit(method){
  reward(method+'成功 · '+c.name+' 加入队伍',()=>completeLevel(1,c.name+' 愿意与你同行。'+creatureCatalog[third].name+' 从营地赶来支援。'))
 }
 function showCamp(){
- dialog('林间营火','训练伙伴','<p>休息一次，全队获得 25 XP。Lv.3 时进化。</p>',button('leave','离开')+button('train','休息并训练','gold'))
- $('leave').onclick=close;$('train').onclick=()=>{close();const old=active().level;grow(25);if(active().level>old)reward('营地 · 升级',()=>{});else showToast('训练完成 · +25 XP')}
+ dialog('林间营火','训练伙伴','<p>休息一次，全队获得 25 XP。升级时可以学会新招式，Lv.3 时进化。</p>',button('leave','离开')+button('train','休息并训练','gold'))
+ $('leave').onclick=close;$('train').onclick=()=>{close();const old=active().level;grow(25);if(active().level>old||state.pendingLearns.length||state.growth)reward('营地 · 升级',()=>{});else showToast('训练完成 · +25 XP')}
 }
 function cross(o){
  const id=o.userData.id,f=state.elementTerrain,has=t=>state.creatures.some(c=>c.type===t)
@@ -368,7 +392,7 @@ function renderBattle(){
  el.innerHTML=`<div class="turn"><b>${b.title}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat|| (u.type==='敌'?'':getCreatureProfile(u).passiveLabel)}</span></div>
  <div class="dock"><div class="notice">${b.logs[0]||'绿色为移动范围，橙色路径经过火焰。'}</div>
  <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd ${u===v?'picked':''}" ${!v.hp?'disabled':''}>${v.icon} ${v.name} <small>${v.hp}/${v.maxHp}${v.shield?' 🛡'+v.shield:''}</small></button>`).join('')}</div>
- <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),used=u.used.has(s.id);const element=s.element?` · ${s.element}`:'';return `<button title="${s.desc}" data-skill="${i}" class="cmd ${skill?.id===s.id?'picked':''}" ${used||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${used?'已用':s.cost+' AP · '+s.range+' 格'+element}</small></button>`}).join('')}</div>
+ <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{const s=cast(i),used=u.used.has(s.key||s.id);const element=s.element?` · ${s.element}`:'';return `<button title="${s.desc}" data-skill="${i}" class="cmd ${skill?.key===s.key?'picked':''}" ${used||bs.ap<s.cost?'disabled':''}>${s.icon} ${s.name}<small>${used?'已用':s.cost+' AP · '+s.range+' 格'+element}</small></button>`}).join('')}</div>
  <div class="forecast ${plan&&!plan.ok?'danger':''}">${preview}</div>
  <div class="orders">${button('retreat','撤退','secondary')}${button('move','移动')}${button('endTurn','结束回合',!bs.ap?'gold':'')}${button('commit',skill?'施放':'前往','gold')}</div></div>`
  $('commit').disabled=!plan?.ok

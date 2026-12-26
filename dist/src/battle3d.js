@@ -195,6 +195,7 @@ export function createTacticalBattle({
   function normalizeSkill(raw,u) {
     const s=Array.isArray(raw)?{name:raw[0],cost:raw[2]}:{...raw};
     s.id ||= s.element?'cast':'basic';
+    s.key ||= s.id;
     s.cost=Number(s.cost ?? 1);
     const elements={cast:u.type,blast:'雷',bridge:'冰',emberburst:'火',frostfield:'冰',voltmark:'雷',gustpull:'风',quake:'岩',dash:null,
       shield:null,heal:null,tideguard:null,stoneguard:null,moonheal:null,basic:null};
@@ -216,7 +217,7 @@ export function createTacticalBattle({
   }
   function invalid(u,s,p) {
     if (!canAct(u)) return '没有可行动的伙伴';
-    if (s.id!=='basic' && u.used.has(s.id)) return '本回合该技能已使用';
+    if (s.id!=='basic' && u.used.has(s.key || s.id)) return '本回合该技能已使用';
     if (state.ap<s.cost) return '行动点不足';
     if (!p || !inBounds(p.x,p.z)) return '目标不在战斗范围内';
     if (distance(at(u),p)>s.range) return '目标超出技能范围';
@@ -398,7 +399,7 @@ export function createTacticalBattle({
     if (!result.ok) return false;
     const p=result.pos;
     state.ap-=s.cost;
-    if (s.id!=='basic') u.used.add(s.id);
+    if (s.id!=='basic') u.used.add(s.key || s.id);
     animate(u,'attack');
     if (s.id==='dash') {
       travel(u,result.path);

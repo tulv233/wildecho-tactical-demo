@@ -5,7 +5,7 @@ import { createTacticalBattle } from '../src/battle3d.js'
 import { creatureCatalog, enemyCatalog } from '../src/catalog.js'
 import { skillFor } from '../src/encounters.js'
 
-const copy = id => ({ ...creatureCatalog[id], maxHp: creatureCatalog[id].hp, hp: creatureCatalog[id].hp, bonuses: {} })
+const copy = id => ({ ...creatureCatalog[id], skills: creatureCatalog[id].skills.map(skill => Array.isArray(skill) ? skill.slice() : { ...skill }), skillPool: (creatureCatalog[id].skillPool || []).map(skill => ({ ...skill })), maxHp: creatureCatalog[id].hp, hp: creatureCatalog[id].hp, bonuses: {} })
 const foe = (id = 'target', hp = 140) => ({ ...enemyCatalog[0], id, name: id, hp, maxHp: hp, range: 1, weak: '火' })
 const p = (x, z = 0) => ({ x, z })
 
@@ -23,6 +23,20 @@ function battle(party, enemies, seed = {}) {
 for (const creature of Object.values(creatureCatalog)) {
   assert.equal(creature.skills.length, 4, `${creature.id} has four skill slots`)
   assert.equal(skillFor(creature, 2).id, 'basic')
+  assert.ok(creature.skillPool?.length, `${creature.id} has a learnable move`)
+}
+
+// A learned move may share the same battle behaviour as an existing move while
+// keeping its own key, so both moves can be used in one turn and can be
+// replaced independently in the four-slot loadout.
+{
+  const fire = copy('emberling')
+  fire.skills[3] = { ...creatureCatalog.emberling.skillPool[0] }
+  const { controller } = battle([fire], [foe('double-cast', 180)])
+  assert.notEqual(skillFor(fire, 0).key, skillFor(fire, 3).key)
+  assert.ok(controller.useSkill(skillFor(fire, 0), p(3)), 'base fire move casts')
+  assert.ok(controller.useSkill(skillFor(fire, 3), p(3)), 'learned fire move also casts')
+  controller.finish(false)
 }
 
 {

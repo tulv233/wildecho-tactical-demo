@@ -33,13 +33,24 @@ export function skillFor(c,index){
  const b=c.bonuses||{}
  const raw=c.skills?.[index]
  if(!raw){
-  return {id:'basic',name:'普攻',icon:'✧',cost:1,range:3,damage:Math.round(c.atk*.65)+(b.basicPower||0),desc:'近距 · 可重复',element:null}
+   return {id:'basic',key:'basic',name:'普攻',icon:'✧',cost:1,range:3,damage:Math.round(c.atk*.65)+(b.basicPower||0),desc:'近距 · 可重复',element:null}
+ }
+ if(!Array.isArray(raw)){
+  const id=raw.id || (raw.element ? 'cast' : 'basic')
+  const isBasic=id==='basic'
+  const element=raw.element ?? (isBasic ? null : c.type)
+  const baseRange=isBasic?1:(raw.role==='support'||raw.effect==='heal'||raw.effect==='shield'?6:8)
+  return {...raw,id,key:raw.key||id,element,
+   cost:Math.max(1,Number(raw.cost ?? 1)+(b.skillCost||0)),
+   damage:Number(raw.damage ?? Math.round(c.atk*(id==='blast'?1.65:isBasic?.65:1.3)))+(isBasic?(b.basicPower||0):(b.elementPower||0)),
+   range:Number(raw.range ?? baseRange)+(b.range||0)}
  }
  const [name,icon,baseCost,desc,rawId,role,effect,rawRange]=raw
  const id=rawId || (index===2?'basic':index===0?'cast':({'水':'heal','火':'shield','雷':'blast','冰':'bridge','风':'dash','岩':'quake','稀有':'shield'})[c.type])
  const isBasic=id==='basic'
  const baseRange=isBasic?1:(role==='support'||effect==='heal'||effect==='shield'?6:8)
  return {id,name,icon,desc,element:isBasic?null:c.type,role,effect,
+  key:id,
   cost:Math.max(1,baseCost+(b.skillCost||0)),
   damage:Math.round(c.atk*(id==='blast'?1.65:index?1.3:.65))+(isBasic?(b.basicPower||0):(b.elementPower||0)),
   range:(id==='quake'?5:id==='dash'?6:(rawRange||baseRange))+(b.range||0)}
