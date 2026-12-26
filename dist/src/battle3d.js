@@ -61,6 +61,7 @@ export function createTacticalBattle({
     const mesh = new THREE.Mesh(geometry, pulse ? material() : shared(color,material));
     mesh.rotation.x = -Math.PI/2;
     mesh.position.set(p.x,height(p)+(pulse ? .14 : .08),p.z);
+    mesh.userData.sharedGeometry = pulse;
     battleGroup.add(mesh);
     if (pulse) pulses.push(mesh);
     else markers.push(mesh);
@@ -71,7 +72,7 @@ export function createTacticalBattle({
   }
   function cleanup() {
     clearVisuals();
-    for (const m of pulses) { m.removeFromParent(); m.material.dispose(); }
+    for (const m of pulses) { m.removeFromParent(); if(!m.userData.sharedGeometry)m.geometry?.dispose(); m.material.dispose(); }
     pulses.length = 0;
     for (const r of resources.values()) r.dispose();
     resources.clear();
@@ -91,6 +92,52 @@ export function createTacticalBattle({
     state.feedbackHistory.push(state.feedback);
     if (state.feedbackHistory.length > 24) state.feedbackHistory.shift();
     if (data.pos) ring(data.pos, data.color || '#ffffff', true);
+  }
+  // Short, readable low-poly spell cues keep the in-place battle grounded in
+  // the shared 3D scene. They are deliberately lightweight and disposable so
+  // the effect layer never becomes a second combat system.
+  function spellGeometry(s) {
+    const type=s?.element;
+    if (type==='雷') return new THREE.OctahedronGeometry(.24,0);
+    if (type==='冰') return new THREE.IcosahedronGeometry(.27,0);
+    if (type==='岩') return new THREE.DodecahedronGeometry(.28,0);
+    if (type==='风') return new THREE.TorusGeometry(.3,.055,6,16);
+    if (type==='火') return new THREE.ConeGeometry(.22,.58,6);
+    return new THREE.SphereGeometry(.25,8,6);
+  }
+  function spellMaterial(color) {
+    return new THREE.MeshBasicMaterial({color:color||'#ffffff',transparent:true,opacity:.92,depthWrite:false});
+  }
+  function spellBurst(pos,s,color,scale=1) {
+    if (!pos) return;
+    const mesh=new THREE.Mesh(spellGeometry(s),spellMaterial(color));
+    mesh.position.set(pos.x,height(pos)+.32,pos.z);
+    if (s?.element==='风') mesh.rotation.x=Math.PI/2;
+    mesh.scale.setScalar(scale);
+    mesh.userData={kind:'burst',life:0,maxLife:.62,baseScale:scale};
+    battleGroup.add(mesh);pulses.push(mesh);
+  }
+  function spellBeam(from,to,s,color) {
+    if (!from||!to) return;
+    const a=new THREE.Vector3(from.x,height(from)+.45,from.z), b=new THREE.Vector3(to.x,height(to)+.38,to.z);
+    const delta=new THREE.Vector3().subVectors(b,a), length=delta.length();
+    if (!length) return spellBurst(to,s,color,1.15);
+    const mesh=new THREE.Mesh(new THREE.CylinderGeometry(.065,.12,length,6),spellMaterial(color));
+    mesh.position.copy(a).add(b).multiplyScalar(.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
+    mesh.userData={kind:'beam',life:0,maxLife:.34,baseScale:1};
+    battleGroup.add(mesh);pulses.push(mesh);
+    spellBurst(to,s,color,1.05);
+  }
+  function spellVisual(u,s,pos) {
+    const color=colors[s?.element] || (support(s)?'#8ef0be':'#fff2a3');
+    const from=at(u), to=pos && cell(pos);
+    if (!to) return;
+    if (s?.id==='dash') return spellBeam(from,to,{element:'风'},color);
+    if (s?.id==='quake' || s?.id==='frostfield' || s?.id==='bridge') return spellBurst(to,s,color,1.35);
+    if (support(s)) return spellBeam(from,to,s,color);
+    if (distance(from,to)>1) return spellBeam(from,to,s,color);
+    spellBurst(to,s,color,1.18);
   }
   function actor(data,team,position) {
     const d = {...data, hp:Number(data.hp ?? 100), maxHp:Number(data.maxHp ?? data.hp ?? 100)};
@@ -168,10 +215,13 @@ export function createTacticalBattle({
       u.mesh.userData.state=u.avatar.userData.state;
     }
     for (let i=pulses.length-1;i>=0;i--) {
-      const m=pulses[i];
-      m.material.opacity=Math.max(0,m.material.opacity-dt*2.2);
-      m.scale.setScalar(1.7-m.material.opacity);
-      if (!m.material.opacity) { m.removeFromParent(); m.material.dispose(); pulses.splice(i,1); }
+      const m=pulses[i], data=m.userData||{};
+      data.life=(data.life||0)+dt;
+      const progress=Math.min(1,data.life/(data.maxLife||.42));
+      m.material.opacity=Math.max(0,.92*(1-progress));
+      if(data.kind==='beam') m.scale.set(1,1,1+progress*.18);
+      else m.scale.setScalar((data.baseScale||1)*(1+progress*.72));
+      if (progress>=1) { m.removeFromParent(); if(!data.sharedGeometry)m.geometry.dispose(); m.material.dispose(); pulses.splice(i,1); }
     }
   }
   function moveRange(u) {
@@ -421,6 +471,7 @@ export function createTacticalBattle({
     if (s.id!=='basic') u.pp[s.key || s.id]=Math.max(0,(u.pp[s.key || s.id] ?? s.maxPP)-1);
     if (s.id!=='basic') u.used.add(s.key || s.id);
     animate(u,'attack');
+    spellVisual(u,s,p);
     if (s.id==='dash') {
       travel(u,result.path);
       log(u.name+' 快速移动');

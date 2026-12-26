@@ -138,6 +138,17 @@ for(let i=0;i<30;i++) {
 eq(t.state.selected.avatar.position.y,0)
 t.finish(false)
 eq(disposed,1)
+
+// Elemental spell cues are disposable scene effects and must not survive a
+// short cast animation or contaminate the next encounter.
+t=start([a],[{...e,hp:300}],[[0,0]],[[3,0]])
+ok(t.useSkill(skill('水'),pt(3)))
+const spellNodes=()=>scene.children[0].children.filter(node=>node.userData?.kind==='burst'||node.userData?.kind==='beam')
+ok(spellNodes().length>0)
+for(let i=0;i<60;i++)t.update(.016)
+eq(spellNodes().length,0)
+t.finish(false)
+eq(scene.children.length,0)
 console.log("three battle checks passed")
 
 
