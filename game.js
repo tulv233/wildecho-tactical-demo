@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createTacticalBattle } from './src/battle3d.js';
 import { createElementState, canTraverse, resetElementState } from './src/elements.js';
 import { createCreatureAvatar, updateCreatureAvatar, updateFollowers, createWildlife, updateWildlife, createRanger, getCreatureProfile, setCreatureEvolution } from './src/creatureWorld.js';
-import { createProgression, UPGRADE_OPTIONS, EVOLUTION_RULES } from './src/progression.js';
+import { createProgression, UPGRADE_OPTIONS, EVOLUTION_RULES, restoreCreatureResources } from './src/progression.js';
 
 import {creatureCatalog, enemyCatalog} from './src/catalog.js'
 const copySkill=skill=>Array.isArray(skill)?skill.slice():({...skill});
@@ -250,7 +250,7 @@ function completeLevel(index,route){
  }else if(index===5)record('routes',route)
  if(index<5)records.checkpoint={index:index+1,party:structuredClone(state.creatures),refreshes:state.progression.state.refreshes}
  save();sound(400,1200,.32);updateHUD()
- dialog('CHAPTER　0'+index+'　 /　 已完成',LEVELS[index-1].title,`<p>${route}</p><p>${state.creatures.map(c=>c.icon+c.name+' Lv.'+c.level).join('　')}</p>`,
+ dialog('CHAPTER　0'+index+'　 /　 已完成',LEVELS[index-1].title,`<p>${route}</p><p>${state.creatures.map(c=>c.icon+c.name+' Lv.'+c.level+(c.id==='moonhare'&&c.recruitTrait?' · '+c.recruitTrait:'')).join('　')}</p>`,
  button('backLevels','选择关卡','secondary')+button('replayLevel','重玩本关','secondary')+(index<5?button('nextLevel','继续下一关','gold'):button('toTrial','挑战五波','gold')))
  $('replayLevel').onclick=()=>startLevel(index);$('backLevels').onclick=showLevelSelect
  if(index<5)$('nextLevel').onclick=()=>startLevel(index+1,true)
@@ -258,6 +258,19 @@ function completeLevel(index,route){
 }
 function rescue(route){
  const moon=cloneCreature('moonhare')
+ // The way the rare partner is rescued becomes its first battle tendency.
+ // This keeps the final choice meaningful after the cutscene and gives
+ // continuous runs a different reason to replay the approach.
+ if(route.startsWith('守林之约')){
+  moon.bond=5;moon.bondMethod='和平守林';moon.bondStory='它记住了你愿意先保护这片森林。';
+  moon.recruitTrait='和鸣倾向 · 支援效果 +6';moon.bonuses={...(moon.bonuses||{}),supportPower:6}
+ }else if(route.startsWith('侧门突袭')){
+  moon.bond=3;moon.bondMethod='侧门救援';moon.bondStory='它记住了你从阴影里找到它。';
+  moon.recruitTrait='回声倾向 · 技能射程 +1';moon.bonuses={...(moon.bonuses||{}),range:1}
+ }else{
+  moon.bond=2;moon.bondMethod='正面救援';moon.bondStory='它记住了你挡在它面前。';
+  moon.recruitTrait='勇敢倾向 · 普攻伤害 +4';moon.bonuses={...(moon.bonuses||{}),basicPower:4}
+ }
  if(state.creatures.length===3){const removed=state.creatures.pop();state.reserve[removed.id]=removed}
  state.creatures.push(moon);state.activeId=moon.id;record('seen',moon.id);refreshFollowerActors()
  completeLevel(5,route)
@@ -344,7 +357,7 @@ function showCamp(){
  }
  const render=()=>{
   const cards=state.creatures.map(c=>`<button class="upgrade-choice camp-companion" data-camp-companion="${c.id}"><b>${c.icon} ${c.name} · ${bondLabel(c)}</b><small>${moments[c.type]||'它安静地陪在你身边。'}<br>默契 ${bondHearts(c)}</small></button>`).join('')
-  dialog('林间营火','训练伙伴',`<p>伙伴会记住你在营火旁的陪伴。互动会让它更信任你，并在世界中做出回应。</p><div class="upgrade-grid camp-moments">${cards}</div><p class="level-foot">休息一次，全队获得 25 XP。升级时可以学会新招式，Lv.3 时进化。</p>`,button('leave','离开')+button('train','休息并训练','gold'))
+  dialog('林间营火','训练伙伴',`<p>伙伴会记住你在营火旁的陪伴。互动会让它更信任你，并在世界中做出回应。</p><div class="upgrade-grid camp-moments">${cards}</div><p class="level-foot">休息一次，全队获得 25 XP。休息会回复全队 HP 与招式 PP，升级时可以学会新招式，Lv.3 时进化。</p>`,button('leave','离开')+button('train','休息并训练','gold'))
   modal.querySelectorAll('[data-camp-companion]').forEach(b=>b.onclick=()=>{
    const c=state.creatures.find(v=>v.id===b.dataset.campCompanion);if(!c)return
    const actor=followerActors.find(v=>v.userData.creatureId===c.id)
@@ -353,7 +366,7 @@ function showCamp(){
    showToast(c.name+' · '+(moments[c.type]||'它开心地回应了你。')+(c.bond>old?' · 默契 +1':''),true);sound(420,1120,.26);updateHUD();render()
   })
   $('leave').onclick=close
-  $('train').onclick=()=>{close();const old=active().level;grow(25);if(active().level>old||state.pendingLearns.length||state.growth)reward('营地 · 升级',()=>{});else showToast('训练完成 · +25 XP')}
+  $('train').onclick=()=>{close();state.creatures.forEach(c=>restoreCreatureResources(c,movePP));const old=active().level;grow(25);if(active().level>old||state.pendingLearns.length||state.growth)reward('营地 · 升级',()=>{});else showToast('休息完成 · HP / PP 全部恢复 · +25 XP',true)}
  }
  render()
 }

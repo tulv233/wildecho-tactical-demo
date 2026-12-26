@@ -4,6 +4,7 @@ import { createField } from '../src/elements.js'
 import { createTacticalBattle } from '../src/battle3d.js'
 import { creatureCatalog, enemyCatalog } from '../src/catalog.js'
 import { skillFor, movePP } from '../src/encounters.js'
+import { restoreCreatureResources } from '../src/progression.js'
 
 const copy = id => ({ ...creatureCatalog[id], skills: creatureCatalog[id].skills.map(skill => Array.isArray(skill) ? skill.slice() : { ...skill }), skillPool: (creatureCatalog[id].skillPool || []).map(skill => ({ ...skill })), maxHp: creatureCatalog[id].hp, hp: creatureCatalog[id].hp, bonuses: {} })
 const foe = (id = 'target', hp = 140) => ({ ...enemyCatalog[0], id, name: id, hp, maxHp: hp, range: 1, weak: '火' })
@@ -189,6 +190,18 @@ for (const evolved of [true,false]) {
   assert.ok(controller.useSkill(shield,p(0)))
   assert.deepEqual([caster.shield,injured.shield,tank.shield],[35,35,48])
   controller.finish(false)
+}
+
+// Camp rest restores finite PP and HP without inventing a PP cost for basic.
+{
+  const fire = copy('emberling')
+  fire.hp = 1
+  fire.pp = { cast: 0, shield: 2, basic: Infinity }
+  restoreCreatureResources(fire, movePP)
+  assert.equal(fire.hp, fire.maxHp)
+  assert.equal(fire.pp.cast, movePP('cast'))
+  assert.equal(fire.pp.shield, movePP('shield'))
+  assert.equal(fire.pp.basic, Infinity)
 }
 
 console.log('four-skill loadout checks passed')

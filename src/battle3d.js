@@ -37,12 +37,30 @@ export function createTacticalBattle({
   const face = (u,p) => {
     if (!u || !p) return;
     const dx=p.x-at(u).x, dz=p.z-at(u).z, length=Math.hypot(dx,dz);
-    if (length>.01) u.facing={x:dx/length,z:dz/length};
+    if (length>.01) {
+      u.facing={x:dx/length,z:dz/length};
+      if (u.frontMarker) u.frontMarker.rotation.y=Math.atan2(u.facing.x,u.facing.z);
+    }
   };
   const frontFacing = (defender,attacker) => {
     const f=defender?.facing||{x:0,z:1};
     const dx=at(attacker).x-at(defender).x, dz=at(attacker).z-at(defender).z, length=Math.hypot(dx,dz);
     return length>.01 && (dx/length)*f.x+(dz/length)*f.z>=.7;
+  };
+  // Armored enemies expose a small ground wedge so the front cone is readable
+  // in the shared 3D scene. The marker rotates with the tactical facing and
+  // does not add another targeting rule.
+  const facingWedge = (d, mesh) => {
+    if (!d.armor) return null;
+    const shape = new THREE.Shape();
+    shape.moveTo(-.3, 0); shape.lineTo(.3, 0); shape.lineTo(0, -.72); shape.closePath();
+    const marker = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({
+      color:'#ffad78', transparent:true, opacity:.58, depthWrite:false, side:THREE.DoubleSide
+    }));
+    marker.rotation.x=-Math.PI/2;
+    marker.position.y=.055;
+    mesh.add(marker);
+    return marker;
   };
   const burning = p => terrainAt(p.x,p.z) === 'fire';
   const living = team => state.units.filter(u => u.hp > 0 && (!team || u.team === team));
@@ -225,12 +243,13 @@ export function createTacticalBattle({
     mesh.userData.battleUnitId=d.id;
     mesh.position.set(p.x,height(p),p.z);
     mesh.visible=d.hp>0;
+    const frontMarker=facingWedge(d,mesh);
     battleGroup.add(mesh);
     // Keep PP local to the battle unit. The owning creature is synced only on
     // a successful encounter, so a retry restores the pre-battle loadout.
     state.units.push({...d,team,ref:d,mesh,avatar,bonuses:d.bonuses||{},pp:{...(d.pp||{})},used:new Set(),stunned:0,immune:false,
       statuses:{},
-      cover:false,shield:0,facing:{x:0,z:1},movePath:[],anim:0});
+      cover:false,shield:0,facing:{x:0,z:1},frontMarker,movePath:[],anim:0});
   }
   function animate(u,action) {
     u.anim=0;

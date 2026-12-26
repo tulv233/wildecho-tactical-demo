@@ -103,6 +103,20 @@ export function applyExperience(creature, amount = 0, options = {}) {
   return { gained, levels, choices, evolution };
 }
 
+// Camp rest restores finite move uses and HP, giving the party a meaningful
+// preparation point between encounters while leaving basic attacks unlimited.
+export function restoreCreatureResources(creature, movePP = () => Infinity) {
+  if (!creature) return creature;
+  creature.hp = Number(creature.maxHp || creature.hp || 0);
+  creature.pp = { ...(creature.pp || {}) };
+  for (const raw of creature.skills || []) {
+    const key = Array.isArray(raw) ? (raw[4] || 'basic') : (raw.key || raw.id || 'basic');
+    const max = Number(movePP(key));
+    if (Number.isFinite(max)) creature.pp[key] = max;
+  }
+  return creature;
+}
+
 export function createProgression(options = {}) {
   const state = {
     refreshes: Math.max(0, Number(options.refreshes ?? 1)),
