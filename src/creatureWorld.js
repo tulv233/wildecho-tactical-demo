@@ -40,8 +40,8 @@ export const PRESET_TEAMS = {
   ruinrescue: { label: '遗迹营救', members: ['emberling', 'brookit', 'galeowl'] }
 };
 
-function mat(THREE, color, emissive = false) {
-  return new THREE.MeshStandardMaterial({ color, roughness: .74, metalness: .05, emissive: emissive ? color : '#000000', emissiveIntensity: emissive ? .32 : 0 });
+function mat(THREE, color, emissive = false, intensity = .14) {
+  return new THREE.MeshStandardMaterial({ color, roughness: .78, metalness: .03, emissive: emissive ? color : '#000000', emissiveIntensity: emissive ? intensity : 0 });
 }
 function part(THREE, geometry, material, x, y, z, parent) {
   const mesh = new THREE.Mesh(geometry, material);
@@ -77,10 +77,12 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   root.add(model);
   const crown = new THREE.Group();
   model.add(crown);
-  const base = mat(THREE, color, !hostile);
+  // Bodies stay matte in the forest shade. Emissive colour is reserved for
+  // small elemental accents, so silhouettes remain readable over the terrain.
+  const base = mat(THREE, color, false);
   const dark = mat(THREE, hostile ? '#292535' : '#13293c');
-  const trim = mat(THREE, speciesAccent, true);
-  const cream = mat(THREE, '#fff0ca', !hostile);
+  const trim = mat(THREE, speciesAccent, true, .18);
+  const cream = mat(THREE, '#fff0ca', false);
   const glow = new THREE.MeshBasicMaterial({ color: hostile ? '#ff4255' : profile.accent });
   const shapes = {
     ball: new THREE.IcosahedronGeometry(1, 1),
@@ -256,13 +258,13 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   badge.userData.baseY = badge.position.y;
   badge.visible = hostile || !!options.wild;
   const ring = new THREE.Mesh(new THREE.TorusGeometry(.7*scale,.038*scale,5,hostile?4:24),
-    new THREE.MeshBasicMaterial({color:hostile?'#ff4255':(style.ring || color),transparent:true,opacity:.65}));
+    new THREE.MeshBasicMaterial({color:hostile?'#ff4255':(style.ring || color),transparent:true,opacity:.48}));
   ring.rotation.x=-Math.PI/2;
   ring.position.y=.04;
   root.add(ring);
   // Leave the face and silhouette unobstructed during evolution.
   const aura = new THREE.Mesh(new THREE.RingGeometry(.72*scale,.91*scale,24),
-    new THREE.MeshBasicMaterial({color:profile.accent,transparent:true,opacity:.18,depthWrite:false}));
+    new THREE.MeshBasicMaterial({color:'#5fd6cc',transparent:true,opacity:.10,depthWrite:false}));
   aura.rotation.x=-Math.PI/2;
   aura.position.y=.03;
   aura.visible=false;
@@ -305,7 +307,7 @@ export function setCreatureEvolution(actor, level = 1) {
   // the ring white. This gives the player an immediate, readable reaction
   // without losing the creature's normal identity on the next frame.
   u.ringRestColor = u.ring.material.color.clone();
-  u.ringOpacity = u.hostile ? .85 : stage === 3 ? .9 : stage === 2 ? .72 : .55;
+  u.ringOpacity = u.hostile ? .72 : stage === 3 ? .68 : stage === 2 ? .56 : .42;
   u.ring.material.opacity = u.ringOpacity;
   badge.userData.evolutionStage = stage;
   return actor;
@@ -330,7 +332,7 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
     u.ring.material.opacity = Math.min(1, (u.ringOpacity || .6) + .34);
     if (u.aura && u.evolutionStage <= 1) {
       u.aura.visible = true;
-      u.aura.material.opacity = .34;
+      u.aura.material.opacity = .22;
     }
   } else {
     if (u.ringRestColor) u.ring.material.color.copy(u.ringRestColor);
@@ -381,7 +383,7 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   badge.position.y = badge.userData.baseY + (u.evolutionStage>1 ? .3 : 0) + wave*.055;
   badge.rotation.y += dt*1.5;
   if (aura.visible) {
-    aura.material.opacity = .15 + (u.evolutionStage===3 ? .08 : .04) * (wave+1);
+    aura.material.opacity = .08 + (u.evolutionStage===3 ? .05 : .025) * (wave+1);
   }
   u.ring.material.opacity = u.state === 'hit'
     ? Math.min(1, (u.ringOpacity || .6) + .34)
@@ -411,7 +413,7 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
     u.ring.scale.setScalar(1 + .08 * pulse);
     if (u.aura) {
       u.aura.visible = true;
-      u.aura.material.opacity = .2 + .18 * pulse;
+      u.aura.material.opacity = .10 + .10 * pulse;
       u.aura.scale.setScalar(1 + .16 * pulse);
     }
     if (u.abilityTime >= (u.abilityDuration || .9)) {

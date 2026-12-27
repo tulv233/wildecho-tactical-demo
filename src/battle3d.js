@@ -39,7 +39,11 @@ export function createTacticalBattle({
     const dx=p.x-at(u).x, dz=p.z-at(u).z, length=Math.hypot(dx,dz);
     if (length>.01) {
       u.facing={x:dx/length,z:dz/length};
-      if (u.frontMarker) u.frontMarker.rotation.y=Math.atan2(u.facing.x,u.facing.z);
+      // Rotate the creature avatar itself so it visibly faces its movement
+      // or action target. Keep the wedge's world-facing marker in sync.
+      const yaw=Math.atan2(u.facing.x,u.facing.z);
+      if (u.avatar) u.avatar.rotation.y=yaw;
+      if (u.frontMarker) u.frontMarker.rotation.y=yaw;
     }
   };
   const frontFacing = (defender,attacker) => {
@@ -896,6 +900,13 @@ export function createTacticalBattle({
         friend.shield=15;
         friend.cover=true;
       }
+    }
+    // Face the nearest opposing unit at the start of the encounter. This
+    // gives every partner a readable battle stance before the first order.
+    for (const unit of state.units) {
+      const target=state.units.filter(other=>other.team!==unit.team && other.hp>0)
+        .sort((a,b)=>distance(at(unit),at(a))-distance(at(unit),at(b)))[0];
+      if (target) face(unit,at(target));
     }
     state.selected=living('player')[0] || null;
     updateThreats();

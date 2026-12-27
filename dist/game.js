@@ -20,33 +20,52 @@ const freshCreature=id=>{
 };
 const state={creatures:[freshCreature('emberling'),freshCreature('brookit')],activeId:'emberling',flags:{water:false,ice:false,rock:false,wind:false,fire:false,volt:false},interacted:{},questStep:0,started:Date.now(),battle:null,won:false,currentLevel:0,levelProgress:0,completedLevels:{},runMode:'independent',levelPaths:new Set(),hiddenReward:false,routeResonance:null,elementTerrain:createElementState({vegetation:['2,8','3,8','4,8','5,8','6,8','7,8']}),survival:null,progression:createProgression(),pendingUpgrades:[],pendingLearns:[]};
 const LEVELS=[
-  {id:1,title:'初遇伙伴',subtitle:'发现、喂养、救助与招募',goal:'选择一位野生伙伴，按 E 或点击名字结识它。',preset:['emberling'],start:[2,13]},
-  {id:2,title:'以弱胜强',subtitle:'空间战术与伙伴分工',goal:'用移动、掩体和属性克制击败钢壳巨兽。',preset:['emberling','mossback','galeowl'],start:[0,1]},
-  {id:3,title:'元素实验室',subtitle:'自由组合元素反应',goal:'完成三组实验挑战，发现水雷、冰桥与火风联动。',preset:['brookit','voltkit','frosthorn'],start:[0,0]},
-  {id:4,title:'没有路的河谷',subtitle:'能力创造通路',goal:'点伙伴领队，选渡河点。借用异系招式消耗 1 PP。',preset:['brookit','mossback','galeowl'],start:[-3,7]},
-  {id:5,title:'沉眠水庭 · 遗迹营救',subtitle:'旗舰试玩 · 河谷路线与多解法',goal:'穿过沉眠水庭，救出月茸。你可以战斗、绕行、点亮印记或交涉。',preset:['emberling','brookit','galeowl'],start:[11,5]}
+  {id:1,title:'初遇伙伴',subtitle:'发现、喂养、救助与招募',goal:'结识一位野生伙伴。',preset:['emberling'],start:[2,13]},
+  {id:2,title:'以弱胜强',subtitle:'空间战术与伙伴分工',goal:'击败钢壳巨兽。',preset:['emberling','mossback','galeowl'],start:[0,1]},
+  {id:3,title:'元素实验室',subtitle:'自由组合元素反应',goal:'完成三组实验挑战。',preset:['brookit','voltkit','frosthorn'],start:[0,0]},
+  {id:4,title:'没有路的河谷',subtitle:'能力创造通路',goal:'抵达河谷对岸的晶洞。',preset:['brookit','mossback','galeowl'],start:[-3,7]},
+  {id:5,title:'沉眠水庭 · 遗迹营救',subtitle:'旗舰试玩 · 河谷路线与多解法',goal:'救出月茸。',preset:['emberling','brookit','galeowl'],start:[11,5]}
 ];
 
-const scene=new THREE.Scene();scene.background=new THREE.Color('#0c2524');scene.fog=new THREE.Fog('#0c2524',35,92);
+// 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
+const scene=new THREE.Scene();scene.background=new THREE.Color('#0b2023');scene.fog=new THREE.Fog('#0b2023',35,92);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(20,23,25);
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.getElementById('app').prepend(renderer.domElement);
 import {abilities,spendAbility,hearths,seedRuins} from './src/fieldAbilities.js'
 import {createPortraits} from './src/portraits.js'
 const {portrait,animate:animatePortrait}=createPortraits(THREE,renderer)
 const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=48;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
-scene.add(new THREE.HemisphereLight('#b6e9d4','#112421',1.25));const sun=new THREE.DirectionalLight('#fff6dc',2.2);sun.position.set(-12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
+scene.add(new THREE.HemisphereLight('#82b6b7','#0a2027',.92));
+const sun=new THREE.DirectionalLight('#f1c889',1.6);sun.position.set(-12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
+const forestRim=new THREE.DirectionalLight('#4c929c',.34);forestRim.position.set(18,11,-20);scene.add(forestRim);
 const world=new THREE.Group();scene.add(world);const interactables=[];const keys={};
 let tacticalBattle=null; let followerActors=[]; let wildActors=[]; const terrainActors=new Map(); const recruitEffects=[];
 function mat(color,rough=.9){return new THREE.MeshStandardMaterial({color,roughness:rough});}
 function box(x,y,z,sx,sy,sz,color){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;world.add(m);return m}
 function cyl(x,y,z,r,h,color){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.82,h,9),mat(color));m.position.set(x,y,z);m.castShadow=true;world.add(m);return m}
-function tree(x,z,scale=1){cyl(x,1.8*scale,z,.42*scale,3.6*scale,'#5c412f');const crown=new THREE.Mesh(new THREE.DodecahedronGeometry(2.2*scale,1),mat('#1d5d4e'));crown.position.set(x,4.1*scale,z);crown.castShadow=true;world.add(crown);const crown2=new THREE.Mesh(new THREE.DodecahedronGeometry(1.5*scale,0),mat('#2b8061'));crown2.position.set(x+.7*scale,5.0*scale,z+.2*scale);world.add(crown2)}
-function beacon(x,z,color,label,id){const g=new THREE.Group();const base=new THREE.Mesh(new THREE.CylinderGeometry(1.15,.85,.35,8),mat('#223a34'));g.add(base);const orb=new THREE.Mesh(new THREE.IcosahedronGeometry(.5,1),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:1.5}));orb.position.y=1.05;g.add(orb);g.position.set(x,.2,z);g.userData={id,label};world.add(g);interactables.push(g);return g}
-// ground, river, cliffs, cave, ruins
-box(0,-.35,0,54,.7,46,'#498457');box(-8,-.28,0,7,.15,42,'#225e58');box(-8,.01,0,5,.12,42,'#2f8ca0');
-for(let i=0;i<4;i++){box(11+i*1.8,1.2,-13+i*1.8,2.7,2.4,5,'#6d7867');box(12+i*1.8,3.4,-12.4+i*1.8,2.8,1.2,4.5,'#7e8b78')}
-// ruins
-for(let i=0;i<4;i++){box(17,1.6,-1+i*3,2,3.2,1.3,'#806e58');box(19,1.6,-1+i*3,2,3.2,1.3,'#806e58')}box(18,1.2,4,4,2.4,1.6,'#796852');box(18,3.2,-4,4,1.5,1.4,'#655746');
+function tree(x,z,scale=1){cyl(x,1.8*scale,z,.42*scale,3.6*scale,'#4a3b32');const crown=new THREE.Mesh(new THREE.DodecahedronGeometry(2.2*scale,1),mat('#174a43'));crown.position.set(x,4.1*scale,z);crown.castShadow=true;world.add(crown);const crown2=new THREE.Mesh(new THREE.DodecahedronGeometry(1.5*scale,0),mat('#236551'));crown2.position.set(x+.7*scale,5.0*scale,z+.2*scale);world.add(crown2)}
+function beacon(x,z,color,label,id){const g=new THREE.Group();const base=new THREE.Mesh(new THREE.CylinderGeometry(1.15,.85,.35,8),mat('#1c3435'));g.add(base);const orb=new THREE.Mesh(new THREE.IcosahedronGeometry(.5,1),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.72,roughness:.55}));orb.position.y=1.05;g.add(orb);g.position.set(x,.2,z);g.userData={id,label};world.add(g);interactables.push(g);return g}
+// ground, river, cliffs, cave, ruins. The stone palette stays cool and
+// moss-muted, leaving warm light for the campfire and the rescue focus.
+box(0,-.35,0,54,.7,46,'#456f68');box(-8,-.28,0,7,.15,42,'#1e5052');box(-8,.01,0,5,.12,42,'#2c7f8a');
+for(let i=0;i<4;i++){box(11+i*1.8,1.2,-13+i*1.8,2.7,2.4,5,'#536864');box(12+i*1.8,3.4,-12.4+i*1.8,2.8,1.2,4.5,'#718179')}
+// Ruins read as old, damp stone rather than clean brown blocks.
+for(let i=0;i<4;i++){box(17,1.6,-1+i*3,2,3.2,1.3,'#5d6b64');box(19,1.6,-1+i*3,2,3.2,1.3,'#53635f')}box(18,1.2,4,4,2.4,1.6,'#556760');box(18,3.2,-4,4,1.5,1.4,'#455955');
+// A few readable landmarks from the art sheet. They are decorative only, so
+// they do not change collision or route logic.
+function stoneMoss(x,y,z,sx,sy,sz){const m=box(x,y,z,sx,sy,sz,'#60746c');const moss=box(x-.03,y+sy*.52,z+.02,sx*.78,.08,sz*.82,'#6f8d67');moss.rotation.y=.08;return m}
+function rootArch(x,z,scale=1){
+ const root=mat('#3b4e43');
+ const left=new THREE.Mesh(new THREE.CylinderGeometry(.48*scale,.72*scale,7.2*scale,8),root);left.position.set(x-3.2*scale,3.5*scale,z);left.rotation.z=-.34;left.castShadow=true;world.add(left)
+ const right=new THREE.Mesh(new THREE.CylinderGeometry(.44*scale,.68*scale,7.2*scale,8),root);right.position.set(x+3.2*scale,3.5*scale,z-.2);right.rotation.z=.34;right.castShadow=true;world.add(right)
+ const crown=new THREE.Mesh(new THREE.CylinderGeometry(.52*scale,.68*scale,7.1*scale,8),root);crown.position.set(x,6.0*scale,z);crown.rotation.z=Math.PI/2;crown.castShadow=true;world.add(crown)
+ const moss=new THREE.Mesh(new THREE.TorusGeometry(2.9*scale,.09*scale,5,18,Math.PI),mat('#6f8f67'));moss.rotation.set(Math.PI/2,0,0);moss.position.set(x,5.95*scale,z+.02);world.add(moss)
+}
+rootArch(3,-16,1.15)
+stoneMoss(15,1.25,5,2.8,2.5,1.2);stoneMoss(20,1.25,5,2.8,2.5,1.2)
+// Distant waterfall and shallow spray give the river a strong visual source.
+const falls=new THREE.Mesh(new THREE.PlaneGeometry(4.6,7.2),new THREE.MeshStandardMaterial({color:'#5aaeb2',transparent:true,opacity:.52,roughness:.35,side:THREE.DoubleSide}));falls.position.set(-8,3.4,-19);world.add(falls)
+const fallsFoam=new THREE.Mesh(new THREE.CylinderGeometry(2.1,.85,.12,20),new THREE.MeshStandardMaterial({color:'#b7eee0',transparent:true,opacity:.6,roughness:.25}));fallsFoam.position.set(-8,.09,-15.5);world.add(fallsFoam)
 // cave arch
 for(let i=0;i<5;i++){cyl(-16+i*1.5,1.7,10,1.35,3.4,'#4b5149')}box(-13,2.7,10,7,1.5,2.6,'#4b5149');
 // path stones
@@ -75,7 +94,7 @@ function campfire(){
  g.userData.flame=flame
  return g
 }
-const nodes={camp:campfire(),wild:beacon(-4,7,'#ffd687','野生生物','wild'),river:beacon(-4,4,'#63c9ff','河岸','river'),cave:beacon(-13,7,'#cfb6ff','隐秘洞穴','cave'),ruin:beacon(14,4,'#ff9d7b','遗迹入口','ruin'),cliff:beacon(-4,10,'#b5f4df','风口崖','cliff')};
+const nodes={camp:campfire(),wild:beacon(-4,7,'#e2b66b','野生生物','wild'),river:beacon(-4,4,'#4aaeb7','河岸','river'),cave:beacon(-13,7,'#62d8cf','隐秘洞穴','cave'),ruin:beacon(14,4,'#62d8cf','遗迹入口','ruin'),cliff:beacon(-4,10,'#8fd8cf','风口崖','cliff')};
 
 
 
@@ -298,7 +317,7 @@ function startLevel(index,continuous=false){
  enter(index,continuous)
  if(index===2)startBattle('level2')
  if(index===3)startBattle('lab-1')
- if(index===4)showToast('河岸、藤桥、风口都能通往晶洞。靠近后互动。')
+ if(index===4)showToast('靠近目标，按 E 互动。')
  if(index===5)showFinalApproach()
 }
 function startSurvival(ids,styles={}){
@@ -372,7 +391,7 @@ function activateAbility(option){
  if(!spendAbility(option))return false
  const {c,move}=option
  markCreatureAbility(followerActors.find(a=>a.userData.creatureId===c.id),1.2)
- showToast(c.name+' · '+(move?move.name+' 消耗 1 PP':option.type+'系能力'),true)
+ showToast(c.name+' 改变了周围环境',true)
  callCreature(c)
  return true
 }
@@ -396,7 +415,7 @@ function beginTruce(){
 }
 function quench(site){
  const options=fieldOptions(['水','岩'])
- if(!options.length)return showToast('请先编入水或岩系伙伴，也可以使用学来的招式。')
+ if(!options.length)return showToast('没有伙伴能改变这里。')
  const option=options[0]
  if(!activateAbility(option))return
  state.elementTerrain.react(option.type,player.position,site.position)
@@ -409,17 +428,14 @@ function showFinalApproach(){
  fireSites.forEach(a=>a.visible=false)
  player.position.set(11,0,5);frameCamera(false)
  updateHUD()
- const prior=state.previousRoute
- const resonanceHint=state.routeResonance?` ${creatureCatalog[state.routeResonance]?.name||'伙伴'}的共鸣让这条路线留下了可利用的破绽。`:''
- const routeHint=(prior==='乘风飞渡'?'你在河谷借风抵达高处，遗迹侧墙留下了一条风道，首位伙伴可以直接切入侧翼。':prior==='冰桥'?'你留下的冰桥还没有融化，霜角能沿冰面加速切入。':prior==='踏浪'?'你沿着积水抵达遗迹后侧，守卫脚下的积水可以导电。':prior==='烧藤放桥'?'烧开的藤桥让守卫看见了你的来路，祭坛前的草地已经起火。':prior==='搬石架桥'?'你搬开的巨石撞开了遗迹外墙的一角，侧门路线已经暴露。':'守卫还不知道你会从哪里来。')+resonanceHint
- dialog('旗舰试玩　 /　 月茸被困在沉眠水庭','沉眠水庭 · 遗迹营救',`<p>${routeHint}</p><p>可以交涉，或让雷、风、岩伙伴带队从侧门绕过两名哨兵。开战后，击败守卫或点亮两翼的火印与雷印都能救出月茸。</p><p>${state.creatures.map(c=>c.icon+c.name).join('　')}</p>`,
+ dialog('旗舰试玩　 /　 月茸被困在沉眠水庭','沉眠水庭 · 遗迹营救',`<p>月茸被困在遗迹深处。</p><p>观察环境，决定如何接近它。靠近目标后按 E 互动。</p><p>${state.creatures.map(c=>c.icon+c.name).join('　')}</p>`,
  button('edit','编队','secondary')+button('talkApproach','尝试交涉')+button('sideApproach','寻找侧门')+button('frontApproach','正面战斗','gold'))
  $('edit').onclick=()=>manage(showFinalApproach)
  $('frontApproach').onclick=()=>startBattle('final')
  $('sideApproach').onclick=()=>{
  if(!state.previousRoute){
   const guide=fieldOptions(['雷','风','岩'])[0]
-  if(!guide)return showToast('换入闪尾、风鸮或苔背，或带上它们传授的招式。')
+  if(!guide)return showToast('没有合适的伙伴响应。')
   if(!activateAbility(guide))return
  }
  state.levelPaths.add('hidden');startBattle('final')
@@ -428,7 +444,7 @@ function showFinalApproach(){
  function talk(){
  const witness=state.creatures.find(c=>c.bondMethod==='救助'&&bondValue(c)>=4)
  const proof=witness?`<p>${witness.name}走上前，向守卫讲起你们一起赶走追兵的那天。</p>`:''
- dialog('遗迹守卫','「谁来守住林火？」',`<p>月茸正用月光压制林火。浇灭祭坛两旁的火种，或用岩石盖住它们，我们就让它走。换上学过水、岩招式的伙伴也行。</p>${proof}`,button('back','返回','secondary')+button('editTruce','编队')+(witness?button('witness','请'+witness.name+'作证','gold'):'')+button('truce','接手守林','gold'))
+ dialog('遗迹守卫','「谁来守住林火？」',`<p>月茸正用月光压制林火。守卫在等你做出选择。</p>${proof}`,button('back','返回','secondary')+button('editTruce','编队')+(witness?button('witness','请'+witness.name+'作证','gold'):'')+button('truce','接手守林','gold'))
  $('back').onclick=showFinalApproach
  $('editTruce').onclick=()=>manage(talk)
  if(witness)$('witness').onclick=()=>rescue('守林之约 · '+witness.name+'作证，和平营救月茸')
@@ -591,7 +607,7 @@ function cross(o){
   reward(state.hiddenReward?option.c.name+'找到回响晶体 · +70 XP':'穿过河谷 · +50 XP',()=>completeLevel(4,state.route+(state.hiddenReward?' · 隐藏晶体':'')))
   return
  }
- if(!option)return showToast('换入对应伙伴，或带上它教的异系招式。')
+ if(!option)return showToast('这条路暂时过不去。')
  const z=o.position.z,lead=option.c
  if(!activateAbility(option))return
  state.route=({火:'烧藤放桥',岩:'搬石架桥',水:'踏浪',冰:'冰桥',风:'乘风飞渡'})[option.type]
@@ -710,7 +726,7 @@ function finishTacticalBattle(won,bs){
  const n=+b.kind.slice(-1);state.levelProgress=n*33
  reward('实验 '+n+' 完成 · +55 XP',()=>{
  if(n===3)return completeLevel(3,'完成三场元素试炼。')
- dialog('元素实验室　 /　 0'+(n+1),n===1?'寒溪':'风口',`<p>${n===1?'用冰桥靠近钢壳侧面，或在岸边远程压制。':'试试先点燃草地，再把敌人推向火线。'}</p>`,
+ dialog('元素实验室　 /　 0'+(n+1),n===1?'寒溪':'风口',`<p>实验场仍在变化。观察地面和敌人的位置，再决定下一步。</p>`,
  button('edit','调整编队')+button('begin','保持阵容','gold'))
  const go=()=>startBattle('lab-'+(n+1))
  $('begin').onclick=go;$('edit').onclick=()=>manage(go)
@@ -755,12 +771,12 @@ function renderBattle(){
  const skill=b.skill
  const name=id=>bs.units.find(v=>v.id===id)?.name
  const threat=bs.threats.filter(t=>t.kind==='attack'||t.kind==='escape').map(t=>name(t.enemyId)+(t.kind==='escape'?' → 入水灭火':' → '+name(t.targetId)+' −'+t.damage)).join('　')
- const goal=bs.seals.length?'歼敌或点亮双印 '+bs.seals.filter(s=>s.active).length+'/'+bs.seals.length:b.title
+ // Keep the objective diegetic. The seals remain discoverable in the scene,
+ // but the HUD should not announce the alternate solution up front.
+ const goal=bs.seals.length?'沉眠水庭 · 遗迹营救':b.title
  const cast=i=>{const s=skillFor(u,i),key=s.key||s.id,maxPP=movePP(key);return {...s,maxPP,pp:u.pp?.[key]??maxPP}}
  const plan=b.pos?tacticalBattle.check(skill,b.pos):null
- const aidHint=b.kind==='level1-aid'&&bs.round===1?'点选'+allies[1].name+'协战 · '+({雷:'用电弧攻击积水中的追兵',风:'用风刃推开追兵',水:'可以用涟漪疗愈恢复生命'}[allies[1].type]):''
- const sealHint=bs.seals.length?'踏过印记或用同属性招式直击 · 点击印记预览':''
- const preview=plan?.text||(!bs.ap?'行动点已用完，请结束回合':skill?'点击单位或地面选定落点':aidHint||sealHint||'点击绿格移动 · 选技能预览 · 点击敌人锁定')
+ const preview=plan?.text||(!bs.ap?'行动点已用完':skill?'选择落点':'')
  const status=bs.ap+' / '+bs.maxAP+' AP'
  const helping=skill?.category==='支援'
  const ground=skill&&(skill.id==='dash'||skill.id==='bridge')
@@ -771,8 +787,7 @@ function renderBattle(){
  const skillDetail=skill?`<strong>${skill.element||'普通'} · ${skill.moveClass}</strong>　${skill.moveClass==='变化'?'':'威力 '+skill.damage+' · '}命中 ${skill.accuracy}% · ${skill.range} 格　${skill.desc}${skill.mentorId?' · '+skill.mentorName+'传授':''}`:''
  const targetLine=!skill||helping||ground?'':`<div class="target-lineup" aria-label="选择敌人">${foes.map(v=>{
   const hit=plan?.hits?.find(h=>h.id===v.id)
-  const affinity=v.weak===skill.element?'弱点':v.resist===skill.element?'抗性':''
-  return `<button data-target="${v.id}" class="cmd target-cmd ${plan?.targetId===v.id?'picked':''}"><b>${v.name} ${affinity}</b> <span>${v.hp}${hit?.damage?' → '+Math.max(0,v.hp-hit.damage):''} HP</span>${hpBar(v,hit?.damage)}</button>`
+  return `<button data-target="${v.id}" class="cmd target-cmd ${plan?.targetId===v.id?'picked':''}"><b>${v.name}</b> <span>${v.hp}${hit?.damage?' → '+Math.max(0,v.hp-hit.damage):''} HP</span>${hpBar(v,hit?.damage)}</button>`
  }).join('')}</div>`
  el.classList.remove('hidden')
  el.innerHTML=`<div class="turn"><b>${goal}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat||getCreatureProfile(u).passiveLabel}</span></div>
@@ -835,7 +850,7 @@ function aim(pos,unit){
 import {decorateGrove} from './src/grove.js'
 const updateGrove=decorateGrove(THREE,world)
 sun.shadow.camera.left=-22;sun.shadow.camera.right=22;sun.shadow.camera.top=22;sun.shadow.camera.bottom=-22;sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.04
-const palette={water:'#49c8eb',ice:'#cefaff',fire:'#ff5b28',rock:'#937e65',vegetation:'#aac35c',plank:'#b27549',vine:'#60953c',river:'#209ac1'}
+const palette={water:'#3b96a2',ice:'#9ed9dc',fire:'#c84f2e',rock:'#78685d',vegetation:'#738f58',plank:'#80543b',vine:'#4f743f',river:'#246f78'}
 const fireCone=new THREE.ConeGeometry(.19,1,5),fireGold=new THREE.MeshBasicMaterial({color:'#fff08d'}),fireOrange=new THREE.MeshBasicMaterial({color:'#ff9827'})
 const tileGeo=new THREE.BoxGeometry(.98,1,.98)
 const tiles=new Map()
@@ -849,7 +864,7 @@ function syncTerrain(){
  if(!palette[t]||terrainActors.has(key))continue
  const [x,z]=key.split(',').map(Number)
  if(x<=-6&&x>=-10&&t==='river')continue
- if(!tiles.has(t))tiles.set(t,new THREE.MeshStandardMaterial({color:palette[t],emissive:t==='fire'?'#e73200':'#000000'}))
+ if(!tiles.has(t))tiles.set(t,new THREE.MeshStandardMaterial({color:palette[t],emissive:t==='fire'?'#a93827':'#000000',emissiveIntensity:t==='fire'?.35:0,roughness:.86}))
  const h=t==='rock'?1.25:t==='vine'?.8:.08
  const m=new THREE.Mesh(tileGeo,tiles.get(t));m.name=t;
  if(t==='fire'){
@@ -865,12 +880,20 @@ function syncTerrain(){
 function frameCamera(battle){
  const portrait=innerWidth/innerHeight<.94
  const center=player.position.clone()
+ // Capture the current camera bearing before moving the target to the player.
+ const prior=new THREE.Vector3().subVectors(camera.position,controls.target)
  if(!battle&&state.currentLevel===1)center.z-=1
  if(battle)center.z+=portrait?2.75:1.55
  if(battle&&innerHeight<=560&&!portrait)center.x+=3.5
  controls.target.copy(center)
  const distance=battle?Math.max(15,10/Math.min(1,innerWidth/innerHeight)):Math.max(10,7/Math.min(1,innerWidth/innerHeight))
- camera.position.copy(center).add(new THREE.Vector3(battle?0:.32,battle?.82:.64,battle?.59:.77).normalize().multiplyScalar(distance))
+ // Keep the exploration bearing when the tactical view rises. Only pitch
+ // changes for battle, so the transition does not spin the shared 3D space.
+ const horizontal=Math.hypot(prior.x,prior.z)
+ const hx=horizontal>.001?prior.x/horizontal:.32
+ const hz=horizontal>.001?prior.z/horizontal:.77
+ const pitch=battle?.82:.64, flat=battle?.59:.77
+ camera.position.copy(center).add(new THREE.Vector3(hx*flat,pitch,hz*flat).normalize().multiplyScalar(distance))
  controls.update()
 }
 function releaseFollowers(){
@@ -915,7 +938,7 @@ function updateHUD(){
  $('xpTotal').textContent=state.creatures.reduce((a,c)=>a+(c.level-1)*100+c.xp,0)
  const l=LEVELS[state.currentLevel-1]
  $('questText').textContent=l?l.title+' · '+(state.route?'前往对岸晶洞领取奖励':l.goal):'回响生存 · 第 '+state.survival.wave+' / 5 波'
- if(state.truce)$('questText').textContent=fireSites.some(v=>v.visible)?'守林之约 · 靠近火种，用水或岩压住林火':'守林之约 · 返回守卫身边'
+ if(state.truce)$('questText').textContent=fireSites.some(v=>v.visible)?'守林之约 · 熄灭火种':'守林之约 · 返回守卫身边'
  $('questProgress').style.width=(l?Math.max(8,state.levelProgress):state.survival.wave*20)+'%'
  $('roster').innerHTML=state.creatures.map(c=>{const moves=(c.skills||[]).map((_,i)=>skillFor(c,i));const moveNames=moves.map(s=>s.name).join(' · ');const moveIcons=moves.map(s=>`<span title="${s.name}">${s.icon}</span>`).join('');const profile=getCreatureProfile(c);return `<button title="${c.name}　${c.type}系　${profile.role||''}　${moveNames}" data-element="${c.type}" class="creature-card ${c.id===state.activeId?'active':''}" data-id="${c.id}"><div class="creature-top">${portrait(c)} <b>${c.name}</b></div><div class="creature-type">${c.type}系 · ${roles[c.type]}</div><div class="mini-bar"><span style="width:${c.hp/c.maxHp*100}%;background:${c.color}"></span></div><div class="creature-level">Lv.${c.level} · ${c.xp} XP</div><div class="creature-moves" aria-label="四个招式">${moveIcons}</div><div class="bond-line">${bondHearts(c)}</div></button>`}).join('')+(state.currentLevel===4||state.truce?button('edit','编队'):'')
  $('roster').querySelectorAll('[data-id]').forEach(x=>x.onclick=()=>{state.activeId=x.dataset.id;const c=active();showToast(c.name+' · '+getCreatureProfile(c).passiveLabel);updateHUD()})
@@ -930,7 +953,10 @@ const aimSvg=document.createElementNS('http://www.w3.org/2000/svg','svg')
 $('world-labels').append(aimSvg)
 function drawLabels(){
  const bs=tacticalBattle?.state,b=state.battle
- const list=paused()?[]:bs?[...bs.units.filter(u=>u.hp),...bs.seals]:interactablesNow()
+ // Show nearby landmarks so the player can read the terrain around them. Far
+ // landmarks remain unlabelled until discovered by walking closer.
+ const nearbySeals=bs?.selected?[...bs.seals].filter(s=>Math.hypot(s.x-bs.selected.mesh.position.x,s.z-bs.selected.mesh.position.z)<4):[]
+ const list=paused()?[]:bs?[...bs.units.filter(u=>u.hp),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'||player.position.distanceTo(a.position)<6)
  const taken=[]
  for(const [a,label] of labels)if(!list.includes(a)){label.remove();labels.delete(a)}
  for(const a of list){
@@ -944,7 +970,7 @@ function drawLabels(){
  const p=seal?project(a,.65):project(bs?a.mesh.position:a.position,bs?1.65:1.93)
  const enemy=bs&&a.team==='enemy'
  const locked=bs&&(enemy?a.id===b.targetId:a===bs.selected)
- const txt=seal?(a.active?'✓ ':'◇ ')+a.element+'印':bs?(enemy?a.name+' '+a.hp+' 弱'+(a.weak||'—')+(a.resist?' 抗'+a.resist:'')+(battleStatusText(a)?' · '+battleStatusText(a):''):a.name):a.userData.label
+ const txt=seal?(a.active?'✓ ':'◇ ')+a.element+'印':bs?(enemy?a.name+' '+a.hp+(battleStatusText(a)?' · '+battleStatusText(a):''):a.name):a.userData.label
  if(txt!==el.textContent)el.textContent=txt
  el.className='tag'+(enemy?' foe':'')+(locked?' locked':'')
  const w=el.offsetWidth
@@ -958,6 +984,7 @@ function drawLabels(){
  if(bs&&!paused())for(const seal of bs.seals){
   const p=project(seal,.18),color=seal.active?'#8ef0be':seal.element==='火'?'#ff9364':'#ffe272'
   const tag=labels.get(seal)
+  if(!tag)continue
   tag.style.color=tag.style.borderColor=color
   tag.style.pointerEvents=seal.active?'none':'auto'
   svg+=`<ellipse cx="${p.x}" cy="${p.y}" rx="18" ry="12" stroke="${color}" stroke-width="3" fill="${color}" fill-opacity=".35"/>`

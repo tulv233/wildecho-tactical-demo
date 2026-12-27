@@ -85,6 +85,8 @@ button{color:inherit}
 .presets{display:flex;gap:5px;flex-wrap:wrap}
 .creature-card{color:var(--ink)}.creature-top{justify-content:flex-start;gap:8px}.creature-top img{width:32px}
 .interaction:not(.hidden)~.hint,body:has(.interaction:not(.hidden)) .hint{display:none}
+/* Keep exploration quiet. Contextual interaction controls appear nearby. */
+.hint{display:none}
 .turn{top:14px}.turn .danger{font-size:11px}
 .dock{background:linear-gradient(135deg,#142d2cee,#071c21f7);border-radius:20px;padding:12px;bottom:12px}
 .dock>.lineup:first-child{margin-top:0}
