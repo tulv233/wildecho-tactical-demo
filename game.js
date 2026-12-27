@@ -28,20 +28,23 @@ const LEVELS=[
 ];
 
 // 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
-const scene=new THREE.Scene();scene.background=new THREE.Color('#143a3d');scene.fog=new THREE.Fog('#143a3d',45,112);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#183f3d');scene.fog=new THREE.Fog('#183f3d',52,128);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(20,23,25);
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.24;document.getElementById('app').prepend(renderer.domElement);
 import {abilities,spendAbility,hearths,seedRuins} from './src/fieldAbilities.js'
 import {createPortraits} from './src/portraits.js'
 const {portrait,animate:animatePortrait}=createPortraits(THREE,renderer)
 const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=48;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
-scene.add(new THREE.HemisphereLight('#82b6b7','#0a2027',.92));
+scene.add(new THREE.HemisphereLight('#95c8c2','#102b30',1.02));
 // A restrained green fill keeps the stone faces readable in the forest shade.
 // The PDF palette relies on cool reflected light, so this is a broad lift
 // instead of another hard point source that would flatten the scene.
-scene.add(new THREE.AmbientLight('#8fc8b9',.18));
+scene.add(new THREE.AmbientLight('#9bd1c0',.24));
 const sun=new THREE.DirectionalLight('#f1c889',1.6);sun.position.set(-12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
-const forestRim=new THREE.DirectionalLight('#4c929c',.34);forestRim.position.set(18,11,-20);scene.add(forestRim);
+const forestRim=new THREE.DirectionalLight('#59a9a7',.46);forestRim.position.set(18,11,-20);scene.add(forestRim);
+// Broad bounced light keeps the B-direction forest readable in the shadows,
+// while the warm key still reserves the strongest contrast for the ruin.
+const forestBounce=new THREE.PointLight('#6dbbb0',.34,42,2.1);forestBounce.position.set(-1,6,-1);scene.add(forestBounce);
 const world=new THREE.Group();scene.add(world);const interactables=[];const keys={};
 let tacticalBattle=null; let followerActors=[]; let wildActors=[]; const terrainActors=new Map(); const recruitEffects=[];
 function mat(color,rough=.9){return new THREE.MeshStandardMaterial({color,roughness:rough});}
@@ -61,6 +64,20 @@ function facetedPine(x,z,s=1,lean=0){
  world.add(g);return g
 }
 for(const t of [[-19,-14,1.35,-.08],[-20,-3,1.1,.05],[-18,12,1.55,-.05],[23,-12,1.45,.08],[22,1,1.2,-.06],[19,14,1.65,.04],[-14,-17,.9,.03],[8,-17,1.05,-.04]])facetedPine(...t)
+// Rounded leaf masses sit over the faceted pines and soften their cone tips.
+// The overlapping silhouettes read closer to the layered B-direction canopy.
+function broadCanopy(x,z,s=1){
+ const g=new THREE.Group();g.position.set(x,4.45*s,z);
+ for(const [dx,dy,dz,rx,ry,rz,col] of [
+  [-.82,.1,.12,1.35,.82,.95,'#205947'],[.46,.25,-.08,1.55,.9,1.05,'#28664f'],[.05,.9,.1,1.08,.72,.84,'#33765b'],
+  [1.05,-.2,.32,.82,.58,.72,'#1c4d43']
+ ]){
+  const leaf=new THREE.Mesh(new THREE.DodecahedronGeometry(1,1),new THREE.MeshStandardMaterial({color:col,roughness:.9}));
+  leaf.position.set(dx*s,dy*s,dz*s);leaf.scale.set(rx*s,ry*s,rz*s);leaf.rotation.y=(dx+dz)*.5;leaf.castShadow=true;leaf.receiveShadow=true;g.add(leaf);
+ }
+ world.add(g);return g;
+}
+for(const t of [[-19,-14,1.35],[-20,-3,1.1],[-18,12,1.55],[23,-12,1.45],[22,1,1.2],[19,14,1.65],[-14,-17,.9],[8,-17,1.05]])broadCanopy(...t)
 function rockCluster(x,z,s=1){
  const g=new THREE.Group();g.position.set(x,.03,z);
  for(const [dx,dz,sc,rot] of [[0,0,1,.2],[-.72,.18,.66,1.1],[.62,.24,.56,2.3],[.12,-.62,.44,.4]]){
@@ -111,7 +128,31 @@ for(const t of [
 function beacon(x,z,color,label,id){const g=new THREE.Group();const base=new THREE.Mesh(new THREE.CylinderGeometry(1.15,.85,.35,8),mat('#1c3435'));g.add(base);const orb=new THREE.Mesh(new THREE.IcosahedronGeometry(.5,1),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.72,roughness:.55}));orb.position.y=1.05;g.add(orb);g.position.set(x,.2,z);g.userData={id,label};world.add(g);interactables.push(g);return g}
 // ground, river, cliffs, cave, ruins. The stone palette stays cool and
 // moss-muted, leaving warm light for the campfire and the rescue focus.
-box(0,-.35,0,54,.7,46,'#456f68');box(-8,-.28,0,7,.15,42,'#1e5052');box(-8,.01,0,5,.12,42,'#2c7f8a');
+box(0,-.35,0,54,.7,46,'#456f68');
+// A shallow triangulated skin breaks the giant collision slab into painterly
+// patches. It follows the same footprint, so it changes only the silhouette
+// and material read, never traversal or battle height rules.
+function forestFloorSkin(){
+ const cols=18,rows=14,w=53.2,d=45.2;
+ const pos=[],colors=[],indices=[];
+ const palette=['#4c766a','#537e6d','#5b846f','#456e65','#638b72'];
+ for(let z=0;z<=rows;z++) for(let x=0;x<=cols;x++){
+  const px=-w/2+w*x/cols, pz=-d/2+d*z/rows;
+  const n=Math.sin(x*1.7+z*.9)*.018+Math.cos(z*1.3-x*.4)*.014;
+  pos.push(px,.038+n,pz);
+  const c=new THREE.Color(palette[(x*7+z*11)%palette.length]);
+  colors.push(c.r,c.g,c.b);
+ }
+ for(let z=0;z<rows;z++) for(let x=0;x<cols;x++){
+  const i=z*(cols+1)+x,j=i+cols+1;
+  indices.push(i,j,i+1,j,j+1,i+1);
+ }
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
+ const m=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,metalness:.01});
+ const mesh=new THREE.Mesh(g,m);mesh.name='ForestFloorSkin';mesh.receiveShadow=true;world.add(mesh);return mesh;
+}
+forestFloorSkin();
+box(-8,-.28,0,7,.15,42,'#1e5052');box(-8,.01,0,5,.12,42,'#2c7f8a');
 for(let i=0;i<4;i++){box(11+i*1.8,1.2,-13+i*1.8,2.7,2.4,5,'#536864');box(12+i*1.8,3.4,-12.4+i*1.8,2.8,1.2,4.5,'#718179')}
 // Break the straight cliff profile with offset ledges and slumped mossy slabs.
 // They sit over the existing collision-safe silhouettes and make the river
@@ -125,6 +166,18 @@ function cliffSlab(x,y,z,sx,sy,sz,rot=0){
 cliffSlab(-11.15,1.1,-16.8,2.5,.72,1.45,-.18);cliffSlab(-10.2,2.55,-14.8,1.9,.58,1.12,.24);cliffSlab(-6.1,1.05,-14.3,2.2,.62,1.2,.08);cliffSlab(-5.2,2.3,-12.5,1.5,.5,.92,-.3);
 // Ruins read as old, damp stone rather than clean brown blocks.
 for(let i=0;i<4;i++){box(17,1.6,-1+i*3,2,3.2,1.3,'#5d6b64');box(19,1.6,-1+i*3,2,3.2,1.3,'#53635f')}box(18,1.2,4,4,2.4,1.6,'#556760');box(18,3.2,-4,4,1.5,1.4,'#455955');
+// Damp vertical streaks and climbing roots break the clean masonry rhythm.
+function ruinCrack(x,y,z,h,rot=0){
+ const crack=new THREE.Mesh(new THREE.PlaneGeometry(.065,h),new THREE.MeshBasicMaterial({color:'#243f3d',transparent:true,opacity:.52,depthWrite:false,side:THREE.DoubleSide}));
+ crack.position.set(x,y,z);crack.rotation.y=rot;crack.rotation.z=.08;world.add(crack);return crack;
+}
+for(const c of [[16.15,2.1,-.68,1.8,.02],[18.02,2.35,-.69,2.25,-.04],[19.82,1.72,-.68,1.3,.03],[17.2,1.4,4.73,1.25,0],[19.25,1.7,4.73,.95,0]])ruinCrack(...c);
+function ruinRoot(x,z,scale=1){
+ const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(x,.18,z),new THREE.Vector3(x+.22*scale,.9,z+.03),new THREE.Vector3(x-.08*scale,1.9,z+.02),new THREE.Vector3(x+.3*scale,3.1,z+.01)]);
+ const root=new THREE.Mesh(new THREE.TubeGeometry(curve,14,.075*scale,5,false),new THREE.MeshStandardMaterial({color:'#385343',roughness:.98}));root.castShadow=true;world.add(root);
+ const tip=new THREE.Mesh(new THREE.ConeGeometry(.18*scale,.62*scale,5),new THREE.MeshStandardMaterial({color:'#6d956f',roughness:.96}));tip.position.set(x+.3*scale,3.18,z+.01);tip.rotation.z=-.3;world.add(tip);
+}
+for(const r of [[15.45,-.66,.9],[18.35,-.67,1.1],[20.45,-.66,.82],[16.6,4.71,.75],[19.7,4.71,.8]])ruinRoot(...r);
 // The base ruin uses collision-safe blocks for the play space.  Irregular
 // rubble, slumped caps and moss seams sit on top of that footprint so the
 // landmark reads as a weathered structure instead of a row of boxes.
@@ -155,8 +208,13 @@ function rootArch(x,z,scale=1){
 rootArch(3,-16,1.15)
 stoneMoss(15,1.25,5,2.8,2.5,1.2);stoneMoss(20,1.25,5,2.8,2.5,1.2)
 // Distant waterfall and shallow spray give the river a strong visual source.
-const falls=new THREE.Mesh(new THREE.PlaneGeometry(4.6,7.2),new THREE.MeshStandardMaterial({color:'#5aaeb2',transparent:true,opacity:.52,roughness:.35,side:THREE.DoubleSide}));falls.position.set(-8,3.4,-19);world.add(falls)
+const waterfallShape=new THREE.Shape();waterfallShape.moveTo(-2.2,0);waterfallShape.quadraticCurveTo(-1.7,.7,-1.95,1.8);waterfallShape.quadraticCurveTo(-1.55,3.1,-1.78,4.6);waterfallShape.lineTo(-1.46,7.2);waterfallShape.lineTo(-.58,7.2);waterfallShape.quadraticCurveTo(-.72,5.6,-.35,4.25);waterfallShape.quadraticCurveTo(-.05,2.8,-.28,1.35);waterfallShape.quadraticCurveTo(.05,.6,.2,0);waterfallShape.lineTo(2.35,0);waterfallShape.quadraticCurveTo(1.92,.7,2.08,1.65);waterfallShape.quadraticCurveTo(1.72,3.4,1.9,4.9);waterfallShape.lineTo(1.55,7.2);waterfallShape.lineTo(.55,7.2);waterfallShape.quadraticCurveTo(.68,5.4,.35,4.2);waterfallShape.quadraticCurveTo(.12,2.85,.2,1.65);waterfallShape.quadraticCurveTo(.26,.62,.45,0);waterfallShape.closePath();
+const falls=new THREE.Mesh(new THREE.ShapeGeometry(waterfallShape,14),new THREE.MeshStandardMaterial({color:'#65bcc0',emissive:'#1a5d62',emissiveIntensity:.08,transparent:true,opacity:.56,roughness:.3,side:THREE.DoubleSide}));falls.position.set(-8,0,-19);world.add(falls)
 const fallsFoam=new THREE.Mesh(new THREE.CylinderGeometry(2.1,.85,.12,20),new THREE.MeshStandardMaterial({color:'#b7eee0',transparent:true,opacity:.6,roughness:.25}));fallsFoam.position.set(-8,.09,-15.5);world.add(fallsFoam)
+for(const [dx,dy,s] of [[-1.35,2.1,.7],[-.55,1.35,.95],[.45,2.45,.62],[1.28,1.55,.82]]){
+ const foam=new THREE.Mesh(new THREE.CylinderGeometry(.08,.12,s,7),new THREE.MeshBasicMaterial({color:'#d9fff4',transparent:true,opacity:.34,depthWrite:false}));
+ foam.position.set(-8+dx,dy,-18.62);foam.rotation.z=(dx*.08);world.add(foam);
+}
 const waterfallFill=new THREE.PointLight('#73dbd6',.48,13,2);waterfallFill.position.set(-8,3.5,-16.5);scene.add(waterfallFill);
 // The concept frame reads as a layered water source instead of a single
 // rectangle.  Several curved ribbons and a pale spray veil give the falls a
@@ -560,7 +618,7 @@ function enter(index,continuous=false,party=null){
   // Keep a shallow stream between the enemy line and the party, with a
   // broken edge on the east side that wind can turn into a real hazard.
   for(let x=8;x<=14;x++)if(!f.get(x,4))f.set(x,4,'water')
-  f.set(13,1,'gap');f.set(15,3,'gap')
+  // seedRuins owns the landmark cells so exploration and combat never drift.
   // The same mossy ledge used by the tactical resolver is present during
   // exploration.  Players can walk onto it, read the height change, and
   // discover the high-ground bonus from the space itself before a fight.
@@ -718,14 +776,21 @@ function useFlagshipLandmark(actor){
   if(!activateAbility(option))return
   // The broken crossing becomes a real bridge. Battle and exploration read the
   // same field, so this is also a tactical route if the fight begins later.
-  f.set(13,1,'plank');f.set(15,3,'plank');state.levelPaths.add('rune');state.levelProgress=Math.max(state.levelProgress,35)
+  // The dial raises a continuous crossing over both broken gaps.  Each plank
+  // is a traversable high-ground cell, so the route remains useful if battle
+  // starts before the player reaches the ruin.
+  for(const [x,z] of [[13,1],[14,1],[14,2],[15,2],[15,3]])f.set(x,z,'plank')
+  state.levelPaths.add('rune');state.levelProgress=Math.max(state.levelProgress,35)
   runeDialActor.userData.label='已点亮的符柱';spawnRecruitEffect(actor,option.c.color);showToast('符光沿着断桥亮起',true);updateHUD();return
  }
  if(actor===boulderActor){
   const option=fieldOptions(['岩'])[0]
   if(!option)return showToast('巨石纹丝不动。')
   if(!activateAbility(option))return
-  f.set(8,4,'');boulderActor.visible=false;state.levelPaths.add('boulder');state.levelProgress=Math.max(state.levelProgress,22)
+  // The boulder was sitting in the stream.  Reveal the water beneath it so
+  // the crossing also becomes an elemental surface for a later lightning
+  // chain instead of silently turning into dry, collision-free ground.
+  f.set(8,4,'water');boulderActor.visible=false;state.levelPaths.add('boulder');state.levelProgress=Math.max(state.levelProgress,22)
   spawnRecruitEffect(actor,option.c.color);showToast('巨石滚开，露出一条贴着水面的路',true);updateHUD();return
  }
  if(actor===overlookActor){
@@ -1217,9 +1282,22 @@ function syncTerrain(){
  if(!palette[t]||terrainActors.has(key))continue
  const [x,z]=key.split(',').map(Number)
  if(x<=-6&&x>=-10&&t==='river')continue
- if(!tiles.has(t))tiles.set(t,new THREE.MeshStandardMaterial({color:palette[t],emissive:t==='fire'?'#a93827':'#000000',emissiveIntensity:t==='fire'?.35:0,roughness:.86}))
- const h=t==='rock'?1.25:t==='vine'?.8:t==='gap'?.025:.08
- const m=new THREE.Mesh(tileGeo,tiles.get(t));m.name=t;
+ const transparent=t==='water'||t==='ice'
+ if(!tiles.has(t))tiles.set(t,new THREE.MeshStandardMaterial({color:palette[t],emissive:t==='fire'?'#a93827':t==='ice'?'#4bb7c1':'#000000',emissiveIntensity:t==='fire'?.35:t==='ice'?.2:0,roughness:t==='water'?.22:t==='ice'?.16:.86,metalness:t==='ice'?.08:0,transparent,opacity:t==='water'?.7:t==='ice'?.62:1}));
+ let geometry=tileGeo, h=t==='rock'?1.25:t==='vine'?.8:t==='gap'?.025:.08
+ if(t==='rock')geometry=new THREE.DodecahedronGeometry(.72,1)
+ else if(t==='water'||t==='ice')geometry=new THREE.CircleGeometry(.49,24)
+ else if(t==='vegetation')geometry=new THREE.ConeGeometry(.43,.62,6)
+ else if(t==='plank')geometry=new THREE.BoxGeometry(.98,.18,.98)
+ const m=new THREE.Mesh(geometry,tiles.get(t));m.name=t;
+ if(t==='rock'){m.scale.set(1,.88,1);m.position.set(x,heightAt(x,z)+.62,z)}
+ else if(t==='water'||t==='ice'){
+  m.rotation.x=-Math.PI/2;m.position.set(x,heightAt(x,z)+.055,z)
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.22,.43,20),new THREE.MeshBasicMaterial({color:t==='ice'?'#d7ffff':'#b8fff2',transparent:true,opacity:t==='ice'?.48:.26,side:THREE.DoubleSide,depthWrite:false}));
+  ring.position.y=.006;m.add(ring)
+ }
+ else if(t==='plank')m.position.set(x,heightAt(x,z)+.09,z)
+ else m.position.set(x,heightAt(x,z)+h/2+.04,z)
  if(t==='fire'){
   for(let i=-1;i<=1;i++){
    const flame=new THREE.Mesh(fireCone,i===0?fireGold:fireOrange)
@@ -1227,7 +1305,8 @@ function syncTerrain(){
    m.add(flame)
   }
  }
- m.position.set(x,heightAt(x,z)+h/2+.04,z);m.scale.y=h;world.add(m);terrainActors.set(key,m)
+ if(t!=='rock'&&t!=='water'&&t!=='ice'&&t!=='plank')m.scale.y=h
+ world.add(m);terrainActors.set(key,m)
  }
 }
 function frameCamera(battle){
@@ -1311,7 +1390,10 @@ function drawLabels(){
  // Show nearby landmarks so the player can read the terrain around them. Far
  // landmarks remain unlabelled until discovered by walking closer.
  const nearbySeals=bs?.selected?[...bs.seals].filter(s=>Math.hypot(s.x-bs.selected.mesh.position.x,s.z-bs.selected.mesh.position.z)<4):[]
- const list=paused()?[]:bs?[...bs.units.filter(u=>u.hp),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'||player.position.distanceTo(a.position)<6)
+ // Exploration should be read from silhouettes and movement first. Keep only
+ // a nearby wild creature discoverable in-world. Landmark names are reserved
+ // for the contextual interaction card, while combat keeps unit labels.
+ const list=paused()?[]:bs?[...bs.units.filter(u=>u.hp),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<5)
  const taken=[]
  for(const [a,label] of labels)if(!list.includes(a)){label.remove();labels.delete(a)}
  for(const a of list){
