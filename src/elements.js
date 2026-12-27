@@ -193,9 +193,20 @@ export function createField(seed = {}) {
       const victim = enemies.find(u => key(u.x, u.z) === origin);
       const path = [origin];
       let { x, z } = target;
+      let fall = false;
       if (victim) {
         for (let step = 0; step < power; step++) {
           const nx = x + sx, nz = z + sz;
+          // A gap is a real hazard. Wind can push a unit onto its edge even
+          // though ordinary movement cannot enter it, creating a visible
+          // positional consequence instead of silently stopping the gust.
+          if (options.allowFall && (!inBounds(nx, nz) || field.get(nx, nz) === 'gap')) {
+            fall = true;
+            x = nx;
+            z = nz;
+            path.push(key(x, z));
+            break;
+          }
           if (!inBounds(nx, nz) || !field.walk(nx, nz) || taken.has(key(nx, nz))) break;
           x = nx;
           z = nz;
@@ -222,7 +233,11 @@ export function createField(seed = {}) {
         if (carryingFire) flames.add(cell);
       }
       if (victim) {
-        hits.push({ id: victim.id, x, z, damage: path.some(cell => flames.has(cell)) ? 35 : 0, stun: false });
+        const hit = { id: victim.id, x, z,
+          damage: fall ? Math.max(35, Number(options.fallDamage || 60)) : (path.some(cell => flames.has(cell)) ? 35 : 0),
+          stun: false };
+        if (fall) hit.fall = true;
+        hits.push(hit);
       }
       for (const enemy of enemies) {
         if (enemy !== victim && flames.has(key(enemy.x, enemy.z))) hits.push({ ...enemy, damage: 35, stun: false });

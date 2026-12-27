@@ -388,7 +388,11 @@ export function createTacticalBattle({
     if (s.id!=='basic' && s.pp <= 0) return '招式 PP 已耗尽';
     if (state.ap<s.cost) return '行动点不足';
     if (!p || !inBounds(p.x,p.z)) return '目标不在战斗范围内';
-    if (distance(at(u),p)>s.range) return '目标超出技能范围';
+    // High ground opens a little extra reach. This is deliberately calculated
+    // from the same height function used by damage so the preview and result
+    // agree when a unit climbs the mossy ledge.
+    const heightReach = height(at(u)) > height(p) ? 1 : 0;
+    if (distance(at(u),p)>s.range + heightReach) return '目标超出技能范围';
     if (support(s)) return unitAt(p,'player') ? '' : '请选择存活的伙伴';
     if (s.key!=='updraft' && blocked(at(u),p)) return '被掩体遮挡';
     const tile=terrainAt(p.x,p.z);
@@ -513,7 +517,9 @@ export function createTacticalBattle({
     if (!s.element || !field?.react) return {text:'',hits:[]};
     const point=t=>({id:t.id,...at(t)});
     const bridgeOnly=s.id==='bridge';
-    const options={...u.bonuses, evolved:u.evolved && s.element===u.type, occupied:living().map(point), inBounds, skillId:s.id, skillKey:s.key, bridgeOnly, fireDamage};
+    const options={...u.bonuses, evolved:u.evolved && s.element===u.type, occupied:living().map(point), inBounds, skillId:s.id, skillKey:s.key, bridgeOnly, fireDamage,
+      // Only the explicit wind push move can turn a marked gap or arena edge into a fall.
+      allowFall:s.element==='风' && (s.id==='cast' || s.id==='gustpull' || s.key==='gustpull')};
     const reaction=field.react(s.element,at(u),p,bridgeOnly?[]:living('enemy').map(point),previewOnly,options);
     return reaction || {text:'',hits:[]};
   }
@@ -552,17 +558,21 @@ export function createTacticalBattle({
       const hit=direct?directDamage(u,t,s):{damage:0,notes:[]};
       if (direct) notes.push(...hit.notes);
       const destination=extra && Number.isFinite(extra.x) && Number.isFinite(extra.z) ? cell(extra) : start;
-      const moved=distance(destination,start)>0 && walkable(destination);
+      const moved=distance(destination,start)>0 && (walkable(destination) || extra?.fall);
       const raw=hit.damage+(extra?.damage||0);
       const damage=Math.max(0,reduced(t,raw)-t.shield);
+      if(extra?.fall) notes.push('断崖坠落');
       const stun=extra?.stun && !t.immune && !t.stunned ?
         1+(s.element==='冰'?(u.bonuses.controlTurns||0)+Number(!!u.evolved && u.type==='冰'):0) : 0;
       if (moved) notes.push((s.id==='gustpull'?'牵引至':'击退至')+' ('+destination.x+', '+destination.z+')');
       if (direct && s.id==='voltmark') notes.push('暴露至回合结束');
       if (stun) notes.push('控制 '+stun+' 回合');
       else if (extra?.stun) notes.push('抵抗连续控制');
-      result.hits.push({id:t.id,...(moved?destination:start),from:start,raw,damage,stun,moved,direct,lethal:damage>=t.hp,
-        statuses:s.element==='冰' ? ['frozen'] : s.element==='雷' ? ['paralyzed'] : []});
+      const hitRecord={id:t.id,...(moved?destination:start),from:start,raw,damage,stun,moved,direct,
+        lethal:damage>=t.hp,
+        statuses:s.element==='冰' ? ['frozen'] : s.element==='雷' ? ['paralyzed'] : []};
+      if (extra?.fall) hitRecord.fall=true;
+      result.hits.push(hitRecord);
       result.damage+=damage;
     }
     const parts=[];
@@ -702,8 +712,16 @@ export function createTacticalBattle({
       for (const unit of living()) refreshTerrainStatuses(unit);
       for (const hit of result.hits) {
         const t=state.units.find(x=>x.id===hit.id);
-        if (hit.moved) reposition(t,[cell(hit)]);
+        // A gust can carry a unit over a gap or beyond the encounter edge.
+        // Resolve the fall as a real hit and leave the avatar at the last
+        // stable cell instead of placing it outside the tactical arena.
+        if (hit.moved && !hit.fall) reposition(t,[cell(hit)]);
         if (hit.raw) applyHit(t,hit.raw,s.name || s.element || '普攻');
+        if (hit.fall && t.hp>0) {
+          applyHit(t,Math.max(t.hp,60),'坠入断崖');
+          log(t.name+' 被风推下断崖');
+          feedback({kind:'fall',text:t.name+' 被推下断崖',unitId:t.id,pos:hit.from,color:'#ff8f63'});
+        }
         if (hit.direct) {
           clearStatus(t,'exposed');
           if (t.hp && s.id==='voltmark') setStatus(t,'exposed',1);
@@ -723,9 +741,11 @@ export function createTacticalBattle({
     return true;
   }
   function threat(enemy) {
-    const a=at(enemy), range=Number(enemy.range||1);
+    const a=at(enemy), baseRange=Number(enemy.range||1);
     const targets=living('player').sort((t,v)=>distance(a,at(t))-distance(a,at(v)));
-    const target=targets.find(t=>distance(a,at(t))<=range && !blocked(a,at(t))) || targets[0];
+    const rangeFor=t=>baseRange+(height(a)>height(at(t))?1:0);
+    const target=targets.find(t=>distance(a,at(t))<=rangeFor(t) && !blocked(a,at(t))) || targets[0];
+    const range=target?rangeFor(target):baseRange;
     const info={enemyId:enemy.id,range,targetId:target?.id||null,damage:0,kind:'idle',blocked:false};
     if (!target) return info;
     const escape=!enemy.stunned && seekWater(enemy);

@@ -30,7 +30,7 @@ const LEVELS=[
 // 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
 const scene=new THREE.Scene();scene.background=new THREE.Color('#0b2023');scene.fog=new THREE.Fog('#0b2023',35,92);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(20,23,25);
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.getElementById('app').prepend(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;document.getElementById('app').prepend(renderer.domElement);
 import {abilities,spendAbility,hearths,seedRuins} from './src/fieldAbilities.js'
 import {createPortraits} from './src/portraits.js'
 const {portrait,animate:animatePortrait}=createPortraits(THREE,renderer)
@@ -66,6 +66,37 @@ stoneMoss(15,1.25,5,2.8,2.5,1.2);stoneMoss(20,1.25,5,2.8,2.5,1.2)
 // Distant waterfall and shallow spray give the river a strong visual source.
 const falls=new THREE.Mesh(new THREE.PlaneGeometry(4.6,7.2),new THREE.MeshStandardMaterial({color:'#5aaeb2',transparent:true,opacity:.52,roughness:.35,side:THREE.DoubleSide}));falls.position.set(-8,3.4,-19);world.add(falls)
 const fallsFoam=new THREE.Mesh(new THREE.CylinderGeometry(2.1,.85,.12,20),new THREE.MeshStandardMaterial({color:'#b7eee0',transparent:true,opacity:.6,roughness:.25}));fallsFoam.position.set(-8,.09,-15.5);world.add(fallsFoam)
+// Layered water and mist catch the cool forest light. These are deliberately
+// low-poly shapes, but their overlapping transparent edges create a richer
+// sense of depth than a single flat river plane.
+const scenicRipples=[];
+function waterRipple(x,z,rx,rz,phase=0){
+ const ring=new THREE.Mesh(new THREE.RingGeometry(.45,.52,32),new THREE.MeshBasicMaterial({color:'#a9f0e6',transparent:true,opacity:.16,side:THREE.DoubleSide,depthWrite:false}));
+ ring.rotation.x=-Math.PI/2;ring.position.set(x,.035,z);ring.scale.set(rx,rz,1);ring.userData={phase,rx,rz};world.add(ring);scenicRipples.push(ring);return ring
+}
+for(const r of [[-8,-13.8,2.1,1.2,0],[-8,-11.9,1.35,.72,1.8],[-8,-9.6,1.05,.6,3.2],[-5.9,-6.2,1.1,.55,.7],[.2,-5.2,1.3,.6,2.2]])waterRipple(...r)
+const mist=new THREE.Mesh(new THREE.PlaneGeometry(12,4.6),new THREE.MeshBasicMaterial({color:'#b8ece3',transparent:true,opacity:.07,depthWrite:false,side:THREE.DoubleSide}));mist.position.set(-8,2.1,-14.5);mist.rotation.x=-Math.PI/2;world.add(mist)
+const scenicLights=[];
+function addRunePillar(x,z,rot=0){
+ const g=new THREE.Group();g.position.set(x,.1,z);g.rotation.y=rot;
+ const stone=new THREE.Mesh(new THREE.CylinderGeometry(.38,.55,2.8,7),mat('#536863'));stone.position.y=1.4;stone.castShadow=true;g.add(stone);
+ const cap=new THREE.Mesh(new THREE.CylinderGeometry(.55,.43,.16,7),mat('#738d7a'));cap.position.y=2.82;g.add(cap);
+ const rune=new THREE.Mesh(new THREE.BoxGeometry(.075,1.15,.035),new THREE.MeshStandardMaterial({color:'#73dbd6',emissive:'#73dbd6',emissiveIntensity:.3,transparent:true,opacity:.78}));rune.position.set(0,1.48,.4);g.add(rune);
+ const rune2=rune.clone();rune2.rotation.z=.8;rune2.scale.set(.8,1,1);rune2.position.y=1.75;g.add(rune2);
+ world.add(g);scenicLights.push({g,mat:rune.material,phase:Math.random()*6});return g
+}
+addRunePillar(14.2,1.7,.12);addRunePillar(21.8,1.7,-.18);addRunePillar(16.8,-3.9,.42)
+// The old ruin gets a broken lintel and a readable threshold, giving the
+// rescue site a strong silhouette when approached from the river.
+const ruinLintel=box(18,4.5,-.05,6.8,.55,1.15,'#425955');ruinLintel.rotation.z=-.035;
+for(const x of [15.2,21.1]){const cap=box(x,4.65,-.08,1.3,.24,1.3,'#71877a');cap.rotation.z=x<18?-0.08:.06}
+const threshold=box(18,.12,4.82,4.4,.14,2.1,'#293f3f');threshold.material.color.offsetHSL(0,.02,-.06)
+const runeGlow=new THREE.PointLight('#73dbd6',.7,8,2);runeGlow.position.set(18,2.2,3.8);scene.add(runeGlow);scenicLights.push({light:runeGlow,phase:1.2})
+// Hanging roots and fern-like wedges soften hard box edges along the path.
+function fern(x,z,s=1,flip=1){const g=new THREE.Group();g.position.set(x,.02,z);for(let i=-1;i<=1;i++){const leaf=new THREE.Mesh(new THREE.ConeGeometry(.13*s,.9*s,5),mat(i===0?'#5e8b69':'#3c705f'));leaf.position.set(i*.18*s,.42*s,Math.abs(i)*.08);leaf.rotation.z=i*.65*flip;leaf.rotation.x=-.3;g.add(leaf)}world.add(g);return g}
+for(const f of [[-3.6,-13.1,1.3,1],[-1.8,-14.2,.9,-1],[2.3,-13.6,1.1,1],[8.2,-6.9,.8,-1],[10.3,-5.8,1.2,1],[11.2,7.2,1,-1],[-2.2,7.9,.85,1]])fern(...f)
+function canopyShaft(x,z,s=1){const beam=new THREE.Mesh(new THREE.ConeGeometry(.55*s,8*s,8,1,true),new THREE.MeshBasicMaterial({color:'#86cfc0',transparent:true,opacity:.028,depthWrite:false,side:THREE.DoubleSide}));beam.position.set(x,5*s,z);beam.rotation.z=.12;world.add(beam);return beam}
+for(const c of [[-8,-4,1.8],[4,-10,2.1],[10,8,1.5],[-15,3,1.6]])canopyShaft(...c)
 // cave arch
 for(let i=0;i<5;i++){cyl(-16+i*1.5,1.7,10,1.35,3.4,'#4b5149')}box(-13,2.7,10,7,1.5,2.6,'#4b5149');
 // path stones
@@ -299,7 +330,14 @@ function enter(index,continuous=false,party=null){
   f.set(x-3,z,'rock');f.set(x+3,z,'rock')
   if(index===3)for(let i=-3;i<=3;i++)f.set(x+i,z-1,'river')
  }
- if(index===5)seedRuins(f,state.previousRoute)
+ if(index===5){
+  seedRuins(f,state.previousRoute)
+  // The flagship encounter is one shared space rather than a flat arena.
+  // Keep a shallow stream between the enemy line and the party, with a
+  // broken edge on the east side that wind can turn into a real hazard.
+  for(let x=8;x<=14;x++)if(!f.get(x,4))f.set(x,4,'water')
+  f.set(13,1,'gap');f.set(15,3,'gap')
+ }
  for(const a of wildActors)a.visible=index===1
  for(const [k,v] of Object.entries(nodes))v.visible=index===4?['camp','wild','river','cave','cliff'].includes(k):index===1?k==='camp':index===5&&k==='ruin'
  if(index===4){
@@ -666,7 +704,8 @@ function startBattle(kind){
    }
  }
  state.battle={kind,title,logs:[],skill:null,pos:null,targetId:null}
- high.visible=!kind.startsWith('level1-');high.position.set(Math.round(player.position.x)-4,.22,Math.round(player.position.z)+2)
+ high.visible=!kind.startsWith('level1-')
+ high.position.set(kind==='final'?9:Math.round(player.position.x)-4,.22,kind==='final'?7:Math.round(player.position.z)+2)
  document.body.classList.add('fighting')
  for(const a of [...wildActors,...followerActors,...Object.values(nodes)])a.visible=false
  player.visible=false
@@ -850,7 +889,7 @@ function aim(pos,unit){
 import {decorateGrove} from './src/grove.js'
 const updateGrove=decorateGrove(THREE,world)
 sun.shadow.camera.left=-22;sun.shadow.camera.right=22;sun.shadow.camera.top=22;sun.shadow.camera.bottom=-22;sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.04
-const palette={water:'#3b96a2',ice:'#9ed9dc',fire:'#c84f2e',rock:'#78685d',vegetation:'#738f58',plank:'#80543b',vine:'#4f743f',river:'#246f78'}
+const palette={water:'#3b96a2',ice:'#9ed9dc',fire:'#c84f2e',rock:'#78685d',vegetation:'#738f58',plank:'#80543b',vine:'#4f743f',river:'#246f78',gap:'#122327'}
 const fireCone=new THREE.ConeGeometry(.19,1,5),fireGold=new THREE.MeshBasicMaterial({color:'#fff08d'}),fireOrange=new THREE.MeshBasicMaterial({color:'#ff9827'})
 const tileGeo=new THREE.BoxGeometry(.98,1,.98)
 const tiles=new Map()
@@ -865,7 +904,7 @@ function syncTerrain(){
  const [x,z]=key.split(',').map(Number)
  if(x<=-6&&x>=-10&&t==='river')continue
  if(!tiles.has(t))tiles.set(t,new THREE.MeshStandardMaterial({color:palette[t],emissive:t==='fire'?'#a93827':'#000000',emissiveIntensity:t==='fire'?.35:0,roughness:.86}))
- const h=t==='rock'?1.25:t==='vine'?.8:.08
+ const h=t==='rock'?1.25:t==='vine'?.8:t==='gap'?.025:.08
  const m=new THREE.Mesh(tileGeo,tiles.get(t));m.name=t;
  if(t==='fire'){
   for(let i=-1;i<=1;i++){
@@ -1158,6 +1197,8 @@ function animate(now=performance.now()){
   if(!paused()&&!state.battle)updateExplore(dt)
   if(tacticalBattle)tacticalBattle.update(dt)
   nodes.camp.userData.flame.scale.y=1+.1*Math.sin(elapsed*11)+.06*Math.sin(elapsed*17)
+  for(const ripple of scenicRipples){const p=ripple.userData.phase;const wave=.5+.5*Math.sin(elapsed*1.7+p);const pulse=.86+wave*.22;ripple.scale.set(ripple.userData.rx*pulse,ripple.userData.rz*pulse,1);ripple.material.opacity=.09+wave*.12}
+  for(const cue of scenicLights){if(cue.light)cue.light.intensity=.52+.22*Math.sin(elapsed*1.8+cue.phase);if(cue.mat)cue.mat.emissiveIntensity=.22+.16*Math.sin(elapsed*1.5+cue.phase)}
   updateRecruitEffects(dt)
   updateFollowers(followerActors,player,dt,{heightAt})
   for(const actor of followerActors)if(actor.visible)updateCreatureAvatar(actor,elapsed,dt)

@@ -59,6 +59,14 @@ eq(t.getFeedback().kind,'knockback')
 for(let i=0;i<90;i++)t.update(.016)
 eq(t.state.units[2].avatar.position.x,0)
 
+// An explicit wind push can carry a target into a marked gap and resolve as a fall.
+t=start([{...a,type:'风'}],[e],[[0,3]],[[0,0]],{'0,-2':'gap'})
+const fall=t.check(skill('风'),pt(0,0))
+ok(fall.hits[0].fall)
+ok(t.useSkill(skill('风'),pt(0,0)))
+eq(t.state.units[1].hp,0)
+end=0
+
 // Consumable cover, rock passive, armor, percentage reduction and support.
 t=start([{...a,type:'岩',evolved:true,bonuses:{armor:2,damageReduction:.1,coverCharges:1,supportPower:10}},b],[e],[[0,0],[-1,0]],[[3,0]])
 eq(t.state.units[1].shield,15);eq(t.getThreats()[0].damage,13)

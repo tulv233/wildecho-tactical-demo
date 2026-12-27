@@ -103,6 +103,17 @@ test('wind checks every step against occupied cells, terrain and bounds', () => 
   assert.equal(push(), 5);
 });
 
+test('gustpull can turn a marked gap into a real fall without changing ordinary wind', () => {
+  const f = createField({ '3,0': 'gap' });
+  const target = enemy('target', 1);
+  const ordinary = cast(f, '风', p(0), p(1), [target], { push: 1, evolved: true });
+  assert.equal(ordinary[0].x, 2);
+  const falling = cast(f, '风', p(0), p(1), [target], { push: 1, evolved: true, allowFall: true });
+  assert.equal(falling[0].fall, true);
+  assert.equal(falling[0].x, 3);
+  assert.equal(f.get(3, 0), 'gap');
+});
+
 test('only the first barricade absorbs a shot and its previous surface returns when destroyed', () => {
   const f = createField({ '2,0': 'grass' });
   cast(f, '岩', p(0), p(2), [], { coverCharges: 1 });
