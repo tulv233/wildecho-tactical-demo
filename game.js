@@ -43,7 +43,50 @@ let tacticalBattle=null; let followerActors=[]; let wildActors=[]; const terrain
 function mat(color,rough=.9){return new THREE.MeshStandardMaterial({color,roughness:rough});}
 function box(x,y,z,sx,sy,sz,color){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;world.add(m);return m}
 function cyl(x,y,z,r,h,color){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.82,h,9),mat(color));m.position.set(x,y,z);m.castShadow=true;world.add(m);return m}
-function tree(x,z,scale=1){cyl(x,1.8*scale,z,.42*scale,3.6*scale,'#4a3b32');const crown=new THREE.Mesh(new THREE.DodecahedronGeometry(2.2*scale,1),mat('#174a43'));crown.position.set(x,4.1*scale,z);crown.castShadow=true;world.add(crown);const crown2=new THREE.Mesh(new THREE.DodecahedronGeometry(1.5*scale,0),mat('#236551'));crown2.position.set(x+.7*scale,5.0*scale,z+.2*scale);world.add(crown2)}
+function tree(x,z,scale=1){cyl(x,1.8*scale,z,.42*scale,3.6*scale,'#4a3b32');const crown=new THREE.Mesh(new THREE.DodecahedronGeometry(2.2*scale,1),mat('#174a43'));crown.position.set(x,4.1*scale,z);crown.castShadow=true;world.add(crown);const crown2=new THREE.Mesh(new THREE.DodecahedronGeometry(1.5*scale,0),mat('#236551'));crown2.position.set(x+.7*scale,5.0*scale,z+.2*scale);world.add(crown2)}// PDF-facing scenic pass. These layered silhouettes replace the single-poly
+// look with painterly low-poly forms while keeping the same walkable layout.
+const mossMat=()=>new THREE.MeshStandardMaterial({color:'#5d8367',roughness:.96});
+const barkMat=()=>new THREE.MeshStandardMaterial({color:'#3d4d42',roughness:1});
+function facetedPine(x,z,s=1,lean=0){
+ const g=new THREE.Group();g.position.set(x,.02,z);g.rotation.z=lean;
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.34*s,.58*s,4.3*s,7),barkMat());trunk.position.y=2.1*s;trunk.castShadow=true;g.add(trunk);
+ for(const [y,r,h,col] of [[3.2,2.5,3.5,'#164a43'],[4.45,2.05,3.15,'#1d5a4c'],[5.65,1.35,2.35,'#28705b']]){
+   const crown=new THREE.Mesh(new THREE.ConeGeometry(r*s,h*s,7),new THREE.MeshStandardMaterial({color:col,roughness:.94}));crown.position.y=y*s;crown.rotation.y=.2; crown.castShadow=true;g.add(crown);
+ }
+ for(const side of [-1,1]){const root=new THREE.Mesh(new THREE.ConeGeometry(.18*s,.95*s,5),barkMat());root.position.set(side*.48*s,.35*s,.1);root.rotation.z=side*1.12;root.castShadow=true;g.add(root)}
+ world.add(g);return g
+}
+for(const t of [[-19,-14,1.35,-.08],[-20,-3,1.1,.05],[-18,12,1.55,-.05],[23,-12,1.45,.08],[22,1,1.2,-.06],[19,14,1.65,.04],[-14,-17,.9,.03],[8,-17,1.05,-.04]])facetedPine(...t)
+function rockCluster(x,z,s=1){
+ const g=new THREE.Group();g.position.set(x,.03,z);
+ for(const [dx,dz,sc,rot] of [[0,0,1,.2],[-.72,.18,.66,1.1],[.62,.24,.56,2.3],[.12,-.62,.44,.4]]){
+   const r=new THREE.Mesh(new THREE.IcosahedronGeometry(.72*s*sc,1),new THREE.MeshStandardMaterial({color:sc>.8?'#53655d':'#64796c',roughness:.98}));
+   r.position.set(dx*s,.38*s*sc,dz*s);r.rotation.set(rot,.4+rot,.1);r.scale.y=.68;r.castShadow=true;r.receiveShadow=true;g.add(r);
+   if(sc>.8){const cap=new THREE.Mesh(new THREE.IcosahedronGeometry(.62*s,1),mossMat());cap.scale.set(1,.12,.78);cap.position.set(dx*s,.82*s,dz*s+.02);cap.rotation.y=.3;g.add(cap)}
+ }
+ world.add(g);return g
+}
+for(const r of [[-5,-14,1.2],[-2,-10,.85],[2,-7,1.1],[7,-4,.95],[12,7,1.15],[14,7.8,.7],[-13,4,1.0]])rockCluster(...r)
+function rootBridge(){
+ const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(-1,2,-16),new THREE.Vector3(2,6,-15),new THREE.Vector3(7,8,-13),new THREE.Vector3(12,6,-10),new THREE.Vector3(16,3,-8)]);
+ const root=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.72,7,false),new THREE.MeshStandardMaterial({color:'#3b4b40',roughness:1}));root.castShadow=true;root.receiveShadow=true;world.add(root);
+ const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.12,5,false),new THREE.MeshStandardMaterial({color:'#708f68',roughness:.95}));moss.position.y=.18;moss.castShadow=true;world.add(moss);
+ for(const [t,side] of [[.18,-1],[.42,1],[.68,-1]]){const p=curve.getPointAt(t);const branch=new THREE.Mesh(new THREE.CylinderGeometry(.1,.24,3.4,6),barkMat());branch.position.copy(p);branch.rotation.z=side*.65;branch.rotation.x=.3;branch.castShadow=true;world.add(branch)}
+}
+rootBridge()
+function groundPatch(x,z,rx,rz,color,opacity=.42){const m=new THREE.Mesh(new THREE.CircleGeometry(1,32),new THREE.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.set(x,.012,z);m.scale.set(rx,rz,1);world.add(m);return m}
+for(const p of [[-1,2,8,5,'#294d47',.28],[7,6,5,3,'#31574d',.25],[-4,-13,5,3,'#1d4b4e',.22],[17,3,6,4,'#29463f',.2]])groundPatch(...p)
+function waterSheet(x,z,rx,rz){const m=new THREE.Mesh(new THREE.CircleGeometry(1,48),new THREE.MeshStandardMaterial({color:'#2d9aa1',roughness:.18,metalness:.08,transparent:true,opacity:.38,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.set(x,.045,z);m.scale.set(rx,rz,1);world.add(m);return m}
+waterSheet(-8,-10,2.6,11);waterSheet(-5,-5.5,2.4,2.1);waterSheet(.8,-5.2,2.2,1.2)
+function ruinMasonry(){
+ const stoneMat=new THREE.MeshStandardMaterial({color:'#64766e',roughness:.98});
+ for(const side of [15.85,20.15]) for(let row=0;row<3;row++) for(let i=0;i<3;i++){
+   const s=new THREE.Mesh(new THREE.IcosahedronGeometry(.62,1),stoneMat);s.scale.set(.9,.72,.55);s.position.set(side+(i-1)*.46,1.0+row*1.25,-.65+(i%2)*.05);s.rotation.set(.1*i,.4+row,.2);s.castShadow=true;world.add(s)
+ }
+ const arch=new THREE.Mesh(new THREE.TorusGeometry(2.15,.18,7,28,Math.PI),new THREE.MeshStandardMaterial({color:'#536860',roughness:.95}));arch.rotation.set(Math.PI/2,0,Math.PI);arch.position.set(18,3.45,3.98);arch.castShadow=true;world.add(arch)
+ const rune=new THREE.Mesh(new THREE.TorusGeometry(1.1,.06,6,24),new THREE.MeshStandardMaterial({color:'#74d9d1',emissive:'#2b9d9b',emissiveIntensity:.8,roughness:.45}));rune.rotation.x=Math.PI/2;rune.position.set(18,2.55,3.86);world.add(rune)
+}
+ruinMasonry()
 // A loose ring of distant trunks gives the clearing a framed, illustrated
 // silhouette.  They sit outside the walkable pocket so the focal route stays
 // readable while the scene gains a stronger sense of depth.
