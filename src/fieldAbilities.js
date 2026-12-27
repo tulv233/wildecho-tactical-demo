@@ -26,6 +26,12 @@ export function spendAbility({c,move}){
 
 export const hearths=[{x:9,z:3},{x:13,z:3}]
 export function seedRuins(field,route){
+  // The rescue landmarks are backed by the same field used by exploration and
+  // tactical combat.  Keeping these cells here prevents a decorative boulder
+  // or vine gate from disagreeing with movement and line-of-sight rules.
+  for (const [x,z] of [[12,4],[13,4],[12,3]]) if (!field.get(x,z)) field.set(x,z,'vine')
+  if (!field.get(8,4)) field.set(8,4,'rock')
+  for (const [x,z] of [[13,1],[15,3]]) if (!field.get(x,z)) field.set(x,z,'gap')
   if(route==='踏浪')field.react('水',{x:11,z:5},{x:11,z:3})
   if(route==='冰桥'){
     for(let x=8;x<=14;x++)field.set(x,4,'river')
