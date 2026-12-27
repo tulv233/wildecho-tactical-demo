@@ -157,6 +157,7 @@ stoneMoss(15,1.25,5,2.8,2.5,1.2);stoneMoss(20,1.25,5,2.8,2.5,1.2)
 // Distant waterfall and shallow spray give the river a strong visual source.
 const falls=new THREE.Mesh(new THREE.PlaneGeometry(4.6,7.2),new THREE.MeshStandardMaterial({color:'#5aaeb2',transparent:true,opacity:.52,roughness:.35,side:THREE.DoubleSide}));falls.position.set(-8,3.4,-19);world.add(falls)
 const fallsFoam=new THREE.Mesh(new THREE.CylinderGeometry(2.1,.85,.12,20),new THREE.MeshStandardMaterial({color:'#b7eee0',transparent:true,opacity:.6,roughness:.25}));fallsFoam.position.set(-8,.09,-15.5);world.add(fallsFoam)
+const waterfallFill=new THREE.PointLight('#73dbd6',.48,13,2);waterfallFill.position.set(-8,3.5,-16.5);scene.add(waterfallFill);
 // The concept frame reads as a layered water source instead of a single
 // rectangle.  Several curved ribbons and a pale spray veil give the falls a
 // hand-painted silhouette while remaining cheap enough for browser play.
@@ -1525,6 +1526,7 @@ function animate(now=performance.now()){
   for(let i=0;i<fireflyCount;i++){const phase=fireflyPhases[i];fireflyAttr.array[i*3+1]+=(.022+.012*Math.sin(elapsed*1.7+phase))*dt;fireflyAttr.array[i*3]+=Math.sin(elapsed*.9+phase)*dt*.045;fireflyAttr.array[i*3+2]+=Math.cos(elapsed*.7+phase)*dt*.025;if(fireflyAttr.array[i*3+1]>3.55)fireflyAttr.array[i*3+1]=.52+(i%6)*.16}
   fireflyAttr.needsUpdate=true;fireflyMaterial.opacity=.48+.26*(.5+.5*Math.sin(elapsed*2.6));
   for(const lantern of ruinLanterns){const pulse=.72+.28*(.5+.5*Math.sin(elapsed*2.2+lantern.phase));lantern.glow.scale.setScalar(.88+pulse*.22);lantern.light.intensity=.24+pulse*.28}
+  waterfallFill.intensity=.38+.12*(.5+.5*Math.sin(elapsed*1.6));
   for(const cue of scenicLights){if(cue.light)cue.light.intensity=.52+.22*Math.sin(elapsed*1.8+cue.phase);if(cue.mat)cue.mat.emissiveIntensity=.22+.16*Math.sin(elapsed*1.5+cue.phase);if(cue.halo)cue.halo.material.opacity=.13+.08*(.5+.5*Math.sin(elapsed*1.45+cue.phase))}
   for(const frag of ruinFragments){const p=frag.mesh.position;const phase=frag.phase;frag.mesh.rotation.y+=dt*(.7+Math.sin(phase)*.12);p.y+=Math.sin(elapsed*1.5+phase)*dt*.035;}
   updateRecruitEffects(dt)
