@@ -28,9 +28,9 @@ const LEVELS=[
 ];
 
 // 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
-const scene=new THREE.Scene();scene.background=new THREE.Color('#0b2023');scene.fog=new THREE.Fog('#0b2023',35,92);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#102f33');scene.fog=new THREE.Fog('#102f33',38,98);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(20,23,25);
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;document.getElementById('app').prepend(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.16;document.getElementById('app').prepend(renderer.domElement);
 import {abilities,spendAbility,hearths,seedRuins} from './src/fieldAbilities.js'
 import {createPortraits} from './src/portraits.js'
 const {portrait,animate:animatePortrait}=createPortraits(THREE,renderer)
@@ -97,6 +97,28 @@ function fern(x,z,s=1,flip=1){const g=new THREE.Group();g.position.set(x,.02,z);
 for(const f of [[-3.6,-13.1,1.3,1],[-1.8,-14.2,.9,-1],[2.3,-13.6,1.1,1],[8.2,-6.9,.8,-1],[10.3,-5.8,1.2,1],[11.2,7.2,1,-1],[-2.2,7.9,.85,1]])fern(...f)
 function canopyShaft(x,z,s=1){const beam=new THREE.Mesh(new THREE.ConeGeometry(.55*s,8*s,8,1,true),new THREE.MeshBasicMaterial({color:'#86cfc0',transparent:true,opacity:.028,depthWrite:false,side:THREE.DoubleSide}));beam.position.set(x,5*s,z);beam.rotation.z=.12;world.add(beam);return beam}
 for(const c of [[-8,-4,1.8],[4,-10,2.1],[10,8,1.5],[-15,3,1.6]])canopyShaft(...c)
+// A restrained layer of drifting pollen gives the clearing a living canopy.
+// It stays deliberately sparse so tactical silhouettes remain readable.
+const moteCount=72,motePositions=new Float32Array(moteCount*3),motePhases=[];
+for(let i=0;i<moteCount;i++){
+  motePositions[i*3]=-24+Math.random()*48;
+  motePositions[i*3+1]=1.2+Math.random()*8;
+  motePositions[i*3+2]=-19+Math.random()*38;
+  motePhases.push(Math.random()*Math.PI*2);
+}
+const moteGeometry=new THREE.BufferGeometry();moteGeometry.setAttribute('position',new THREE.BufferAttribute(motePositions,3));
+const moteMaterial=new THREE.PointsMaterial({color:'#d6f6bf',size:.11,transparent:true,opacity:.52,depthWrite:false,sizeAttenuation:true});
+const motes=new THREE.Points(moteGeometry,moteMaterial);motes.name='CanopyPollen';world.add(motes);
+function flowerPatch(x,z,color,scale=1){
+ const g=new THREE.Group();g.position.set(x,.02,z);
+ const stemMat=mat('#527e62');
+ for(let i=0;i<5;i++){
+  const stem=new THREE.Mesh(new THREE.CylinderGeometry(.025,.045,.34*scale,5),stemMat);stem.position.set((i-2)*.13*scale,.17*scale,(i%2-.5)*.16*scale);stem.rotation.z=(i-2)*.11;g.add(stem);
+  const bloom=new THREE.Mesh(new THREE.IcosahedronGeometry(.12*scale,0),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.22,roughness:.62}));bloom.position.set((i-2)*.13*scale,.37*scale,(i%2-.5)*.16*scale);g.add(bloom);
+ }
+ world.add(g);return g
+}
+for(const p of [[-11,-12,'#f3c56b',1.05],[-4,-10,'#9ae6ca',.8],[9,5,'#e7a6cf',.9],[12,-1,'#f4d885',.72],[-18,7,'#9ec8f1',.85]])flowerPatch(...p)
 // cave arch
 for(let i=0;i<5;i++){cyl(-16+i*1.5,1.7,10,1.35,3.4,'#4b5149')}box(-13,2.7,10,7,1.5,2.6,'#4b5149');
 // path stones
@@ -1198,6 +1220,9 @@ function animate(now=performance.now()){
   if(tacticalBattle)tacticalBattle.update(dt)
   nodes.camp.userData.flame.scale.y=1+.1*Math.sin(elapsed*11)+.06*Math.sin(elapsed*17)
   for(const ripple of scenicRipples){const p=ripple.userData.phase;const wave=.5+.5*Math.sin(elapsed*1.7+p);const pulse=.86+wave*.22;ripple.scale.set(ripple.userData.rx*pulse,ripple.userData.rz*pulse,1);ripple.material.opacity=.09+wave*.12}
+  const moteAttr=motes.geometry.attributes.position;
+  for(let i=0;i<moteCount;i++){const phase=motePhases[i];moteAttr.array[i*3+1]+=dt*(.035+.018*Math.sin(elapsed*.8+phase));moteAttr.array[i*3]+=Math.sin(elapsed*.34+phase)*dt*.018;if(moteAttr.array[i*3+1]>9.2)moteAttr.array[i*3+1]=1.1+(i%5)*.3}
+  moteAttr.needsUpdate=true;moteMaterial.opacity=.38+.12*Math.sin(elapsed*1.1);
   for(const cue of scenicLights){if(cue.light)cue.light.intensity=.52+.22*Math.sin(elapsed*1.8+cue.phase);if(cue.mat)cue.mat.emissiveIntensity=.22+.16*Math.sin(elapsed*1.5+cue.phase)}
   updateRecruitEffects(dt)
   updateFollowers(followerActors,player,dt,{heightAt})
