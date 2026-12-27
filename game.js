@@ -57,7 +57,16 @@ import {squads,encounter,formation,skillFor,waveCount,movePP} from './src/encoun
 const $=id=>document.getElementById(id)
 const modal=$('modal'),canvas=renderer.domElement
 const player=createRanger(THREE);world.add(player)
+// Keep the six starter species as the default roster, then add any species
+// the current run has actually recruited.  This lets a rescued rare partner
+// remain selectable in later formation screens without making it appear in
+// independent challenges before the player has earned it.
 const six=Object.keys(creatureCatalog).slice(0,6)
+const availableRosterIds=()=>[...new Set([
+ ...six,
+ ...state.creatures.map(c=>c.id),
+ ...Object.keys(state.reserve||{})
+])].filter(id=>creatureCatalog[id])
 const saveKey='wildecho.05',legacySaveKey='wildecho.04'
 let records={done:{},seen:[],evolved:[],routes:[],best:0,checkpoint:null}
 try{Object.assign(records,JSON.parse(localStorage.getItem(saveKey)||localStorage.getItem(legacySaveKey)||'{}'))}catch{}
@@ -118,7 +127,7 @@ function pickTeam(initial,done,cancel){
  let ids=[...initial]
  const paint=()=>{
  menu.innerHTML=`<div class="level-card"><div class="level-kicker">FORMATION　 /　 ${ids.length} / 3</div><h1>选择出战伙伴</h1><p class="level-intro">点击已选伙伴可移出队伍。换下的伙伴在本次冒险中保留成长。</p><div class="presets">${squads.map((s,i)=>button('squad'+i,s.name+'队')).join('')}</div>
- <div class="team-grid">${six.map(id=>{const c=creatureCatalog[id];return `<button data-member="${id}" class="upgrade-choice ${ids.includes(id)?'picked':''}"><b>${c.icon} ${c.name} ${ids.includes(id)?'✓':''}</b><small>${getCreatureProfile(c).passiveLabel} · ${c.explore}</small></button>`}).join('')}</div>
+ <div class="team-grid">${availableRosterIds().map(id=>{const c=creatureCatalog[id];return `<button data-member="${id}" class="upgrade-choice ${ids.includes(id)?'picked':''}"><b>${c.icon} ${c.name} ${ids.includes(id)?'✓':''}</b><small>${getCreatureProfile(c).passiveLabel} · ${c.explore}</small></button>`}).join('')}</div>
  <p>${squads.find(s=>s.ids.every(id=>ids.includes(id)))?.tip||'选满三只伙伴即可出发'}</p><div class="modal-actions">${button('cancelParty','返回','secondary')}${button('confirmParty','出发','gold')}</div></div>`
  menu.classList.remove('hidden')
  squads.forEach((s,i)=>$('squad'+i).onclick=()=>{ids=[...s.ids];paint()})
