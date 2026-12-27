@@ -1388,7 +1388,7 @@ function interact(a=near()){
   if(fireSites.some(v=>v.visible))return showFinalApproach()
   rescue('守林之约 · 扑灭火种，和平营救月茸')
  }
- else if(state.currentLevel===5&&(a===rootGateActor||a===runeDialActor||a===boulderActor))useFlagshipLandmark(a)
+ else if(state.currentLevel===5&&(a===rootGateActor||a===runeDialActor||a===boulderActor||a===overlookActor))useFlagshipLandmark(a)
  else if(state.currentLevel===5&&a===nodes.ruin)showFinalApproach()
 }
 function updateHUD(){
