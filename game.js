@@ -28,7 +28,7 @@ const LEVELS=[
 ];
 
 // 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
-const scene=new THREE.Scene();scene.background=new THREE.Color('#143a3d');scene.fog=new THREE.Fog('#143a3d',42,104);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#143a3d');scene.fog=new THREE.Fog('#143a3d',45,112);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(20,23,25);
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.24;document.getElementById('app').prepend(renderer.domElement);
 import {abilities,spendAbility,hearths,seedRuins} from './src/fieldAbilities.js'
@@ -36,6 +36,10 @@ import {createPortraits} from './src/portraits.js'
 const {portrait,animate:animatePortrait}=createPortraits(THREE,renderer)
 const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=48;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
 scene.add(new THREE.HemisphereLight('#82b6b7','#0a2027',.92));
+// A restrained green fill keeps the stone faces readable in the forest shade.
+// The PDF palette relies on cool reflected light, so this is a broad lift
+// instead of another hard point source that would flatten the scene.
+scene.add(new THREE.AmbientLight('#8fc8b9',.18));
 const sun=new THREE.DirectionalLight('#f1c889',1.6);sun.position.set(-12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
 const forestRim=new THREE.DirectionalLight('#4c929c',.34);forestRim.position.set(18,11,-20);scene.add(forestRim);
 const world=new THREE.Group();scene.add(world);const interactables=[];const keys={};
@@ -121,6 +125,23 @@ function cliffSlab(x,y,z,sx,sy,sz,rot=0){
 cliffSlab(-11.15,1.1,-16.8,2.5,.72,1.45,-.18);cliffSlab(-10.2,2.55,-14.8,1.9,.58,1.12,.24);cliffSlab(-6.1,1.05,-14.3,2.2,.62,1.2,.08);cliffSlab(-5.2,2.3,-12.5,1.5,.5,.92,-.3);
 // Ruins read as old, damp stone rather than clean brown blocks.
 for(let i=0;i<4;i++){box(17,1.6,-1+i*3,2,3.2,1.3,'#5d6b64');box(19,1.6,-1+i*3,2,3.2,1.3,'#53635f')}box(18,1.2,4,4,2.4,1.6,'#556760');box(18,3.2,-4,4,1.5,1.4,'#455955');
+// The base ruin uses collision-safe blocks for the play space.  Irregular
+// rubble, slumped caps and moss seams sit on top of that footprint so the
+// landmark reads as a weathered structure instead of a row of boxes.
+function ruinRubble(x,y,z,s=1,rot=0){
+ const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=rot;
+ const stone=new THREE.Mesh(new THREE.DodecahedronGeometry(1,1),new THREE.MeshStandardMaterial({color:'#657a70',roughness:.96}));
+ stone.scale.set(.72*s,.48*s,.38*s);stone.rotation.set(.08,rot*.7,-.12);stone.castShadow=true;stone.receiveShadow=true;g.add(stone);
+ const moss=new THREE.Mesh(new THREE.DodecahedronGeometry(1.01,1),new THREE.MeshStandardMaterial({color:'#829565',roughness:1,transparent:true,opacity:.78}));
+ moss.scale.set(.68*s,.07*s,.34*s);moss.position.y=.42*s;moss.rotation.y=.3;g.add(moss);
+ world.add(g);return g
+}
+for(const r of [[14.8,1.0,2.1,.8,-.24],[15.6,2.25,2.2,.62,.18],[20.8,1.05,2.3,.72,.3],[21.4,2.45,2.25,.58,-.2],[17.2,4.15,-.55,.75,.12],[19.1,4.35,-.5,.62,-.18]])ruinRubble(...r);
+function mossSeam(x,y,z,w,h,rot=0){
+ const seam=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:'#829565',transparent:true,opacity:.28,depthWrite:false,side:THREE.DoubleSide}));
+ seam.position.set(x,y,z);seam.rotation.set(0,rot,0);world.add(seam);return seam
+}
+for(const s of [[16.05,2.1,.31,.75,1.6,.02],[20.05,2.5,.32,.6,1.8,-.03],[17.2,1.1,4.71,1.1,.22,0],[19.3,1.6,4.72,.9,.18,0]])mossSeam(...s);
 // A few readable landmarks from the art sheet. They are decorative only, so
 // they do not change collision or route logic.
 function stoneMoss(x,y,z,sx,sy,sz){const m=box(x,y,z,sx,sy,sz,'#60746c');const moss=box(x-.03,y+sy*.52,z+.02,sx*.78,.08,sz*.82,'#6f8d67');moss.rotation.y=.08;return m}
@@ -136,6 +157,7 @@ stoneMoss(15,1.25,5,2.8,2.5,1.2);stoneMoss(20,1.25,5,2.8,2.5,1.2)
 // Distant waterfall and shallow spray give the river a strong visual source.
 const falls=new THREE.Mesh(new THREE.PlaneGeometry(4.6,7.2),new THREE.MeshStandardMaterial({color:'#5aaeb2',transparent:true,opacity:.52,roughness:.35,side:THREE.DoubleSide}));falls.position.set(-8,3.4,-19);world.add(falls)
 const fallsFoam=new THREE.Mesh(new THREE.CylinderGeometry(2.1,.85,.12,20),new THREE.MeshStandardMaterial({color:'#b7eee0',transparent:true,opacity:.6,roughness:.25}));fallsFoam.position.set(-8,.09,-15.5);world.add(fallsFoam)
+const waterfallFill=new THREE.PointLight('#73dbd6',.48,13,2);waterfallFill.position.set(-8,3.5,-16.5);scene.add(waterfallFill);
 // The concept frame reads as a layered water source instead of a single
 // rectangle.  Several curved ribbons and a pale spray veil give the falls a
 // hand-painted silhouette while remaining cheap enough for browser play.
@@ -934,7 +956,14 @@ for(let i=0;i<3;i++){
  step.position.set(9,.06+i*.07,8.1+i*.46);step.castShadow=true;step.receiveShadow=true;ledgeSteps.add(step)
 }
 high.visible=false;ledgeSteps.visible=false
-function heightAt(x,z){return high.visible&&Math.abs(x-high.position.x)<1.5&&Math.abs(z-high.position.z)<1.5?.44:0}
+// Raised planks are a shared piece of terrain, not a decorative bridge.
+// Exploration, followers and the in-place battle all read this same height
+// function, so crossing a repaired route creates a small but real high-ground
+// advantage and makes the route choice matter after the interaction ends.
+function heightAt(x,z){
+ if(high.visible&&Math.abs(x-high.position.x)<1.5&&Math.abs(z-high.position.z)<1.5)return .44
+ return state.elementTerrain?.get?.(Math.round(x),Math.round(z))==='plank'?.18:0
+}
 function startBattle(kind){
  close();resetInput();$('interaction').classList.add('hidden')
  let {title,enemies}=encounter(kind,enemyCatalog,state.levelPaths.has('hidden'))
@@ -1497,6 +1526,7 @@ function animate(now=performance.now()){
   for(let i=0;i<fireflyCount;i++){const phase=fireflyPhases[i];fireflyAttr.array[i*3+1]+=(.022+.012*Math.sin(elapsed*1.7+phase))*dt;fireflyAttr.array[i*3]+=Math.sin(elapsed*.9+phase)*dt*.045;fireflyAttr.array[i*3+2]+=Math.cos(elapsed*.7+phase)*dt*.025;if(fireflyAttr.array[i*3+1]>3.55)fireflyAttr.array[i*3+1]=.52+(i%6)*.16}
   fireflyAttr.needsUpdate=true;fireflyMaterial.opacity=.48+.26*(.5+.5*Math.sin(elapsed*2.6));
   for(const lantern of ruinLanterns){const pulse=.72+.28*(.5+.5*Math.sin(elapsed*2.2+lantern.phase));lantern.glow.scale.setScalar(.88+pulse*.22);lantern.light.intensity=.24+pulse*.28}
+  waterfallFill.intensity=.38+.12*(.5+.5*Math.sin(elapsed*1.6));
   for(const cue of scenicLights){if(cue.light)cue.light.intensity=.52+.22*Math.sin(elapsed*1.8+cue.phase);if(cue.mat)cue.mat.emissiveIntensity=.22+.16*Math.sin(elapsed*1.5+cue.phase);if(cue.halo)cue.halo.material.opacity=.13+.08*(.5+.5*Math.sin(elapsed*1.45+cue.phase))}
   for(const frag of ruinFragments){const p=frag.mesh.position;const phase=frag.phase;frag.mesh.rotation.y+=dt*(.7+Math.sin(phase)*.12);p.y+=Math.sin(elapsed*1.5+phase)*dt*.035;}
   updateRecruitEffects(dt)
