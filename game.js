@@ -28,9 +28,9 @@ const LEVELS=[
 ];
 
 // 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
-const scene=new THREE.Scene();scene.background=new THREE.Color('#102f33');scene.fog=new THREE.Fog('#102f33',38,98);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#143a3d');scene.fog=new THREE.Fog('#143a3d',42,104);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(20,23,25);
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.16;document.getElementById('app').prepend(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.24;document.getElementById('app').prepend(renderer.domElement);
 import {abilities,spendAbility,hearths,seedRuins} from './src/fieldAbilities.js'
 import {createPortraits} from './src/portraits.js'
 const {portrait,animate:animatePortrait}=createPortraits(THREE,renderer)
@@ -74,6 +74,15 @@ function rootBridge(){
  for(const [t,side] of [[.18,-1],[.42,1],[.68,-1]]){const p=curve.getPointAt(t);const branch=new THREE.Mesh(new THREE.CylinderGeometry(.1,.24,3.4,6),barkMat());branch.position.copy(p);branch.rotation.z=side*.65;branch.rotation.x=.3;branch.castShadow=true;world.add(branch)}
 }
 rootBridge()
+// A second, softer root arc frames the upper-right destination like the
+// illustrated reference image.  The moss cap catches the warm key light and
+// gives the ruin a clear visual endpoint before the player reaches it.
+function canopyRootArc(){
+ const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(4,6.8,-18),new THREE.Vector3(8,9.8,-14),new THREE.Vector3(14,10.8,-9),new THREE.Vector3(20,8.9,-6),new THREE.Vector3(24,6.2,-4)]);
+ const root=new THREE.Mesh(new THREE.TubeGeometry(curve,36,1.05,8,false),new THREE.MeshStandardMaterial({color:'#354a40',roughness:.98}));root.castShadow=true;root.receiveShadow=true;world.add(root);
+ const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,36,.15,6,false),new THREE.MeshStandardMaterial({color:'#78966d',roughness:1,transparent:true,opacity:.88}));moss.position.y=.14;moss.castShadow=true;world.add(moss);
+}
+canopyRootArc()
 function groundPatch(x,z,rx,rz,color,opacity=.42){const m=new THREE.Mesh(new THREE.CircleGeometry(1,32),new THREE.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.set(x,.012,z);m.scale.set(rx,rz,1);world.add(m);return m}
 for(const p of [[-1,2,8,5,'#294d47',.28],[7,6,5,3,'#31574d',.25],[-4,-13,5,3,'#1d4b4e',.22],[17,3,6,4,'#29463f',.2]])groundPatch(...p)
 function waterSheet(x,z,rx,rz){const m=new THREE.Mesh(new THREE.CircleGeometry(1,48),new THREE.MeshStandardMaterial({color:'#2d9aa1',roughness:.18,metalness:.08,transparent:true,opacity:.38,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.set(x,.045,z);m.scale.set(rx,rz,1);world.add(m);return m}
@@ -100,6 +109,16 @@ function beacon(x,z,color,label,id){const g=new THREE.Group();const base=new THR
 // moss-muted, leaving warm light for the campfire and the rescue focus.
 box(0,-.35,0,54,.7,46,'#456f68');box(-8,-.28,0,7,.15,42,'#1e5052');box(-8,.01,0,5,.12,42,'#2c7f8a');
 for(let i=0;i<4;i++){box(11+i*1.8,1.2,-13+i*1.8,2.7,2.4,5,'#536864');box(12+i*1.8,3.4,-12.4+i*1.8,2.8,1.2,4.5,'#718179')}
+// Break the straight cliff profile with offset ledges and slumped mossy slabs.
+// They sit over the existing collision-safe silhouettes and make the river
+// bank read as carved terrain from the elevated camera.
+function cliffSlab(x,y,z,sx,sy,sz,rot=0){
+ const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=rot;
+ const stone=new THREE.Mesh(new THREE.DodecahedronGeometry(1,1),new THREE.MeshStandardMaterial({color:'#536b65',roughness:.98}));stone.scale.set(sx,sy,sz);stone.rotation.set(.06,rot*.7,-.08);stone.castShadow=true;stone.receiveShadow=true;g.add(stone);
+ const moss=new THREE.Mesh(new THREE.DodecahedronGeometry(1.01,1),new THREE.MeshStandardMaterial({color:'#6d956f',roughness:1,transparent:true,opacity:.7}));moss.scale.set(sx*.98,sy*.14,sz*.92);moss.position.y=sy*.72;moss.rotation.y=.4;g.add(moss);
+ world.add(g);return g
+}
+cliffSlab(-11.15,1.1,-16.8,2.5,.72,1.45,-.18);cliffSlab(-10.2,2.55,-14.8,1.9,.58,1.12,.24);cliffSlab(-6.1,1.05,-14.3,2.2,.62,1.2,.08);cliffSlab(-5.2,2.3,-12.5,1.5,.5,.92,-.3);
 // Ruins read as old, damp stone rather than clean brown blocks.
 for(let i=0;i<4;i++){box(17,1.6,-1+i*3,2,3.2,1.3,'#5d6b64');box(19,1.6,-1+i*3,2,3.2,1.3,'#53635f')}box(18,1.2,4,4,2.4,1.6,'#556760');box(18,3.2,-4,4,1.5,1.4,'#455955');
 // A few readable landmarks from the art sheet. They are decorative only, so
@@ -117,6 +136,17 @@ stoneMoss(15,1.25,5,2.8,2.5,1.2);stoneMoss(20,1.25,5,2.8,2.5,1.2)
 // Distant waterfall and shallow spray give the river a strong visual source.
 const falls=new THREE.Mesh(new THREE.PlaneGeometry(4.6,7.2),new THREE.MeshStandardMaterial({color:'#5aaeb2',transparent:true,opacity:.52,roughness:.35,side:THREE.DoubleSide}));falls.position.set(-8,3.4,-19);world.add(falls)
 const fallsFoam=new THREE.Mesh(new THREE.CylinderGeometry(2.1,.85,.12,20),new THREE.MeshStandardMaterial({color:'#b7eee0',transparent:true,opacity:.6,roughness:.25}));fallsFoam.position.set(-8,.09,-15.5);world.add(fallsFoam)
+// The concept frame reads as a layered water source instead of a single
+// rectangle.  Several curved ribbons and a pale spray veil give the falls a
+// hand-painted silhouette while remaining cheap enough for browser play.
+const waterfallRibbons=[];
+function waterfallRibbon(x,z,w,h,phase=0){
+ const shape=new THREE.Shape();shape.moveTo(-w*.5,0);shape.quadraticCurveTo(-w*.2,h*.08,-w*.34,h*.34);shape.quadraticCurveTo(-w*.08,h*.58,-w*.18,h);shape.lineTo(w*.2,h);shape.quadraticCurveTo(w*.08,h*.62,w*.32,h*.34);shape.quadraticCurveTo(w*.42,h*.08,w*.5,0);shape.closePath();
+ const mesh=new THREE.Mesh(new THREE.ShapeGeometry(shape,12),new THREE.MeshStandardMaterial({color:'#8bd9d6',emissive:'#255d61',emissiveIntensity:.16,transparent:true,opacity:.27,roughness:.18,side:THREE.DoubleSide,depthWrite:false}));
+ mesh.position.set(x,.1,z);mesh.rotation.y=Math.PI;mesh.userData={phase,baseX:x};world.add(mesh);waterfallRibbons.push(mesh);return mesh;
+}
+waterfallRibbon(-9.25,-18.7,1.45,6.5,.2);waterfallRibbon(-8.15,-18.65,1.9,7.3,1.4);waterfallRibbon(-7.05,-18.6,1.3,5.8,2.8);
+const sprayVeil=new THREE.Mesh(new THREE.PlaneGeometry(8.2,3.8),new THREE.MeshBasicMaterial({color:'#d4fff2',transparent:true,opacity:.075,depthWrite:false,side:THREE.DoubleSide}));sprayVeil.position.set(-8,2.1,-16.8);sprayVeil.rotation.y=Math.PI;world.add(sprayVeil);
 // Layered water and mist catch the cool forest light. These are deliberately
 // low-poly shapes, but their overlapping transparent edges create a richer
 // sense of depth than a single flat river plane.
@@ -1459,6 +1489,7 @@ function animate(now=performance.now()){
   if(tacticalBattle)tacticalBattle.update(dt)
   nodes.camp.userData.flame.scale.y=1+.1*Math.sin(elapsed*11)+.06*Math.sin(elapsed*17)
   for(const ripple of scenicRipples){const p=ripple.userData.phase;const wave=.5+.5*Math.sin(elapsed*1.7+p);const pulse=.86+wave*.22;ripple.scale.set(ripple.userData.rx*pulse,ripple.userData.rz*pulse,1);ripple.material.opacity=.09+wave*.12}
+  for(const ribbon of waterfallRibbons){const p=ribbon.userData.phase;const sway=Math.sin(elapsed*1.25+p)*.07;ribbon.position.x=ribbon.userData.baseX+sway;ribbon.material.opacity=.22+.06*(.5+.5*Math.sin(elapsed*2.1+p));}
   const moteAttr=motes.geometry.attributes.position;
   for(let i=0;i<moteCount;i++){const phase=motePhases[i];moteAttr.array[i*3+1]+=dt*(.035+.018*Math.sin(elapsed*.8+phase));moteAttr.array[i*3]+=Math.sin(elapsed*.34+phase)*dt*.018;if(moteAttr.array[i*3+1]>9.2)moteAttr.array[i*3+1]=1.1+(i%5)*.3}
   moteAttr.needsUpdate=true;moteMaterial.opacity=.38+.12*Math.sin(elapsed*1.1);
