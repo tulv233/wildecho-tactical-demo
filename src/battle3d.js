@@ -1,3 +1,4 @@
+import {connectDial} from './courtRules.js';
 import { createCreatureAvatar, updateCreatureAvatar } from './creatureWorld.js';
 import { movePP, bondBonuses } from './encounters.js';
 const colors = { 火:'#ff7b61', 水:'#63c9ff', 雷:'#ffe272', 冰:'#9be7ff', 岩:'#c5a477', 风:'#b5f4df' };
@@ -116,6 +117,7 @@ export function createTacticalBattle({
   // Range markers share GPU resources across turns. Short-lived pulses use
   // their own fading material, disposed on expiration or level transition.
   const markers = [], pulses = [], resources = new Map();
+  let circuit = null;
   function shared(id, make) {
     if (!resources.has(id)) resources.set(id, make());
     return resources.get(id);
@@ -135,6 +137,7 @@ export function createTacticalBattle({
   function clearVisuals() {
     for (const marker of markers) marker.removeFromParent();
     markers.length = 0;
+    if (circuit) circuit.visible=false;
   }
   function cleanup() {
     clearVisuals();
@@ -142,6 +145,12 @@ export function createTacticalBattle({
     pulses.length = 0;
     for (const r of resources.values()) r.dispose();
     resources.clear();
+    if (circuit) {
+      circuit.removeFromParent();
+      circuit.geometry.dispose();
+      circuit.material.dispose();
+      circuit=null;
+    }
     const disposable = new Set();
     for (const u of state.units) {
       u.mesh.removeFromParent();
@@ -214,19 +223,54 @@ export function createTacticalBattle({
     if (distance(from,to)>1) return spellBeam(from,to,s,color);
     spellBurst(to,s,color,1.18);
   }
-  // Element chains get a readable path through the shared 3D arena. This is
-  // presentation only, so the deterministic reaction resolver remains the
-  // single source of truth for damage, status and terrain changes.
+  // Trace the flood fill back to adjacent water cells. A single line mesh
+  // follows bends in the stream, even when no enemy stands on that bend.
+  function showCircuit(cells) {
+    if (!cells?.length) {
+      if (circuit) circuit.visible=false;
+      return;
+    }
+    if (!circuit) {
+      const capacity=(bounds.maxX-bounds.minX+1)*(bounds.maxZ-bounds.minZ+1);
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(capacity*18),3));
+      circuit=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:'#fff699',depthWrite:false}));
+      circuit.name='water-circuit';
+      circuit.frustumCulled=false;
+      battleGroup.add(circuit);
+    }
+    const positions=circuit.geometry.attributes.position, visited=new Map();
+    let n=0;
+    const point=(p,dx=0,dz=0)=>positions.setXYZ(n++,p.x+dx,height(p)+.16,p.z+dz);
+    for (const p of cells) {
+      const prev=directions.map(([dx,dz])=>visited.get(key({x:p.x+dx,z:p.z+dz}))).find(Boolean);
+      visited.set(key(p),p);
+      if (!prev) {
+        point(p,-.16,0); point(p,.16,0);
+        point(p,0,-.16); point(p,0,.16);
+        continue;
+      }
+      const dx=prev.x-p.x, dz=prev.z-p.z;
+      const a=[dx*.4+dz*.11,dz*.4-dx*.11], b=[dx*.6-dz*.11,dz*.6+dx*.11];
+      point(p); point(p,...a); point(p,...a); point(p,...b); point(p,...b); point(prev);
+    }
+    positions.needsUpdate=true;
+    circuit.geometry.setDrawRange(0,n);
+    circuit.visible=true;
+  }
   function reactionVisual(s, origin, reaction) {
-    if (!reaction?.hits?.length || !origin) return;
+    if (!origin) return;
     const color = colors[s?.element] || '#ffffff';
     if (s?.element === '雷') {
-      let from = cell(origin);
-      for (const hit of reaction.hits) {
-        const to = cell(hit);
-        spellBeam(from, to, s, color);
-        from = to;
+      if (circuit?.visible && reaction.conduction?.length) {
+        const flash=circuit.clone();
+        flash.geometry=circuit.geometry.clone();
+        flash.material=new THREE.LineBasicMaterial({color:'#ffffff',transparent:true,depthWrite:false});
+        flash.userData={kind:'circuit',life:0,maxLife:.6};
+        battleGroup.add(flash);
+        pulses.push(flash);
       }
+      for (const hit of reaction.hits) spellBurst(cell(hit),s,color,.95);
     } else if (s?.element === '冰') {
       for (const hit of reaction.hits) spellBurst(cell(hit), s, color, .88);
     } else if (s?.element === '风') {
@@ -321,7 +365,8 @@ export function createTacticalBattle({
       data.life=(data.life||0)+dt;
       const progress=Math.min(1,data.life/(data.maxLife||.42));
       m.material.opacity=Math.max(0,.92*(1-progress));
-      if(data.kind==='beam') m.scale.set(1,1,1+progress*.18);
+      if(data.kind==='circuit') m.material.opacity*=.8+.2*Math.cos(progress*36);
+      else if(data.kind==='beam') m.scale.set(1,1,1+progress*.18);
       else if(data.kind==='shockRing') { m.scale.setScalar((data.baseScale||1)*(1+progress*2.1));m.rotation.z+=dt*1.4; }
       else m.scale.setScalar((data.baseScale||1)*(1+progress*.72));
       if (progress>=1) { m.removeFromParent(); if(!data.sharedGeometry)m.geometry.dispose(); m.material.dispose(); pulses.splice(i,1); }
@@ -498,8 +543,8 @@ export function createTacticalBattle({
     const armor=(t.bonuses.armor||0)+(t.team==='player' && t.type==='岩'?4:0);
     return Math.max(0,Math.round((raw-armor)*(1-(t.bonuses.damageReduction||0))));
   }
-  function applyHit(t,raw,source,guarded=0) {
-    const incoming=reduced(t,raw)-guarded, absorbed=Math.min(t.shield,incoming);
+  function applyHit(t,raw,source,guarded=0,fall=false) {
+    const incoming=fall?t.hp:reduced(t,raw)-guarded, absorbed=fall?0:Math.min(t.shield,incoming);
     t.shield-=absorbed;
     t.cover=t.shield>0;
     const damage=incoming-absorbed;
@@ -545,9 +590,10 @@ export function createTacticalBattle({
     const point=t=>({id:t.id,...at(t)});
     const bridgeOnly=s.id==='bridge';
     const options={...u.bonuses, evolved:u.evolved && s.element===u.type, occupied:living().map(point), inBounds, skillId:s.id, skillKey:s.key, bridgeOnly, fireDamage,
-      // Only the explicit wind push move can turn a marked gap or arena edge into a fall.
+      heightAt,
       allowFall:s.element==='风' && (s.id==='cast' || s.id==='gustpull' || s.key==='gustpull')};
     const reaction=field.react(s.element,at(u),p,bridgeOnly?[]:living('enemy').map(point),previewOnly,options);
+    if(levelId==='final'&&reaction)connectDial(field,s.element,p,reaction,previewOnly);
     return reaction || {text:'',hits:[]};
   }
   // Resolve every potential hit against the same snapshot before modifying a
@@ -587,7 +633,7 @@ export function createTacticalBattle({
       const destination=extra && Number.isFinite(extra.x) && Number.isFinite(extra.z) ? cell(extra) : start;
       const moved=distance(destination,start)>0 && (walkable(destination) || extra?.fall);
       const raw=hit.damage+(extra?.damage||0);
-      const damage=Math.max(0,reduced(t,raw)-t.shield);
+      const damage=extra?.fall?t.hp:Math.max(0,reduced(t,raw)-t.shield);
       if(extra?.fall) notes.push('断崖坠落');
       const stun=extra?.stun && !t.immune && !t.stunned ?
         1+(s.element==='冰'?(u.bonuses.controlTurns||0)+Number(!!u.evolved && u.type==='冰'):0) : 0;
@@ -651,6 +697,7 @@ export function createTacticalBattle({
       result.text='点亮'+names+(result.sealsWon?' · 全部点亮，即刻获胜':'')+' · '+result.text;
     }
     const {target,...summary}=result;
+    showCircuit(result.reaction?.conduction);
     state.preview.check=summary;
     return result;
   }
@@ -728,7 +775,7 @@ export function createTacticalBattle({
         reactionVisual(s,p,reaction);
         const hits=reaction.hits||[];
         const chainCount=s.element==='雷'?hits.length:0;
-        const fireDamage=s.element==='风'?hits.reduce((sum,h)=>sum+h.damage,0):0;
+        const fireDamage=s.element==='风'?hits.reduce((sum,h)=>sum+h.damage-(h.dropDamage||0),0):0;
         feedback({kind:'reaction',element:s.element,reaction:s.element,text:reaction.text,
           hits,chainCount,fireDamage,pos:p,color:colors[s.element]});
         log(reaction.text);
@@ -739,16 +786,14 @@ export function createTacticalBattle({
       for (const unit of living()) refreshTerrainStatuses(unit);
       for (const hit of result.hits) {
         const t=state.units.find(x=>x.id===hit.id);
-        // A gust can carry a unit over a gap or beyond the encounter edge.
-        // Resolve the fall as a real hit and leave the avatar at the last
-        // stable cell instead of placing it outside the tactical arena.
+        // Falling into a gap removes a unit regardless of its HP or shield.
+        // One damage event matches the same lethal total shown in the plan.
         if (hit.moved && !hit.fall) reposition(t,[cell(hit)]);
-        if (hit.raw) applyHit(t,hit.raw,s.name || s.element || '普攻');
-        if (hit.fall && t.hp>0) {
-          applyHit(t,Math.max(t.hp,60),'坠入断崖');
+        if (hit.fall) {
+          applyHit(t,t.hp,'坠入断崖',0,true);
           log(t.name+' 被风推下断崖');
           feedback({kind:'fall',text:t.name+' 被推下断崖',unitId:t.id,pos:hit.from,color:'#ff8f63'});
-        }
+        } else if (hit.raw) applyHit(t,hit.raw,s.name || s.element || '普攻');
         if (hit.direct) {
           clearStatus(t,'exposed');
           if (t.hp && s.id==='voltmark') setStatus(t,'exposed',1);
@@ -780,7 +825,7 @@ export function createTacticalBattle({
     const b=at(target), d=distance(a,b);
     const obstructed=blocked(a,b);
     const kind=enemy.stunned?'stunned':d>range?'approach':obstructed?'blocked':'attack';
-    const raw=directDamage(enemy,target,{damage:Number(enemy.atk??18)}).damage;
+    const raw=directDamage(enemy,target,{damage:Number(enemy.atk??18),range}).damage;
     const incoming=kind==='attack'?reduced(target,raw):0;
     const guarded=targets.some(u=>u.bondMethod==='救助' && distance(at(u),b)===1)?Math.min(incoming,8):0;
     const damage=Math.max(0,incoming-guarded-target.shield);
@@ -936,7 +981,7 @@ export function createTacticalBattle({
     state.terrain.clear();
     state.units.length=0;
     state.logs.length=0;
-    const origin=cell(player?.position || {x:0,z:0});
+    const origin=levelId==='final'?{x:11,z:5}:cell(player?.position || {x:0,z:0});
     Object.assign(bounds,{minX:origin.x-8,maxX:origin.x+8,minZ:origin.z-6,maxZ:origin.z+6});
     const preset=config.positions||positions;
     const allies=config.party||party, foes=config.enemies||enemies;

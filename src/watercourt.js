@@ -1,0 +1,253 @@
+import * as T from 'three'
+
+// The distant valley is a four-sided cyclorama. All playable ground, foliage,
+// shadows and water are in world space and stay put as the camera orbits.
+export function createCourt(world, high, steps) {
+ const group=new T.Group()
+ world.add(group)
+ const tex=name=>{
+  const t=new T.TextureLoader().load(new URL('../assets/'+name+'.webp',import.meta.url).href)
+  t.colorSpace=T.SRGBColorSpace;t.anisotropy=8
+  return t
+ }
+ const vista=tex('court'),moss=tex('moss')
+ moss.wrapS=moss.wrapT=T.RepeatWrapping
+ let seed=3271
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ function mesh(g,m,x,y,z,parent=group){
+  const o=new T.Mesh(g,m);o.position.set(x,y,z);parent.add(o);return o
+ }
+ const woods=tex('forest')
+ // Blend the painting into the surrounding forest near the two corners.
+ const forest=new T.MeshBasicMaterial({map:woods,side:T.DoubleSide,toneMapped:false})
+ const wall=new T.ShaderMaterial({
+  uniforms:{vista:{value:vista},woods:{value:woods}},side:T.DoubleSide,
+  vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying vec2 v;uniform sampler2D vista,woods;
+  void main(){
+   float d=min(v.x,1.-v.x);
+   vec3 tree=texture2D(woods,vec2(1.-v.x,v.y)).rgb;
+   vec3 valley=texture2D(vista,v).rgb;
+   float k=smoothstep(.005,.11,d+.032*(tree.g-.22));
+   gl_FragColor=vec4(mix(tree,valley,k),1.);
+   #include <colorspace_fragment>
+  }`})
+ for(let i=0;i<4;i++){
+  const a=i*Math.PI/2
+  const panel=mesh(new T.PlaneGeometry(32,9.32),i?forest:wall,11-Math.sin(a)*16,4.56,6-Math.cos(a)*16)
+  panel.rotation.y=a
+  if(i===2)panel.scale.x=-1
+ }
+ const stone=(color,scale=.23)=>{
+  const m=new T.MeshStandardMaterial({map:moss,bumpMap:moss,bumpScale:.09,roughness:.84,color})
+  m.onBeforeCompile=s=>{
+   s.vertexShader=s.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+    vec4 coord = vec4(position,1.);
+    #ifdef USE_INSTANCING
+     coord=instanceMatrix*coord;
+    #endif
+    vec3 pos=(modelMatrix*coord).xyz;
+    vMapUv=(pos.xz+pos.y*vec2(.63,.87))*${scale.toFixed(3)};
+    vBumpMapUv=vMapUv;`)
+  }
+  m.customProgramCacheKey=()=>String(scale)
+  return m
+ }
+ const rock=stone('#c5d6c8',.32),ground=stone('#d1e4dd'),step=stone('#abd5bc',.36)
+ const floor=mesh(new T.PlaneGeometry(28,28,140,140),ground,11,-.02,6)
+ const positions=floor.geometry.attributes.position
+ for(let i=0;i<positions.count;i++)positions.setZ(i,(rand()-.5)*.037)
+ floor.geometry.computeVertexNormals();floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
+ const original=high.material,stepOriginal=steps.children.map(c=>c.material)
+ const rubble=new T.IcosahedronGeometry(1,3)
+ const p=rubble.attributes.position
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+  const r=1+.12*Math.sin(x*4+y*6)*Math.cos(z*4)+.05*Math.cos(x*12-z*9)
+  p.setXYZ(i,x*r,Math.sign(y)*Math.pow(Math.abs(y),.76)*r,z*r)
+ }
+ rubble.computeVertexNormals()
+ const dummy=new T.Object3D(),boulders=[]
+ for(let i=0;i<260;i++){
+  const a=rand()*6.283, r=10+rand()*2
+  boulders.push([11+Math.sin(a)*r,-.42,5+Math.cos(a)*r,1+rand()*1.4,.49+rand()**2*(Math.cos(a)<-.6?.5:1.5),1.5])
+ }
+ const plants=[],colors=[],indices=[]
+ function leaf(a,b,c,d,color){
+  const n=plants.length/3
+  plants.push(...a,...b,...c,...d)
+  indices.push(n,n+1,n+2,n,n+2,n+3)
+  const v=new T.Color(color)
+  for(const f of [.42,.85,1.3,.72])colors.push(v.r*f,v.g*f,v.b*f)
+ }
+ function fern(x,y,z,s){
+  for(let j=0;j<9;j++){
+   const a=j*2.4+rand(),dx=Math.cos(a)*s,dz=Math.sin(a)*s,h=.38+rand()*.54
+   const at=(t,w=0)=>[x+dx*t-dz*w,y+s*h*(1.73*t-1.26*t*t),z+dz*t+dx*w]
+   leaf(at(0),at(.4,.013),at(1),at(.5,-.013),0xa8bb5e)
+   for(let k=1;k<10;k++){
+    const t=k*.09,w=.154*Math.sin(t*3.14)
+    for(const f of [-1,1])leaf(at(t),at(t+.02,w*f*.6),at(t+.13,w*f),at(t+.068),j%3?0x82b442:0x498352)
+   }
+  }
+ }
+ for(let i=0;i<140;i++){
+  const a=rand()*6.28,r=7+rand()*3
+  fern(11+Math.sin(a)*r,0,5+Math.cos(a)*r,.35+rand()*.95)
+ }
+ for(const [x,z] of [[7.4,8],[7.2,7],[8,8.7],[12.9,9.4],[13.3,9.5],[8.7,10],[14.8,7.1],[14.6,7],[16.1,2],[6,2],[7.4,6],[10.7,6.2],[12,1.5],[11.4,1.4]]){
+  fern(x,0,z,.35+rand()*.4)
+  for(let j=0;j<9;j++){
+   const X=x+rand()-.5,Z=z+rand()-.5,r=.04+rand()*.17
+   boulders.push([X,0,Z,r,r*.62,r*.8])
+   const h=rand()*.25+.16
+   leaf([X,0,Z],[X+.012,h*.5,Z],[X,h,Z],[X-.01,h*.4,Z],0x739335)
+   for(let k=0;k<5;k++){
+    const dx=.055*Math.cos(k*1.26),dz=.055*Math.sin(k*1.26)
+    leaf([X,h,Z],[X+dx*.6+dz*.46,h+.02,Z+dz*.6-dx*.46],[X+dx,h+.037,Z+dz],[X+dx*.6-dz*.46,h+.02,Z+dz*.6+dx*.46],j%2?0xd6b3ff:0xffde75)
+   }
+  }
+ }
+ for(let i=0;i<160;i++){
+  const x=4+rand()*13,z=rand()*11,s=.018+rand()*.066
+  boulders.push([x,0,z,s,s*.41,s*.72])
+  leaf([x,.02,z],[x+.06,.024,z+.08],[x+.16,.03,z+.1],[x+.1,.026,z+.02],i%2?0xcc842f:0xc1a144)
+ }
+ for(let i=0;i<55;i++){
+  const z=rand()*3+5,x=rand()*3+11.75,r=.055+rand()**3*.24
+  boulders.push([x,-.008,z,r,r*.62,r*.75])
+ }
+ const stones=new T.InstancedMesh(rubble,rock,boulders.length)
+ boulders.forEach(([x,y,z,w,h,d],i)=>{
+  dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.y=rand()*6;dummy.updateMatrix();stones.setMatrixAt(i,dummy.matrix)
+ })
+ stones.castShadow=stones.receiveShadow=true;group.add(stones)
+ const leaves=new T.BufferGeometry()
+ leaves.setAttribute('position',new T.Float32BufferAttribute(plants,3))
+ leaves.setAttribute('color',new T.Float32BufferAttribute(colors,3));leaves.setIndex(indices);leaves.computeVertexNormals()
+ mesh(leaves,new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true,emissive:0x101805}),0,0,0).receiveShadow=true
+
+ // World-space water. The mask packs wet, frozen and chasm cells. Smooth the
+ // shoreline only near a transition so adjoining tiles have no internal seams.
+ // Shafts above the far bank taper off toward the waterline.
+ const rays=new T.ShaderMaterial({
+  transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,
+  vertexShader:`varying vec2 q;void main(){q=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying vec2 q; void main(){
+   float x=q.x-.42*q.y-.23;
+   float light=exp(-x*x*26.)*(.7+.14*sin(x*117.)+.2*sin(x*48.)+.09*cos(x*366.));
+   gl_FragColor=vec4(1.,.71,.32,light*.28*sin(3.14159*q.y));
+  }`})
+ mesh(new T.PlaneGeometry(9,7),rays,15,3.51,.25)
+ const dust=[]
+ for(let i=0;i<160;i++)dust.push(4+rand()*15,.16+rand()*4,rand()*9)
+ const dustGeo=new T.BufferGeometry()
+ dustGeo.setAttribute('position',new T.Float32BufferAttribute(dust,3))
+ const pollen=new T.Points(dustGeo,new T.PointsMaterial({color:0xffe39c,size:.027,transparent:true,opacity:.78,depthWrite:false}))
+ group.add(pollen)
+ const data=new Uint8Array(32*32*4),mask=new T.DataTexture(data,32,32)
+ mask.magFilter=mask.minFilter=T.LinearFilter
+ const pool=new T.ShaderMaterial({
+  uniforms:{mask:{value:mask},vista:{value:vista},time:{value:0},moss:{value:moss}},
+  vertexShader:`varying vec3 wp;
+   void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
+  fragmentShader:`
+  varying vec3 wp;uniform float time;uniform sampler2D mask,vista,moss;
+  void main(){
+   vec2 p=wp.xz;
+   float t=time*.7;
+   float n=texture2D(moss,p*.43).r;
+   vec3 bank=texture2D(mask,(p+vec2(4.5,10.5))/32.).rgb;
+   float edge=max(bank.r,bank.g)+.22*min(bank.r,bank.g)+n*.45;
+   if(bank.b>.47){gl_FragColor=vec4(vec3(.011,.026,.034)*(.1+n*4.+(1.-bank.b)*3.),1.);}
+   else{
+    if(edge<.51)discard;
+    vec3 look=normalize(cameraPosition-wp);
+    vec2 ripple=texture2D(moss,vec2(p.x*.18,p.y*.92)+vec2(.04,-.11)*t).rg-.16;
+    float wave=sin(p.y*22.+t*2.+sin(p.x*6.+t)+ripple.r*5.);
+    vec2 uv=vec2(.5-look.x*.6,look.y*.74)+ripple*.28+wave*.017;
+    vec3 refl=texture2D(vista,clamp(uv,.01,.99)).rgb;
+    vec3 water=mix(vec3(.008,.104,.136)+n*vec3(.24,.47,.42),refl,.23+.45*pow(1.-look.y,2.));
+    water+=vec3(.8,.93,1.0)*smoothstep(.85,1.,wave)*smoothstep(.14,.46,ripple.x);
+    water+=vec3(.24,.52,.48)*(1.-smoothstep(.51,.64,edge));
+    vec3 ice=vec3(.20,.66,.84)+.25*n+.34*(1.-smoothstep(.02,.046,n));
+    gl_FragColor=vec4(mix(water,ice,smoothstep(.25,.7,bank.g)),1.);
+   }
+   #include <colorspace_fragment>
+  }`})
+ const water=mesh(new T.PlaneGeometry(26,24),pool,11,.045,5)
+ water.rotation.x=-Math.PI/2
+ const bark=stone('#a1715a',.5),thorn=new T.ConeGeometry(.046,.22,8)
+ const vines=new T.Group()
+ for(let i=0;i<5;i++){
+  const curve=new T.CatmullRomCurve3(Array.from({length:10},(_,k)=>{
+   const a=i*1.3+k*.37
+   return new T.Vector3(Math.cos(a)*(.38+.1*Math.sin(k)),k*.129,Math.sin(a)*.46)
+  }))
+  mesh(new T.TubeGeometry(curve,36,.048,7),bark,0,0,0,vines).castShadow=true
+  for(let j=1;j<6;j++){
+   const v=curve.getPoint(j/6)
+   const q=mesh(thorn,bark,v.x*1.14,v.y+.04,v.z*1.14,vines)
+   q.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),new T.Vector3(v.x,.3,v.z).normalize())
+  }
+ }
+ const plank=new T.BoxGeometry(.97,.15,.215)
+ const blades=new T.BufferGeometry(),grass=[]
+ for(let i=0;i<160;i++){
+  const x=rand()-.5,z=rand()-.5
+  grass.push(x-.047,0,z,x+.047,0,z,x+(rand()-.5)*.31,.17+rand()*.49,z+.15)
+ }
+ blades.setAttribute('position',new T.Float32BufferAttribute(grass,3));blades.computeVertexNormals()
+ const straw=new T.MeshLambertMaterial({color:'#94a645',side:T.DoubleSide})
+ const patch=new T.Group();group.add(patch)
+ const flame=new T.ShaderMaterial({
+  uniforms:pool.uniforms,transparent:true,depthWrite:false,side:T.DoubleSide,
+  vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying vec2 v;uniform sampler2D moss;uniform float time;
+   void main(){
+    float h=1.-v.y, n=texture2D(moss,v*vec2(.7,.5)-vec2(0.,time*.84)).r;
+    float a=h*.93+n*.95-abs(v.x-.5)*1.21;
+    gl_FragColor=vec4(1.,clamp(a*a,.12,.95),.09,smoothstep(.35,.65,a)*h*1.55);
+   }`})
+ const fire=new T.PlaneGeometry(1.12,1.18)
+ function sync(f,heightAt){
+  data.fill(0);patch.clear()
+  for(const [key,t] of f.cells){
+   const [x,z]=key.split(',').map(Number)
+   if(x<2||x>20||z< -2||z>12)continue
+   const y=heightAt(x,z)
+   if(['water','river','ice','gap'].includes(t))data[((z+10)*32+x+4)*4+(t==='ice'?1:t==='gap'?2:0)]=255
+   if(t==='rock'){
+    const o=mesh(rubble,rock,x,y+.32,z,patch);o.scale.set(.62,.73,.63);o.castShadow=true
+   }
+   if(t==='plank')for(let i=0;i<4;i++)mesh(plank,bark,x,.105,z+(i-1.5)*.24,patch).rotation.y=i*.008
+   if(t==='vine'){const o=vines.clone();o.position.set(x,y,z);patch.add(o)}
+   if(t==='vegetation')mesh(blades,straw,x,y,z,patch)
+   if(t==='fire')for(let i=0;i<3;i++)mesh(fire,flame,x,y+.57,z,patch).rotation.y=i*1.047
+  }
+  mask.needsUpdate=true
+ }
+ // Inlaid bronze and a luminous helix echo the carved gate across the pool.
+ function carve(actor,h){
+  actor.clear()
+  const metal=new T.MeshStandardMaterial({color:'#b89254',metalness:.47,roughness:.36})
+  const rune=new T.MeshBasicMaterial({color:'#8fffee'})
+  const core=new T.LatheGeometry([[.51,0],[.52,.1],[.41,.16],[.39,.25],[.33,.33],[.29,.76],[.33,.82],[.36,.88],[.34,.96],[0,1]].map(([x,y])=>new T.Vector2(x,y*h)),10)
+  const slab=mesh(core,step,0,0,0,actor)
+  slab.castShadow=true
+  for(const [r,y] of [[.415,.18],[.385,.25],[.333,.82],[.36,.9]]){
+   mesh(new T.TorusGeometry(r,.019,6,24),metal,0,h*y,0,actor).rotation.x=Math.PI/2
+  }
+  const curve=new T.CatmullRomCurve3(Array.from({length:75},(_,i)=>{
+   const a=i*.182,r=.022+i*.00282
+   return new T.Vector3(Math.cos(a)*r,h*.58+Math.sin(a)*r,.334)
+  }))
+  mesh(new T.TubeGeometry(curve,80,.014,6),rune,0,0,0,actor)
+  mesh(new T.TorusGeometry(.249,.023,8,24),metal,0,h*.58,.263,actor)
+  actor.rotation.z=h>1?-.19:.18
+ }
+ return {sync,group,carve,enable(value){
+   group.visible=value;high.material=value?step:original
+   steps.children.forEach((o,i)=>o.material=value?step:stepOriginal[i])
+  },update(time){pool.uniforms.time.value=time;pollen.position.set(.22*Math.sin(time*.28),.18*Math.cos(time*.43),.16*Math.sin(time*.57))}}
+}

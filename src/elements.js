@@ -156,13 +156,13 @@ export function createField(seed = {}) {
   field.react = function react(element, a, b, units = [], preview = false, options = {}) {
     const { inBounds = anywhere, occupied = [], evolved = false } = options;
     const caster = point(a), target = point(b), origin = key(target.x, target.z);
-    if (!inBounds(target.x, target.z)) return { hits: [], text: '目标超出范围。' };
+    if (!inBounds(target.x, target.z)) return { hits: [], cells: [], conduction: [], text: '目标超出范围。' };
     const enemies = units.map(unit => ({ id: unit.id, ...point(unit) }));
     const taken = new Set([...occupied, ...enemies, caster].map(u => key(u.x, u.z)));
     const area = radius => radiusCells(target, radius, inBounds);
     const move = options.skillKey || options.skillId;
     const terrain = cell => field.cells.get(cell) || '';
-    const footprint = [];
+    const footprint = [], conduction = [];
     const write = (cell, value, turns = 3) => {
       const [x,z] = coords(cell);
       footprint.push({x,z,value});
@@ -186,6 +186,9 @@ export function createField(seed = {}) {
       // A Set iterator visits additions in insertion order, without duplicate cells.
       for (const cell of connected) {
         const [x, z] = coords(cell);
+        // Record only the actual water circuit, before adding any dry bank
+        // hit by an upgraded storm net. The order starts at the target.
+        conduction.push({x,z});
         for (const [nx, nz] of [[x+1,z], [x-1,z], [x,z+1], [x,z-1]]) {
           const next = key(nx, nz);
           if (inBounds(nx, nz) && onWater(terrain(next))) connected.add(next);
@@ -224,7 +227,7 @@ export function createField(seed = {}) {
       text = burning.length ? `点燃 ${burning.length} 格地面，持续 ${turns} 回合。` : '附近没有可点燃的地面。';
     } else if (element === '风') {
       const dx = target.x - caster.x, dz = target.z - caster.z;
-      if (!dx && !dz) return { hits: [], text: '请指定风向。' };
+      if (!dx && !dz) return { hits: [], cells: [], conduction, text: '请指定风向。' };
       const pull = move === 'gustpull';
       const direction = pull ? -1 : 1;
       const sx = Math.abs(dx) >= Math.abs(dz) ? direction*Math.sign(dx) : 0;
@@ -233,21 +236,25 @@ export function createField(seed = {}) {
       const victim = enemies.find(u => key(u.x, u.z) === origin);
       const path = [origin];
       let { x, z } = target;
-      let fall = false;
+      let fall = false, dropDamage = 0;
       if (victim) {
         for (let step = 0; step < power; step++) {
           const nx = x + sx, nz = z + sz;
-          // A gap is a real hazard. Wind can push a unit onto its edge even
-          // though ordinary movement cannot enter it, creating a visible
-          // positional consequence instead of silently stopping the gust.
-          if (options.allowFall && (!inBounds(nx, nz) || field.get(nx, nz) === 'gap')) {
+          // Only a visible gap is fatal. The edge of the camera's encounter
+          // rectangle must never act as an invisible cliff.
+          if (!inBounds(nx, nz)) break;
+          if (options.allowFall && field.get(nx, nz) === 'gap') {
             fall = true;
             x = nx;
             z = nz;
             path.push(key(x, z));
             break;
           }
-          if (!inBounds(nx, nz) || !field.walk(nx, nz) || taken.has(key(nx, nz))) break;
+          if (!field.walk(nx, nz) || taken.has(key(nx, nz))) break;
+          if (options.heightAt) {
+            const drop = options.heightAt(x,z) - options.heightAt(nx,nz);
+            if (drop >= .3) dropDamage += Math.round(drop * 40);
+          }
           x = nx;
           z = nz;
           path.push(key(x, z));
@@ -274,9 +281,10 @@ export function createField(seed = {}) {
       }
       if (victim) {
         const hit = { id: victim.id, x, z,
-          damage: fall ? Math.max(35, Number(options.fallDamage || 60)) : (path.some(cell => flames.has(cell)) ? 35 : 0),
+          damage: fall ? 0 : dropDamage + (path.some(cell => flames.has(cell)) ? 35 : 0),
           stun: false };
         if (fall) hit.fall = true;
+        else if (dropDamage) hit.dropDamage = dropDamage;
         hits.push(hit);
       }
       for (const enemy of enemies) {
@@ -284,7 +292,8 @@ export function createField(seed = {}) {
       }
       for (const cell of flames) write(cell, 'fire');
       if (victim) text = path.length > 1 ? `${pull?'拉近':'击退'} ${path.length - 1} 格。` : '目标无法继续移动。';
-      if (flames.size) text += `火势顺风蔓延，波及 ${hits.filter(h => h.damage).length} 个敌人。`;
+      if (dropDamage && !fall) text += `跌落 +${dropDamage}。`;
+      if (flames.size) text += `火势顺风蔓延，波及 ${hits.filter(h => h.damage > (h.dropDamage || 0)).length} 个敌人。`;
       if (!text) text = '风向上没有敌人或火源。';
     } else if (element === '岩' && options.skillId === 'quake') {
       if (move === 'faultring') {
@@ -313,7 +322,7 @@ export function createField(seed = {}) {
         text = (old === 'fire' ? '扑灭火焰。' : '') + `岩石掩体可挡下 ${charges} 次远程攻击。`;
       } else text = '这里无法建立掩体。';
     } else text = '没有发生元素反应。';
-    return { hits, text, cells:footprint };
+    return { hits, text, cells:footprint, conduction };
   };
   return field;
 }

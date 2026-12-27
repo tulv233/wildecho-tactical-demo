@@ -40,6 +40,19 @@ test('water extinguishes fire and conducts lightning only along connected water'
   assert.equal(f.get(3, 0), 'river');
 });
 
+test('Lightning previews exclude the storm net fringe and disconnected pools', () => {
+  const f=createField({'1,0':'water','2,0':'river','2,1':'water','2,3':'water'});
+  const args=['雷',p(0),p(1),[enemy('bank',2,2),enemy('pool',2,3)]];
+  const options={skillKey:'stormnet'};
+  const before=snapshot(f);
+  const plan=f.react(...args,true,options);
+  assert.deepEqual(plan.conduction,[p(1),p(2),p(2,1)]);
+  assert.deepEqual(plan.hits.map(h=>h.id),['bank']);
+  assert.deepEqual(f.react(...args,false,options),plan);
+  assert.deepEqual(snapshot(f),before);
+  assert.deepEqual(f.react(...args,true,{inBounds:x=>x<2}).conduction,[p(1)]);
+});
+
 test('ice bridge is traversable, cuts conduction and does not hit units', () => {
   const f = createField({ '1,0': 'river', '2,0': 'water', '5,0': 'river' });
   const units = [enemy('guard', 0, 1)];

@@ -12,14 +12,96 @@ const hero={id:'hero',name:'焰芽',type:'火',hp:100,maxHp:100,atk:20,skills:[]
 const enemy={id:'enemy',name:'棘牙兽',type:'敌',hp:100,maxHp:100,atk:15,range:6}
 const attack=(element,id='cast')=>({id,element,cost:1,range:6,damage:10})
 
-function start({terrain={}, party=[hero], enemyPos=[2,0], seals=[], onEnd}={}) {
+function start({terrain={}, party=[hero], enemyPos=[2,0], seals=[], onEnd, heightAt}={}) {
   const field=createField(terrain)
+  const scene=new T.Scene()
   const battle=createTacticalBattle({
-    THREE:T,scene:new T.Scene(),field,party,enemies:[enemy],seals,onEnd,
+    THREE:T,scene,field,party,enemies:[enemy],seals,onEnd,heightAt,
     positions:{party:party.map((_,i)=>[0,i]),enemies:[enemyPos]}
   })
-  return {field,battle,foe:battle.state.units.at(-1),lead:battle.state.units[0]}
+  return {scene,field,battle,foe:battle.state.units.at(-1),lead:battle.state.units[0]}
 }
+
+test('Water circuits follow bends, terminate at ice, and clear when aiming changes',()=>{
+  const {field,battle,foe,scene}=start({enemyPos:[3,1],terrain:{
+    '1,0':'water','1,1':'river','2,1':'water','3,1':'water','2,0':'rock','3,0':'water'
+  }})
+  const bolt=attack('雷')
+  const before=field.version
+  const plan=battle.check(bolt,at(1))
+  assert.deepEqual(plan.reaction.conduction,[at(1),at(1,1),at(2,1),at(3,1),at(3)])
+  assert.deepEqual(plan.reaction.cells,[])
+  assert.equal(plan.damage,30)
+  assert.equal(field.version,before)
+  const circuit=scene.getObjectByName('water-circuit')
+  assert.ok(circuit.visible)
+  assert.ok(circuit.geometry.drawRange.count>0)
+  battle.check(null,at(-1))
+  assert.equal(circuit.visible,false)
+  battle.setTerrain(at(2,1),'ice')
+  const cut=battle.check(bolt,at(1))
+  assert.deepEqual(cut.reaction.conduction,[at(1),at(1,1)])
+  assert.equal(cut.damage,0)
+  battle.setTerrain(at(2,1),'water')
+  battle.useSkill(bolt,at(1))
+  assert.equal(foe.hp,100-plan.damage)
+  assert.equal(circuit.visible,false)
+  assert.ok(scene.getObjectsByProperty('name','water-circuit').some(line=>line.visible && line.userData.kind==='circuit'))
+  battle.update(.7)
+  assert.equal(scene.getObjectsByProperty('name','water-circuit').length,1)
+  battle.finish(false)
+  assert.equal(scene.children.length,0)
+})
+
+test('Enemy ranged attacks respect brush and rock edges, including in the threat preview',()=>{
+  for(const [terrain,x,expected] of [[{'0,0':'vegetation'},3,12],[{'0,1':'rock'},3,14],[{'0,0':'vegetation'},1,15]]){
+    const {battle,lead}=start({terrain,enemyPos:[x,0]})
+    assert.equal(battle.getThreats()[0].damage,expected)
+    battle.endTurn()
+    assert.equal(lead.hp,100-expected)
+    battle.finish(false)
+  }
+})
+
+test('Shallows, flames, plank elevation and ice affect actual movement and markers equally',()=>{
+  for (const [tile,type,range] of [['','火',4],['water','火',3],['fire','火',3],['plank','火',5],['ice','冰',6],['ice','火',4]]) {
+    const {battle}=start({terrain:{'0,0':tile},party:[{...hero,type}],heightAt:()=>tile==='plank'?.18:0})
+    assert.equal(Math.max(...battle.getPreview().cells.map(p=>p.d)),range)
+    assert.equal(battle.moveTo(at(-range-1)),false)
+    assert.equal(battle.moveTo(at(-range)),true)
+    assert.equal(battle.state.ap,3)
+    battle.finish(false)
+  }
+})
+
+test('Wind past a ledge deals impact, wind through a gap kills, invisible bounds only stop motion',()=>{
+  const wind=attack('风')
+  const {battle,foe}=start({heightAt:x=>x===2?.44:0,terrain:{'4,0':'fire'}})
+  const plan=battle.check(wind,at(2))
+  assert.equal(plan.reaction.hits[0].dropDamage,18)
+  assert.equal(plan.reaction.hits[0].damage,53)
+  assert.ok(battle.useSkill(wind,at(2)))
+  assert.equal(foe.hp,100-plan.damage)
+  assert.equal(battle.getFeedbackHistory().find(f=>f.kind==='reaction').fireDamage,35)
+  battle.finish(false)
+  const abyss=start({terrain:{'4,0':'gap'}})
+  abyss.foe.hp=300
+  abyss.foe.shield=99
+  abyss.foe.bonuses.armor=25
+  const fall=abyss.battle.check(wind,at(2))
+  assert.equal(fall.damage,300)
+  assert.equal(fall.hits[0].lethal,true)
+  assert.ok(abyss.battle.useSkill(wind,at(2)))
+  assert.equal(abyss.foe.hp,0)
+  assert.equal(abyss.battle.getFeedbackHistory().find(f=>f.kind==='defeat').damage,300)
+  const edge=start({enemyPos:[7,0]})
+  const gust={...wind,range:8}
+  assert.equal(edge.battle.check(gust,at(7)).hits[0].fall,undefined)
+  assert.ok(edge.battle.useSkill(gust,at(7)))
+  assert.equal(edge.foe.mesh.position.x,8)
+  assert.equal(edge.foe.hp,90)
+  edge.battle.finish(false)
+})
 
 test('Fire redirects an attack to nearby water and enables a follow-up lightning strike',()=>{
   const {battle,foe,lead}=start({terrain:{'2,0':'fire','4,0':'water'}})

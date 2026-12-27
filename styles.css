@@ -159,3 +159,34 @@ button{color:inherit}
  .modal-actions:has([data-recruit-method]) #observeWild{grid-column:span 2}
  .modal-actions:has([data-recruit-method]) .btn{padding:9px 3px}
 }
+
+/* Watercourt • keep the landscape visible while exploring */
+.court .hud{padding:20px 24px;background:linear-gradient(#071d29aa,transparent);height:105px;justify-content:start}
+.court .brand,.court .progress,.court .hud-stats,.court .eyebrow{display:none}
+.court .quest{margin:0;min-width:0;text-align:left;text-shadow:0 1px 4px #061719}
+.court #questText{font:600 16px Georgia,"Songti SC","SimSun",serif;letter-spacing:2px;color:#fff0c8}
+.court:not(.fighting) .level-menu-button{top:13px;right:16px;background:#10212b9e;border:1px solid #e1c48685;color:#ffefd1}
+.court .roster{align-items:center;gap:6px;width:auto}
+.court .creature-card{background:linear-gradient(#0d202650,#101c24e0);border-radius:44% 44% 8px 8px;width:62px;padding:4px;border-color:#cfcec05c}
+.court .creature-card.active{border-color:#ffe5a3}
+.court .creature-top{justify-content:center;gap:0}
+.court .creature-top img{width:46px;height:46px}
+.court .creature-top b,.court .creature-type,.court .creature-moves,.court .bond-line,.court .creature-level{display:none}
+.court .roster .mini-bar{display:block;height:3px;margin:4px}
+.court #editTeam,.court #nearInteract{border:1px solid #d2b57f8c;border-radius:6px;background:#0b1e23ca;font-size:12px;color:#ffebba}
+.court .interaction{min-width:0;background:none;box-shadow:none;border:0;padding:0;bottom:26px}
+#castBar{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:9px;border-radius:12px;background:#091c22e8;padding:8px;z-index:12;max-width:96vw;color:#edf3e9;font-size:12px}
+#castBar.hidden,.casting .mobile-controls{display:none}
+#castBar .btn{white-space:nowrap;padding:10px 15px}
+#castText{max-width:180px}
+.casting canvas{cursor:crosshair}
+@media(pointer:coarse),(max-width:840px){
+ .court .roster{left:12px;top:58px;bottom:auto;transform:none}
+ .court .creature-card{width:46px}
+ .court .creature-top img{width:34px;height:34px}
+ .court .interaction{bottom:116px}
+ #castBar{width:max-content;flex-wrap:wrap;bottom:10px}
+ #castBar .btn{padding:9px}
+ #castText{max-width:90px}
+}
+

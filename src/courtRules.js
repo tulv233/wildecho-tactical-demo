@@ -1,0 +1,90 @@
+import {seedRuins} from './fieldAbilities.js'
+export const courtBounds=(x,z)=>x>=3&&x<=19&&z>=-1&&z<=11
+export const guards=[{x:11,z:3},{x:14,z:3},{x:9,z:2}]
+export const captive={x:12,z:1}
+const bridge=[[13,1],[14,1],[14,2],[15,2],[15,3],[15,4]]
+export function prepareCourt(field,route){
+ for(let x=3;x<=19;x++){
+  if(x<8)field.set(x,4,'river')
+  if(x>=9&&x<=11)field.set(x,4,'water')
+  if(x>13)field.set(x,4,'gap')
+ }
+ for(const [x,z] of [[7,5],[6,5],[5,5],[5,6],[8,3],[9,2],[10,2],[11,2],[13,2],[14,6],[15,6],[16,6],[16,7],[6,1]])field.set(x,z,'vegetation')
+ for(const [x,z] of [[6,6],[16,5],[17,2],[7,0]])field.set(x,z,'rock')
+ // The shallows are walkable but conductive. The western deep channel
+ // remains impassable to foot traffic until frozen.
+ for(const [z,left,right] of [[5,9,14],[6,11,14],[7,12,15],[8,13,15],[5,5,7],[3,6,7],[2,5,6],[3,11,11]]){
+  for(let x=left;x<=right;x++)if(!field.get(x,z))field.set(x,z,'water')
+ }
+ seedRuins(field,route)
+ if(route==='搬石架桥')field.set(8,4,'water')
+}
+// Run after either a field cast or a tactical action. An ice bridge is a
+// route in its own right. A flooded conductor can be struck from upstream.
+export function reconcileCourt(field,paths){
+ if(field.walk(12,4)&&field.walk(12,3))paths.add('rootgate')
+ if(!paths.has('boulder')&&field.get(8,4)!=='rock'){
+  if(!field.get(8,4))field.set(8,4,'water')
+  paths.add('boulder')
+ }
+ if(field.get(15,2)==='plank')paths.add('rune')
+ for(let x=3;x<=7;x++)if(field.get(x,4)==='ice')paths.add('frost')
+}
+export function connectDial(field,element,target,reaction,preview){
+ if(element!=='雷'||field.get(15,2)==='plank')return false
+ if(![target,...(reaction.conduction||[])].some(p=>p.x===15&&p.z===2))return false
+ reaction.cells??=[]
+ for(const [x,z] of bridge){
+  reaction.cells.push({x,z,value:'plank'})
+  if(!preview)field.set(x,z,'plank')
+ }
+ return true
+}
+export function castInCourt(field,option,from,to,preview=false){
+ const target={x:Math.round(to.x),z:Math.round(to.z)}
+ if(!courtBounds(target.x,target.z)||Math.hypot(from.x-target.x,from.z-target.z)>7.5)return null
+ const reaction=field.react(option.type,from,target,[],preview,{occupied:[...guards,captive],inBounds:courtBounds,evolved:!!option.c.evolved,skillKey:option.move?.key})
+ // Aim a gust at the far bank to ride it. A gust carrying a flame
+ // still resolves as a fire trail. Neither dry-ground steps nor occupied
+ // landings may be used as free teleports.
+ if(option.type==='风'&&!reaction.cells?.length&&field.walk(target.x,target.z)&&
+    !guardedAt(field,target.x,target.z)&&field.get(target.x,target.z)!=='fire'&&
+    !field.blocker(from,target)&&Math.hypot(target.x-from.x,target.z-from.z)<=5.5){
+  const line=Array.from({length:12},(_,i)=>field.get(from.x+(target.x-from.x)*i/12,from.z+(target.z-from.z)*i/12))
+  if(line.some(t=>t==='gap'||t==='river')){
+   reaction.landing=target
+   reaction.cells=[{...target,value:'landing'}]
+  }
+ }
+ connectDial(field,option.type,target,reaction,preview)
+ return reaction
+}
+export const hasFlank=paths=>['rootgate','boulder','rune','frost','highwatch','glide'].some(p=>paths.has(p))
+
+
+// Use the same four-way steps as tactical movement. Route clicks avoid flames
+// and the sentries' reach. Manual steering can still enter a hazard.
+export function guardedAt(field,x,z){
+ // The ruined wall screens the two flanks from the forward sentries.
+ const u=Math.round(x),v=Math.round(z)
+ if(v<=4&&((u===8&&field.walk(8,4))||(u===12&&field.walk(12,4))||(u===15&&field.get(15,4)==='plank')))return false
+ return guards.some(g=>Math.hypot(u-g.x,v-g.z)<1.42)
+}
+export function courtPath(field,from,to,guarded=true,near=false){
+ const start={x:Math.round(from.x),z:Math.round(from.z)}
+ const dest={x:Math.round(to.x),z:Math.round(to.z)}
+ const todo=[{...start,steps:[]}],seen=new Set([start.x+','+start.z])
+ for(const {x,z,steps} of todo){
+  if(Math.abs(dest.x-x)+Math.abs(dest.z-z)<=(near?1:0))return steps
+  for(const [dx,dz] of [[0,-1],[-1,0],[1,0],[0,1]]){
+   const next={x:x+dx,z:z+dz},id=next.x+','+next.z
+   if(!courtBounds(next.x,next.z)||seen.has(id))continue
+   seen.add(id)
+   if(!field.walk(next.x,next.z)||field.get(next.x,next.z)==='fire')continue
+   if(guarded&&guardedAt(field,next.x,next.z))continue
+   todo.push({...next,steps:[...steps,next]})
+  }
+ }
+ return null
+}
+
