@@ -46,6 +46,17 @@ test('A river valley crossing changes terrain in the rescue encounter', () => {
   assert.equal(ruins('烧藤放桥').get(11,2), 'fire')
 })
 
+test('Rescue landmarks are real blocked terrain before their route is opened', () => {
+  const f = createField()
+  seedRuins(f, '')
+  for (const cell of ['12,4', '13,4', '12,3']) assert.equal(f.get(...cell.split(',').map(Number)), 'vine')
+  assert.equal(f.get(8,4), 'rock')
+  assert.equal(f.get(13,1), 'gap')
+  assert.equal(f.get(15,3), 'gap')
+  for (const cell of ['12,4', '13,4', '12,3']) assert.equal(f.walk(...cell.split(',').map(Number)), false)
+  assert.equal(f.walk(8,4), false)
+})
+
 test('Preview highlights the cells actually changed without editing terrain', () => {
   for (const type of ['水','火','冰','岩']) {
     const f = createField({'3,1':'river','3,-1':'vegetation'})
