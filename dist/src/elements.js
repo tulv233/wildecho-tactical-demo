@@ -122,9 +122,12 @@ export function createField(seed = {}) {
     const area = radius => radiusCells(target, radius, inBounds);
     const move = options.skillKey || options.skillId;
     const terrain = cell => field.cells.get(cell) || '';
+    const footprint = [];
     const write = (cell, value, turns = 3) => {
+      const [x,z] = coords(cell);
+      footprint.push({x,z,value});
       if (preview) return;
-      field.set(...coords(cell), value);
+      field.set(x,z,value);
       if (value === 'fire' && turns > field.fireTurns.get(cell)) {
         field.fireTurns.set(cell, turns);
         field.version++;
@@ -182,8 +185,10 @@ export function createField(seed = {}) {
     } else if (element === '风') {
       const dx = target.x - caster.x, dz = target.z - caster.z;
       if (!dx && !dz) return { hits: [], text: '请指定风向。' };
-      const sx = Math.abs(dx) >= Math.abs(dz) ? Math.sign(dx) : 0;
-      const sz = sx ? 0 : Math.sign(dz);
+      const pull = move === 'gustpull';
+      const direction = pull ? -1 : 1;
+      const sx = Math.abs(dx) >= Math.abs(dz) ? direction*Math.sign(dx) : 0;
+      const sz = sx ? 0 : direction*Math.sign(dz);
       const power = 2 + (options.push || 0) + (evolved ? 1 : 0);
       const victim = enemies.find(u => key(u.x, u.z) === origin);
       const path = [origin];
@@ -202,7 +207,7 @@ export function createField(seed = {}) {
       // cross several burning tiles, but receives a single burst per gust.
       const flames = new Set();
       let carryingFire = false;
-      for (const cell of [key(caster.x, caster.z), ...ray(caster, target)]) {
+      for (const cell of pull ? [] : [key(caster.x, caster.z), ...ray(caster, target)]) {
         const value = terrain(cell);
         if (!flammable(value)) carryingFire = false;
         else if (value === 'fire') carryingFire = true;
@@ -223,7 +228,7 @@ export function createField(seed = {}) {
         if (enemy !== victim && flames.has(key(enemy.x, enemy.z))) hits.push({ ...enemy, damage: 35, stun: false });
       }
       for (const cell of flames) write(cell, 'fire');
-      if (victim) text = path.length > 1 ? `击退 ${path.length - 1} 格。` : '目标身后有阻挡。';
+      if (victim) text = path.length > 1 ? `${pull?'拉近':'击退'} ${path.length - 1} 格。` : '目标无法继续移动。';
       if (flames.size) text += `火势顺风蔓延，波及 ${hits.filter(h => h.damage).length} 个敌人。`;
       if (!text) text = '风向上没有敌人或火源。';
     } else if (element === '岩' && options.skillId === 'quake') {
@@ -253,7 +258,7 @@ export function createField(seed = {}) {
         text = (old === 'fire' ? '扑灭火焰。' : '') + `岩石掩体可挡下 ${charges} 次远程攻击。`;
       } else text = '这里无法建立掩体。';
     } else text = '没有发生元素反应。';
-    return { hits, text };
+    return { hits, text, cells:footprint };
   };
   return field;
 }

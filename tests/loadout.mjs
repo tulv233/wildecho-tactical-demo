@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createField } from '../src/elements.js'
 import { createTacticalBattle } from '../src/battle3d.js'
 import { creatureCatalog, enemyCatalog } from '../src/catalog.js'
-import { skillFor, movePP } from '../src/encounters.js'
+import { skillFor, movePP, learnableMoves, learnMove } from '../src/encounters.js'
 import { restoreCreatureResources } from '../src/progression.js'
 
 const copy = id => ({ ...creatureCatalog[id], skills: creatureCatalog[id].skills.map(skill => Array.isArray(skill) ? skill.slice() : { ...skill }), skillPool: (creatureCatalog[id].skillPool || []).map(skill => ({ ...skill })), maxHp: creatureCatalog[id].hp, hp: creatureCatalog[id].hp, bonuses: {} })
@@ -29,6 +29,37 @@ for (const creature of Object.values(creatureCatalog)) {
   assert.ok(skillFor(creature, 0).usage, `${creature.id} exposes move usage`)
   assert.ok(skillFor(creature, 0).maxPP > 0, `${creature.id} exposes move PP`)
   assert.ok(creature.skillPool?.length, `${creature.id} has a learnable move`)
+}
+
+// Teach a water creature lightning, swap out its teacher, then conduct on
+// water it made itself. Only the native direct hit gets the affinity bonus.
+{
+  const water=copy('brookit'), party=[water,copy('voltkit'),copy('galeowl')]
+  assert.deepEqual(learnableMoves(water,party),[])
+  water.level=2
+  assert.deepEqual(learnableMoves(water,party).map(s=>s.key),['springecho','echo-voltkit','echo-galeowl'])
+  assert.equal(learnMove(water,party,'echo-voltkit',2),false)
+  assert.equal(learnMove(water,party,'echo-emberling',3),false)
+  assert.equal(learnMove(water,party,'echo-voltkit',3),true)
+  assert.equal(learnMove(water,party,'echo-galeowl',1),false)
+  assert.equal(skillFor(water,2).id,'basic')
+  const solo=JSON.parse(JSON.stringify(water))
+  solo.evolved=true
+  const {controller}=battle([solo],[foe('one'),foe('two')])
+  const soak=skillFor(solo,0), spark=skillFor(solo,3)
+  assert.equal(spark.element,'雷')
+  assert.equal(spark.maxPP,3)
+  assert.match(controller.check(soak,p(3)).text,/同系加成/)
+  assert.ok(controller.useSkill(soak,p(3)))
+  const preview=controller.check(spark,p(3))
+  assert.doesNotMatch(preview.text,/同系加成/)
+  assert.deepEqual(preview.reaction.hits.map(h=>h.damage),[30,30])
+  assert.ok(controller.useSkill(spark,p(3)))
+  assert.equal(controller.state.selected.pp[spark.key],2)
+  assert.equal(controller.state.selected.pp.cast,9)
+  restoreCreatureResources(controller.state.selected,movePP)
+  assert.equal(controller.state.selected.pp[spark.key],3)
+  controller.finish(false)
 }
 
 // A learned move may share the same battle behaviour as an existing move while
@@ -76,7 +107,7 @@ for (const creature of Object.values(creatureCatalog)) {
   const wind = copy('galeowl')
   const { controller } = battle([wind], [foe()])
   assert.ok(controller.useSkill(skillFor(wind, 3), p(3)), 'wind pull casts')
-  assert.ok(controller.state.units[1].mesh.position.x > 3)
+  assert.equal(controller.state.units[1].mesh.position.x,1)
   controller.finish(false)
 }
 
@@ -87,6 +118,14 @@ for (const creature of Object.values(creatureCatalog)) {
   controller.select(lightning.id)
   assert.ok(controller.useSkill(skillFor(lightning, 3), p(3)), 'lightning mark casts')
   assert.ok(controller.state.units[2].hp < 140)
+  assert.equal(controller.state.units[2].statuses.exposed.turns,1)
+  controller.select(water.id)
+  const hit=controller.check(skillFor(water,0),p(3))
+  assert.match(hit.text,/暴露/)
+  const before=controller.state.units[2].hp
+  controller.useSkill(skillFor(water,0),p(3))
+  assert.equal(controller.state.units[2].hp,Math.max(0,before-hit.damage))
+  assert.equal(controller.state.units[2].statuses.exposed,undefined)
   controller.finish(false)
 }
 
@@ -163,8 +202,10 @@ for (const evolved of [true,false]) {
 }
 {
   const {cast,move} = learned('moonhare')
-  assert.equal(cast().damage,Math.round(move.damage*1.5))
-  assert.equal(learned('moonhare',{},[foe('pair'),foe('buddy')]).cast().damage,move.damage)
+  // Moonhare's rare-element move receives the familiar same-type bonus before
+  // its isolated-target bonus is applied.
+  assert.equal(cast().damage,Math.round(move.damage*1.2*1.5))
+  assert.equal(learned('moonhare',{},[foe('pair'),foe('buddy')]).cast().damage,Math.round(move.damage*1.2))
 }
 
 {

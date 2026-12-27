@@ -138,11 +138,22 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
         const paw=add(wide ? 'plate' : 'ball',wide ? trim : base,s*(wide ? .55 : .4),.78,wide ? .3 : .32,.15,wide ? .18 : .23,.16);
         paws.push(paw);
       }
-      const spread = water ? 1.85 : volt ? .82 : owl ? .96 : wide ? 1.43 : .38;
+      if (volt) {
+        // Twin tuning forks swing with the ears, tipped with charged dew.
+        const feeler = add('slab',dark,s*.36,.44,0,.032,.26,.032,head);
+        feeler.rotation.z=feeler.userData.rest=-s*.57;
+        ears.push(feeler);
+        add('ball',dark,s*.51,.13,-.035,.17,.18,.135,head);
+        add('gem',trim,s*.56,.14,.07,.1,.135,.059,head);
+        add('ball',dark,0,1,0,4.2,.51,4.2,feeler);
+        add('ball',glow,0,1,2,3.2,.39,3.2,feeler);
+        continue;
+      }
+      const spread = water ? 1.85 : owl ? .96 : wide ? 1.43 : .38;
       const ear = add(hare || wide ? 'ball' : water || frost ? 'gem' : 'tip',water || owl || wide ? trim : base, s*(wide || water ? .54 : .37),hare ? .64 : wide || water ? .17 : .43,-.04, wide ? .135 : .22,hare ? .52 : wide ? .18 : .38,.16,head);
       ear.rotation.z = ear.userData.rest = -s*spread;
       ears.push(ear);
-      if (fox || hare || volt) add(hare?'ball':'tip',volt?dark:cream,0,0,.48,.61,.76,.64,ear);
+      if (fox || hare) add(hare?'ball':'tip',cream,0,0,.48,.61,.76,.64,ear);
     }
     add('gem',owl ? mat(THREE,'#f49e37',true) : dark, 0,-.093,fox || hare ? .538 : wide ? .44 : .498, .085,owl ? .14:.059,.081,head);
     switch(type) {
@@ -153,6 +164,8 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
         break;
       case '水':
         add('ball',glow,0,.48,.21,.116,.2,.116,head);
+        add('gem',mat(THREE,'#2999c9'),0,.58,.18,.16,.28,.13,head);
+        add('ball',trim,0,.67,.28,.087,.13,.09,head);
         for (const s of sides) {
           tailParts.push(add('gem',trim,s*.21,.82,-.65,.25,.39,.19));
           add('gem',trim,s*.52,1.32,-.27,.18,.68,.28,crown).rotation.z=-s*.5;
@@ -162,13 +175,16 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
         add('slab',dark,0,.95,-.55,.075,.32,.074).rotation.x=-.63;
         tailParts.push(add('gem',glow,0,1.35,-.8,.2,.4,.21));
         for (const s of sides) {
-          add('gem',dark,s*.46,.91,.24,.15,.23,.12);
+          add('ball',dark,s*.43,.78,.12,.2,.33,.29).rotation.z=s*.45;
+          add('gem',trim,s*.5,.83,.39,.085,.17,.06).rotation.z=s*.45;
           add('tip',trim,s*.48,1.46,-.32,.23,.69,.22,crown).rotation.z=-s*.48;
         }
         break;
       case '冰':
         add('gem',trim,0,.53,.27,.15,.34,.16,head);
         for (const s of sides) {
+          add('gem',mat(THREE,'#638bde',true),s*.42,.19,-.14,.105,.43,.115,head).rotation.z=-s*.61;
+          add('gem',trim,s*.3,.87,.34,.24,.21,.18).rotation.z=s*.44;
           add('gem',trim,s*.31,1.91,.25,.13,.49,.15,crown).rotation.z=-s*.44;
           add('gem',glow,s*.51,1.87,.22,.082,.29,.11,crown).rotation.z=-s*.86;
         }
@@ -248,6 +264,10 @@ export function setCreatureEvolution(actor, level = 1) {
   const baseScale = u.baseModelScale || .78;
   model.scale.setScalar(baseScale * (stage === 3 ? 1.16 : stage === 2 ? 1.07 : 1));
   u.ring.material.color.set(stage === 3 ? '#fff0a3' : stage === 2 ? u.profile.accent : u.baseRingColor);
+  // Keep the evolution colour available while a hit flash temporarily turns
+  // the ring white. This gives the player an immediate, readable reaction
+  // without losing the creature's normal identity on the next frame.
+  u.ringRestColor = u.ring.material.color.clone();
   u.ringOpacity = u.hostile ? .85 : stage === 3 ? .9 : stage === 2 ? .72 : .55;
   u.ring.material.opacity = u.ringOpacity;
   badge.userData.evolutionStage = stage;
@@ -265,6 +285,20 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   u.bob += dt * (moving ? 8 : ability ? 6.2 : behavior==='restless' ? 4.7 : behavior==='steady' ? 1.9 : 3);
   u.idleTime = u.state === 'idle' ? u.idleTime+dt : 0;
   const wave = Math.sin(u.bob);
+  // A brief warm-white flash makes damage readable from the tactical camera.
+  // The model still performs its existing recoil animation, so this is a
+  // visual response layered on top of the same gameplay event.
+  if (u.state === 'hit') {
+    u.ring.material.color.set('#fff1d0');
+    u.ring.material.opacity = Math.min(1, (u.ringOpacity || .6) + .34);
+    if (u.aura && u.evolutionStage <= 1) {
+      u.aura.visible = true;
+      u.aura.material.opacity = .34;
+    }
+  } else {
+    if (u.ringRestColor) u.ring.material.color.copy(u.ringRestColor);
+    if (u.aura && u.evolutionStage <= 1) u.aura.visible = false;
+  }
   const stride = moving ? Math.sin(u.bob*1.5) : 0;
   const blink = u.idleTime>0 && (u.idleTime % 4.8)>4.62;
   model.position.y = wings.length ? .13+.088*wave : Math.abs(stride)*.07;
@@ -292,7 +326,9 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   if (aura.visible) {
     aura.material.opacity = .15 + (u.evolutionStage===3 ? .08 : .04) * (wave+1);
   }
-  u.ring.material.opacity = Math.min(1, u.ringOpacity + wave*.12);
+  u.ring.material.opacity = u.state === 'hit'
+    ? Math.min(1, (u.ringOpacity || .6) + .34)
+    : Math.min(1, u.ringOpacity + wave*.12);
   model.rotation.z = wave*.024;
   model.rotation.x = 0;
   model.position.z = 0;
@@ -348,8 +384,8 @@ export function updateFollowers(followers = [], player, dt = .016, options = {})
   const sn = Math.sin(player.rotation.y), cs = Math.cos(player.rotation.y);
   followers.forEach((actor,i) => {
     if (!actor?.userData?.isCreatureActor) return;
-    const side = (i - (followers.length-1)/2)*spacing;
-    const behind = spacing * (followers.length===3 && i===1 ? 1.45 : 1);
+    const side = followers.length===1 ? spacing : (i - (followers.length-1)/2)*spacing;
+    const behind = spacing * (followers.length===1 ? .1 : followers.length===3 && i===1 ? 1.45 : 1);
     const dx = player.position.x + cs*side - sn*behind - actor.position.x;
     const dz = player.position.z - sn*side - cs*behind - actor.position.z;
     const d = Math.hypot(dx,dz);
@@ -358,6 +394,9 @@ export function updateFollowers(followers = [], player, dt = .016, options = {})
       actor.position.x += dx*step;
       actor.position.z += dz*step;
       actor.rotation.y = Math.atan2(dx,dz);
+    } else {
+      const yaw = player.rotation.y-actor.rotation.y;
+      actor.rotation.y += Math.atan2(Math.sin(yaw),Math.cos(yaw))*Math.min(1,dt*5);
     }
     if (options.heightAt) actor.position.y = options.heightAt(actor.position.x,actor.position.z);
     const u = actor.userData;

@@ -66,3 +66,94 @@ body.fighting .roster,body.fighting .hint,body.fighting .mobile-controls,body.fi
 @media(max-width:700px){.hud{padding:12px 12px}.brand-title{font-size:18px}.brand-sub{font-size:8px}.hud-stats{font-size:10px;gap:8px;padding-top:4px}.level-menu-button{top:58px;right:9px}.dock{bottom:8px;width:calc(100vw - 12px);padding:7px}.turn{top:57px;font-size:10px}.notice{font-size:10px}.cmd{padding:7px 5px;font-size:10px}.orders .btn{padding:8px 9px;font-size:10px}.forecast{font-size:10px}.lineup{gap:4px}.tag{font-size:10px;padding:4px 7px}}
 @media(max-width:700px){.skill-lineup{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
+
+/* Companion portraits, move selection and in-world tactical forecasts */
+body,button{font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+button{color:inherit}
+#app{height:100dvh}
+.portrait,.specimen{display:block;aspect-ratio:1;border-radius:50%;width:40px;box-shadow:0 0 0 2px #ffffff33}
+.specimen{width:132px;height:auto;justify-self:center;box-shadow:0 0 0 5px #ffffff20,0 0 32px #ffffff26}
+.field-guide{display:grid;grid-template-columns:150px auto;align-items:center;gap:14px;margin:16px 0;padding:14px;border-radius:20px;background:linear-gradient(105deg,color-mix(in srgb,var(--tone) 25%,transparent),#ffffff06)}
+.field-guide b{color:var(--tone)}.field-guide p{margin:6px 0}.field-guide small{color:#ffdf9f}
+.guide-moves,.support-list{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.guide-moves span{border:1px solid var(--line);border-radius:12px;padding:9px 4px;text-align:center;font-size:12px;font-weight:700}
+.guide-moves small,.support-list small{display:block;font-size:10px;color:#b6cfc6;margin-top:4px;font-weight:400}
+.support-list button{text-align:center;font-size:13px}.support-list .portrait{width:58px;margin:3px auto 7px}
+.team-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.team-grid button.picked{background:#224e45;border-color:var(--accent)}
+.team-grid .portrait{margin-bottom:7px}
+.presets{display:flex;gap:5px;flex-wrap:wrap}
+.creature-card{color:var(--ink)}.creature-top{justify-content:flex-start;gap:8px}.creature-top img{width:32px}
+.interaction:not(.hidden)~.hint,body:has(.interaction:not(.hidden)) .hint{display:none}
+.turn{top:14px}.turn .danger{font-size:11px}
+.dock{background:linear-gradient(135deg,#142d2cee,#071c21f7);border-radius:20px;padding:12px;bottom:12px}
+.dock>.lineup:first-child{margin-top:0}
+.party-slot{display:flex;gap:10px;align-items:center;padding:6px 10px;border-radius:14px}
+.party-slot>span{flex:1}.party-slot b,.skill-cmd b{font-size:14px}
+.party-slot small,.cmd small{font-size:11px;color:#ccded7}
+.party-slot.picked{background:#20584e}
+.health{display:flex;background:#011517;border-radius:4px;overflow:hidden;height:4px;margin-top:4px}
+.health i{background:#ffa368}
+.target-cmd span{color:#fcd8c9;font-size:11px}
+.target-cmd{padding:5px 8px}
+.skill-cmd{background:color-mix(in srgb,var(--skill-color) 12%,#132426);padding:8px 8px 7px 11px;border-radius:12px}
+.skill-cmd em{font-style:normal;color:#0d2125;font-size:11px;background:var(--skill-color);display:inline-block;border-radius:6px;padding:2px 4px;margin-right:5px}
+.skill-cmd[data-element="稀有"]{--skill-color:#e7b8ff}
+.skill-cmd>span{float:right;font-weight:700;font-size:10px;color:var(--skill-color);margin-top:3px}
+.skill-cmd.picked{background:color-mix(in srgb,var(--skill-color) 23%,#132426);border-color:var(--skill-color)}
+.skill-detail,.forecast{font-size:12px}.forecast{font-weight:700}
+.orders{align-items:center}
+.orders .btn{flex:none}
+.notice{position:relative;flex:1;min-width:0;margin:0}
+.notice summary{cursor:pointer;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:#bcd5ce}
+.notice summary:before{content:'▴ ';color:var(--gold)}
+.notice .battle-log{position:absolute;bottom:100%;left:0;background:#0a2123;width:min(340px,80vw);border:1px solid #659c8d;border-radius:10px;padding:10px;font-size:11px;max-height:23vh;touch-action:pan-y}
+@media(max-width:800px){
+ .turn{top:54px;left:8px;transform:none;max-width:calc(100vw - 116px);white-space:normal;padding:6px}
+ .turn .danger{font-size:10px}
+ .dock{padding:7px;bottom:5px;border-radius:14px}
+ .party-slot{padding:5px;gap:5px}.party-slot .portrait{width:29px}
+ .party-slot b{font-size:11px}.party-slot,.party-slot small{font-size:9px}
+ .skill-cmd{padding:5px 8px 4px 10px}.skill-cmd b{font-size:12px}.skill-cmd small{font-size:10px}
+ .target-cmd{font-size:10px;padding:4px}.target-cmd span{display:block;font-size:10px}
+ .skill-detail,.forecast{font-size:10px}
+ .team-grid{grid-template-columns:repeat(2,1fr)}
+ .field-guide{grid-template-columns:92px 1fr;gap:9px;padding:10px;font-size:13px}
+ .field-guide p{font-size:12px}.specimen{width:84px}
+ .modal-card{padding:17px}.modal-card h2{font-size:23px}
+ .guide-moves{grid-template-columns:repeat(2,1fr)}.support-list .portrait{width:40px}
+ .support-list small{font-size:9px}.support-list button{padding:6px 2px}
+ .creature-top{gap:4px}.creature-top img{width:23px}
+ .creature-card{width:78px;padding:5px;font-size:10px}
+ .roster{bottom:auto;top:99px;gap:4px}.creature-level{margin:2px 0 0}
+ .roster .bond-line,.roster .creature-moves,.roster .mini-bar{display:none}
+ .interaction{min-width:max-content;padding:8px 11px}
+}
+@media(max-height:650px) and (min-width:701px){
+ .dock{bottom:4px;padding:6px}.party-slot{padding:3px 7px}.party-slot .portrait{width:30px}
+ .skill-cmd{padding:4px 8px}.skill-detail,.forecast{font-size:10px}
+}
+@media(max-height:560px) and (orientation:landscape){
+ .dock{width:36vw;right:4px;left:auto;transform:none;max-height:98dvh;overflow:auto;touch-action:pan-y}
+ .turn{left:10px;top:65px;transform:none;max-width:55vw;white-space:normal}
+ body.fighting .level-menu-button{right:38vw;top:10px}
+ .skill-lineup{grid-template-columns:1fr 1fr}.party-slot img,.hud-stats,.notice,.creature-moves{display:none}
+ .orders .btn{padding:5px;font-size:10px}.cmd b{font-size:10px}.cmd small{font-size:9px}
+ .cmd{padding:4px}.skill-cmd{padding-left:7px}.target-cmd span{font-size:9px}
+ .roster{left:14px;top:61px;bottom:auto;transform:none;width:auto}
+}
+.target-cmd .health{display:flex}
+.notice summary{list-style:none}
+.creature-top b{font-size:12px;line-height:1.2}
+@media(min-width:801px){
+ .roster{left:16px;bottom:12px;transform:none;width:auto}
+ .creature-card{width:120px}
+ .interaction{bottom:156px}
+}
+@media(max-width:800px){
+ .creature-top{justify-content:center}
+ .creature-top b{font-size:10px}
+ .modal-actions:has([data-recruit-method]){display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+ .modal-actions:has([data-recruit-method]) #observeWild{grid-column:span 2}
+ .modal-actions:has([data-recruit-method]) .btn{padding:9px 3px}
+}

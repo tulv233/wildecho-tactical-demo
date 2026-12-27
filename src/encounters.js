@@ -12,6 +12,7 @@ const waves=[
 ]
 export const waveCount=waves.length
 export function movePP(id){
+ if(id?.startsWith('echo-'))return 3
  const table={cast:10,blast:6,bridge:8,emberburst:5,frostfield:5,voltmark:6,gustpull:7,quake:5,dash:8,shield:6,heal:6,tideguard:6,stoneguard:6,moonheal:5,basic:Infinity,emberstream:6,springecho:6,stormnet:5,iceburst:5,faultring:5,updraft:6,starfall:5}
  return table[id] ?? 8
 }
@@ -19,6 +20,7 @@ export function encounter(kind,catalog,hidden=false){
  const wave=Number(kind.split('-')[1])
  const survival=kind.startsWith('survival-')
  const story={
+ 'level1-aid':['林间救援',[[0,60],[1,54]]],
  'level1-wild':['守住林地',[[0,46]]],
  level2:['以弱胜强',[[3,172],[1,78]]],
  'lab-1':['浅滩 · 水雷',[[0,82],[1,88],[4,76]]],
@@ -45,7 +47,7 @@ export function skillFor(c,index){
     (id==='basic'||['quake','gustpull'].includes(id))?'物理':'特殊',
   accuracy:100,
   priority:id==='dash'?1:0,
-  status:({cast:'元素状态',blast:'麻痹',bridge:'冻结地面',emberburst:'灼烧',frostfield:'冻结',voltmark:'导电标记',gustpull:'击退',quake:'压制',dash:'抢位',shield:'护盾',heal:'恢复',tideguard:'护盾',stoneguard:'护盾',moonheal:'恢复'}[id]||''),
+  status:({cast:'元素状态',blast:'麻痹',bridge:'冻结地面',emberburst:'灼烧',frostfield:'冻结',voltmark:'导电标记',gustpull:'牵引',quake:'压制',dash:'抢位',shield:'护盾',heal:'恢复',tideguard:'护盾',stoneguard:'护盾',moonheal:'恢复'}[id]||''),
   usage:id==='basic'?'可重复':'有限 PP · AP 足够可连续使用',
   environment:({cast:'改变地面元素',blast:'沿积水传导',bridge:'冻结水面开路',emberburst:'扩大燃烧区',frostfield:'冻结范围区域',voltmark:'标记雷击目标',gustpull:'改变单位位置',quake:'制造岩系压制',dash:'跨越障碍'}[id]||''),
   maxPP:movePP(key)
@@ -60,24 +62,58 @@ export function skillFor(c,index){
   const isBasic=id==='basic'
   const element=raw.element ?? (isBasic ? null : c.type)
   const baseRange=isBasic?1:(raw.role==='support'||raw.effect==='heal'||raw.effect==='shield'?6:8)
-  const damage=Number(raw.damage ?? Math.round(c.atk*(id==='blast'?1.65:isBasic?.65:1.3)))+(isBasic?(b.basicPower||0):(b.elementPower||0))
+  const factor=(isBasic||raw.mentorId) ? .65 : id==='blast' ? 1.65 : 1.3
+  const damage=Number(raw.damage ?? Math.round(c.atk*factor))+(isBasic?(b.basicPower||0):(b.elementPower||0))
   return {...raw,id,key:raw.key||id,element,
    cost:Math.max(1,Number(raw.cost ?? 1)+(b.skillCost||0)),
    damage,power:damage,
    range:Number(raw.range ?? baseRange)+(b.range||0),
-   ...tacticalMeta(id,element,raw.role,raw.effect,raw.key)}
+   ...tacticalMeta(id,element,raw.role,raw.effect,raw.key),
+   ...(raw.mentorId ? {status:'',environment:'由'+raw.mentorName+'传授'} : {})}
  }
  const [name,icon,baseCost,desc,rawId,role,effect,rawRange]=raw
  const id=rawId || (index===2?'basic':index===0?'cast':({'水':'heal','火':'shield','雷':'blast','冰':'bridge','风':'dash','岩':'quake','稀有':'shield'})[c.type])
  const isBasic=id==='basic'
  const baseRange=isBasic?1:(role==='support'||effect==='heal'||effect==='shield'?6:8)
- const damage=Math.round(c.atk*(id==='blast'?1.65:index?1.3:.65))+(isBasic?(b.basicPower||0):(b.elementPower||0))
+ const damage=Math.round(c.atk*(id==='blast'?1.65:id==='cast'?.65:1.3))+(isBasic?(b.basicPower||0):(b.elementPower||0))
  return {id,name,icon,desc,element:isBasic?null:c.type,role,effect,
   key:id,
   cost:Math.max(1,baseCost+(b.skillCost||0)),
   damage,power:damage,
   range:(id==='quake'?5:id==='dash'?6:(rawRange||baseRange))+(b.range||0),
   ...tacticalMeta(id,isBasic?null:c.type,role,effect)}
+}
+// A teammate can teach one short-range version of its innate element.
+// Only the element travels with the learner, never the mentor's bonuses.
+const echoes={
+ 火:['焰种','点燃落点和周围地面'],
+ 水:['凝露','铺开积水，扑灭火焰'],
+ 雷:['引雷针','沿相连水面传导并麻痹敌人'],
+ 冰:['凝霜','冻结水面和周围敌人'],
+ 岩:['石芽','在空地竖起掩体，或移开岩石'],
+ 风:['拂羽','击退目标，顺风引燃地面'],
+ 稀有:['月斑','发射一道月光，造成直接伤害']
+}
+export function learnableMoves(c,party){
+ if(!(c.level>=2))return []
+ const known=new Set(c.skills.map((_,i)=>skillFor(c,i).key))
+ const choices=(c.skillPool||[]).filter(s=>!known.has(s.key||s.id))
+ if(c.skills.some(s=>s.mentorId))return choices
+ for(const mentor of party){
+  if(mentor.type===c.type || !echoes[mentor.type])continue
+  const [name,desc]=echoes[mentor.type]
+  choices.push({id:'cast',key:'echo-'+mentor.id,mentorId:mentor.id,mentorName:mentor.name,
+   element:mentor.type,icon:mentor.icon,name,desc,cost:2,range:4})
+ }
+ return choices
+}
+export function learnMove(c,party,key,slot){
+ const incoming=learnableMoves(c,party).find(s=>(s.key||s.id)===key)
+ if(!incoming || !Number.isInteger(slot) || !c.skills[slot] || skillFor(c,slot).id==='basic')return false
+ c.skills[slot]={...incoming}
+ c.pp??={}
+ c.pp[key]??=movePP(key)
+ return true
 }
 // Pick a free cell close to the formation, even when last wave left walls behind.
 export function formation(party,enemies,field,player,kind){

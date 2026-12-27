@@ -57,7 +57,7 @@ export function createTacticalBattle({
     const marker = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({
       color:'#ffad78', transparent:true, opacity:.58, depthWrite:false, side:THREE.DoubleSide
     }));
-    marker.rotation.x=-Math.PI/2;
+    marker.rotation.set(-Math.PI/2,0,0,'YXZ');
     marker.position.y=.055;
     mesh.add(marker);
     return marker;
@@ -236,7 +236,7 @@ export function createTacticalBattle({
     }
     // Keep the logical root on the destination cell as the child animates.
     const mesh = new THREE.Group();
-    const model = team==='enemy' ? {...d,type:'敌'} : d;
+    const model = d.wildSpecies || (team==='enemy' ? {...d,type:'敌'} : d);
     const avatar = createCreatureAvatar(THREE,model,{recruited:team==='player',wild:team==='enemy',scale:team==='player' ? .82 : .9});
     mesh.add(avatar);
     mesh.name='battle-'+d.id;
@@ -290,7 +290,7 @@ export function createTacticalBattle({
       updateCreatureAvatar(u.avatar,now,dt);
       updateTravel(u,dt);
       const ring=u.avatar?.userData?.ring;
-      if (ring?.material?.color) {
+      if (ring?.material?.color && u.avatar.userData.state!=='hit') {
         const statusColor=u.stunned ? '#b8f1ff' : hasStatus(u,'frozen') ? '#9be7ff' : hasStatus(u,'burning') ? '#ff8b55' : u.shield>0 ? '#9be7ff' : (u.team==='enemy' ? '#ff4255' : colors[u.type] || '#8ef0be');
         ring.material.color.set(statusColor);
         ring.scale.setScalar(u.stunned ? 1.16 : hasStatus(u,'frozen') ? 1.12 : hasStatus(u,'burning') ? 1.1 : u.shield>0 ? 1.08 : 1);
@@ -390,6 +390,7 @@ export function createTacticalBattle({
       if (!found) return '附近没有可冻结的水面';
     }
     if (s.id==='basic' && !unitAt(p,'enemy')) return '普攻需要敌人目标';
+    if (s.id==='voltmark' && !unitAt(p,'enemy')) return '请选择要标记的敌人';
     if (s.element==='雷' && !unitAt(p,'enemy') && !wet(tile)) return '请选择敌人或水面';
     // A rock attack may target an occupied enemy cell for quake damage. Only
     // the terrain resolver needs to reject a genuinely blocked tile here.
@@ -416,6 +417,12 @@ export function createTacticalBattle({
     const a=at(u), b=at(t), tile=terrainAt(b.x,b.z);
     const notes=[];
     let damage=s.damage;
+    // Only matching direct attacks get the bonus. Terrain damage is shared
+    // by native and borrowed moves, independent of the caster's affinity.
+    if (u.team==='player' && s.element && s.element===u.type && damage>0) {
+      damage*=1.2;
+      notes.push('同系加成 ×1.2');
+    }
     if (u.team==='player' && damage>0) {
       const bonus=u.type==='火' && tile==='fire'?8:wet(tile)?({水:6,雷:8}[u.type]||0):0;
       if (bonus) { damage+=bonus; notes.push('被动 +'+bonus); }
@@ -427,10 +434,11 @@ export function createTacticalBattle({
     if (affinity && t.weak===affinity) { damage*=2; notes.push('效果拔群 ×2'); }
     else if (affinity && t.resist===affinity) { damage*=.5; notes.push('效果减弱 ×0.5'); }
     if (t.armor===true) {
-      if (frontFacing(t,u)) { damage*=.2; notes.push('正面减伤 80%'); }
+      if (frontFacing(t,u)) { damage*=.2; notes.push('正面减伤 80% · 移至侧后破甲'); }
       else notes.push('侧后破甲');
     }
     if (hasStatus(t,'offBalance')) { damage*=1.15; notes.push('失衡 +15%'); }
+    if (hasStatus(t,'exposed')) { damage*=1.5; notes.push('消耗暴露 +50%'); }
     const delta=height(a)-height(b);
     if (delta>0) { damage*=1.25; notes.push('高地 +25%'); }
     if (delta<0) { damage*=.85; notes.push('低地 −15%'); }
@@ -486,7 +494,7 @@ export function createTacticalBattle({
     if (!s.element || !field?.react) return {text:'',hits:[]};
     const point=t=>({id:t.id,...at(t)});
     const bridgeOnly=s.id==='bridge';
-    const options={...u.bonuses, evolved:u.evolved, occupied:living().map(point), inBounds, skillId:s.id, skillKey:s.key, bridgeOnly, fireDamage};
+    const options={...u.bonuses, evolved:u.evolved && s.element===u.type, occupied:living().map(point), inBounds, skillId:s.id, skillKey:s.key, bridgeOnly, fireDamage};
     const reaction=field.react(s.element,at(u),p,bridgeOnly?[]:living('enemy').map(point),previewOnly,options);
     return reaction || {text:'',hits:[]};
   }
@@ -529,16 +537,19 @@ export function createTacticalBattle({
       const raw=hit.damage+(extra?.damage||0);
       const damage=Math.max(0,reduced(t,raw)-t.shield);
       const stun=extra?.stun && !t.immune && !t.stunned ?
-        1+(s.element==='冰'?(u.bonuses.controlTurns||0)+Number(!!u.evolved):0) : 0;
-      if (moved) notes.push('击退至 ('+destination.x+', '+destination.z+')');
+        1+(s.element==='冰'?(u.bonuses.controlTurns||0)+Number(!!u.evolved && u.type==='冰'):0) : 0;
+      if (moved) notes.push((s.id==='gustpull'?'牵引至':'击退至')+' ('+destination.x+', '+destination.z+')');
+      if (direct && s.id==='voltmark') notes.push('暴露至回合结束');
       if (stun) notes.push('控制 '+stun+' 回合');
       else if (extra?.stun) notes.push('抵抗连续控制');
-      result.hits.push({id:t.id,...(moved?destination:start),from:start,raw,damage,stun,moved,lethal:damage>=t.hp,
+      result.hits.push({id:t.id,...(moved?destination:start),from:start,raw,damage,stun,moved,direct,lethal:damage>=t.hp,
         statuses:s.element==='冰' ? ['frozen'] : s.element==='雷' ? ['paralyzed'] : []});
       result.damage+=damage;
     }
     const parts=[];
     if (result.hits.length) parts.push('命中 '+result.hits.length+' 个目标，预计造成 '+result.damage+' 伤害');
+    const kills=result.hits.filter(h=>h.lethal).length;
+    if (kills) parts.push('可击倒 '+kills+' 个目标');
     parts.push(...new Set(notes));
     if (reaction.text) parts.push(reaction.text);
     result.text=parts.join(' · ') || '可施放';
@@ -639,11 +650,15 @@ export function createTacticalBattle({
         const t=state.units.find(x=>x.id===hit.id);
         if (hit.moved) reposition(t,[cell(hit)]);
         if (hit.raw) applyHit(t,hit.raw,s.name || s.element || '普攻');
+        if (hit.direct) {
+          clearStatus(t,'exposed');
+          if (t.hp && s.id==='voltmark') setStatus(t,'exposed',1);
+        }
         if (hit.stun && t.hp) {
           setStatus(t,'stunned',hit.stun,{source:s.element||s.name});
           if (s.element==='雷') setStatus(t,'paralyzed',hit.stun,{source:'雷'});
         }
-        if (t.hp && s.element==='冰' && hit.damage) setStatus(t,'frozen',Math.max(1,hit.stun||1),{source:'冰'});
+        if (t.hp && s.element==='冰' && hit.stun) setStatus(t,'frozen',hit.stun,{source:'冰'});
         if (t.hp && s.element==='风' && hit.moved) setStatus(t,'offBalance',1,{source:'风'});
         refreshTerrainStatuses(t);
         if (hit.moved) feedback({kind:'knockback',text:t.name+' 被推到 ('+hit.x+', '+hit.z+')',

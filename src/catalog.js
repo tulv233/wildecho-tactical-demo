@@ -15,7 +15,7 @@ export const creatureCatalog = {
     ['电弧','⚡',1,'湿地连锁麻痹','cast'],
     ['导电场','⌁',2,'引爆场上的积水','blast'],
     ['普攻','✧',1,'近距攻击，可重复使用','basic'],
-    ['雷鸣标记','ϟ',2,'对目标施加雷属性爆发','voltmark'] ],
+    ['雷鸣标记','ϟ',2,'本回合暴露目标，下次直接攻击伤害提高 50%','voltmark'] ],
     skillPool:[{name:'雷网',icon:'⚡',cost:2,range:5,desc:'沿水面传导，连岸边相邻的敌人也会触电',id:'blast',key:'stormnet'}]},
   frosthorn:{id:'frosthorn',name:'霜角',type:'冰',icon:'❄️',color:'#9be7ff',hp:104,atk:22,explore:'冻结水面',desc:'它的呼吸能让湖面结霜。',skills:[
     ['霜咬','❄️',1,'冰冻目标一回合','cast'],
@@ -33,7 +33,7 @@ export const creatureCatalog = {
     ['风刃','🪽',1,'远程攻击并击退','cast'],
     ['疾行','➤',1,'越过地面障碍并快速移动','dash'],
     ['普攻','✧',1,'近距攻击，可重复使用','basic'],
-    ['旋风牵引','≋',2,'把目标推向指定方向','gustpull'] ],
+    ['旋风牵引','≋',2,'把敌人拉向自己，沿途可引燃火线','gustpull'] ],
     skillPool:[{name:'气流换位',icon:'➤',cost:1,desc:'飞越岩墙与深水，直接落在远处的空地',id:'dash',key:'updraft'}]},
   moonhare:{id:'moonhare',name:'月茸',type:'稀有',icon:'🌙',color:'#e7b8ff',hp:118,atk:30,explore:'感知隐藏通道',desc:'被遗迹囚禁的稀有生物。',skills:[
     ['月光脉冲','☾',1,'对敌人造成神秘伤害','cast'],
