@@ -149,6 +149,36 @@ function campfire(){
 }
 const nodes={camp:campfire(),wild:beacon(-4,7,'#e2b66b','野生生物','wild'),river:beacon(-4,4,'#4aaeb7','河岸','river'),cave:beacon(-13,7,'#62d8cf','隐秘洞穴','cave'),ruin:beacon(14,4,'#62d8cf','遗迹入口','ruin'),cliff:beacon(-4,10,'#8fd8cf','风口崖','cliff')};
 
+// The flagship encounter has three readable pieces of scenery that can be
+// changed before or during the battle. They are physical landmarks rather
+// than tutorial widgets, so a player can walk up, look, and try a companion.
+function rootGate(){
+ const g=new THREE.Group();g.position.set(12.4,.18,4.1);g.userData={id:'rootgate',label:'缠根石门'};
+ const stone=mat('#536863');
+ for(const x of [-.8,0,.8]){
+  const vine=new THREE.Mesh(new THREE.CylinderGeometry(.12,.18,2.5,6),mat('#425e45'));
+  vine.position.set(x,1.15,0);vine.rotation.z=(x*.22);vine.castShadow=true;g.add(vine)
+ }
+ const lintel=new THREE.Mesh(new THREE.BoxGeometry(2.7,.3,.55),stone);lintel.position.y=2.35;lintel.castShadow=true;g.add(lintel)
+ const glow=new THREE.Mesh(new THREE.TorusGeometry(.42,.035,6,18),new THREE.MeshBasicMaterial({color:'#73dbd6',transparent:true,opacity:.6}));glow.rotation.x=-Math.PI/2;glow.position.set(0,.05,.3);g.add(glow)
+ world.add(g);interactables.push(g);return g
+}
+function runeDial(){
+ const g=new THREE.Group();g.position.set(15.2,.15,1.55);g.userData={id:'runedial',label:'残缺符柱'};
+ const stem=new THREE.Mesh(new THREE.CylinderGeometry(.23,.34,1.9,7),mat('#60746c'));stem.position.y=.95;stem.castShadow=true;g.add(stem)
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(.42,.045,6,18),new THREE.MeshStandardMaterial({color:'#73dbd6',emissive:'#73dbd6',emissiveIntensity:.45}));ring.rotation.x=Math.PI/2;ring.position.y=1.05;g.add(ring)
+ const shard=new THREE.Mesh(new THREE.OctahedronGeometry(.18,0),new THREE.MeshStandardMaterial({color:'#73dbd6',emissive:'#73dbd6',emissiveIntensity:.8}));shard.position.y=1.55;g.add(shard)
+ world.add(g);interactables.push(g);return g
+}
+function moveBoulder(){
+ const g=new THREE.Group();g.position.set(8.2,.24,4.05);g.userData={id:'boulder',label:'压住裂隙的巨石'};
+ const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.82,1),mat('#78685d'));rock.scale.set(1.2,.9,1);rock.castShadow=true;g.add(rock)
+ const moss=new THREE.Mesh(new THREE.DodecahedronGeometry(.68,0),mat('#829565'));moss.scale.set(1.25,.16,.72);moss.position.y=.56;g.add(moss)
+ world.add(g);interactables.push(g);return g
+}
+const rootGateActor=rootGate(),runeDialActor=runeDial(),boulderActor=moveBoulder();
+for(const a of [rootGateActor,runeDialActor,boulderActor])a.visible=false
+
 
 
 
@@ -360,6 +390,12 @@ function enter(index,continuous=false,party=null){
   for(let x=8;x<=14;x++)if(!f.get(x,4))f.set(x,4,'water')
   f.set(13,1,'gap');f.set(15,3,'gap')
  }
+ rootGateActor.visible=index===5; runeDialActor.visible=index===5; boulderActor.visible=index===5
+ if(index===5){
+  // Keep the three landmarks in the same space as the rescue approach. Their
+  // state is reset with the field so a replay is always readable and fair.
+  rootGateActor.userData.label='缠根石门';runeDialActor.userData.label='残缺符柱';boulderActor.userData.label='压住裂隙的巨石'
+ }
  for(const a of wildActors)a.visible=index===1
  for(const [k,v] of Object.entries(nodes))v.visible=index===4?['camp','wild','river','cave','cliff'].includes(k):index===1?k==='camp':index===5&&k==='ruin'
  if(index===4){
@@ -378,7 +414,9 @@ function startLevel(index,continuous=false){
  if(index===2)startBattle('level2')
  if(index===3)startBattle('lab-1')
  if(index===4)showToast('靠近目标，按 E 互动。')
- if(index===5)showFinalApproach()
+ // The rescue starts in the world. The player sees the water, gaps and ruin
+ // before choosing a route by approaching the entrance or one of its landmarks.
+ if(index===5)showToast('月茸的回声从遗迹深处传来。',true)
 }
 function startSurvival(ids,styles={}){
  enter(0,false,ids)
@@ -482,13 +520,40 @@ function quench(site){
  spawnRecruitEffect(site,option.c.color)
  truceProgress()
 }
+function useFlagshipLandmark(actor){
+ const f=state.elementTerrain
+ if(actor===rootGateActor){
+  const option=fieldOptions(['火'])[0]
+  if(!option)return showToast('它被藤根咬死了。')
+  if(!activateAbility(option))return
+  f.set(12,4,'');f.set(13,4,'');f.set(12,3,'')
+  rootGateActor.visible=false;state.levelPaths.add('rootgate');state.levelProgress=Math.max(state.levelProgress,28)
+  spawnRecruitEffect(actor,option.c.color);showToast('藤根松开了一条侧路',true);updateHUD();return
+ }
+ if(actor===runeDialActor){
+  const option=fieldOptions(['雷'])[0]
+  if(!option)return showToast('符柱没有回应。')
+  if(!activateAbility(option))return
+  // The broken crossing becomes a real bridge. Battle and exploration read the
+  // same field, so this is also a tactical route if the fight begins later.
+  f.set(13,1,'plank');f.set(15,3,'plank');state.levelPaths.add('rune');state.levelProgress=Math.max(state.levelProgress,35)
+  runeDialActor.userData.label='已点亮的符柱';spawnRecruitEffect(actor,option.c.color);showToast('符光沿着断桥亮起',true);updateHUD();return
+ }
+ if(actor===boulderActor){
+  const option=fieldOptions(['岩'])[0]
+  if(!option)return showToast('巨石纹丝不动。')
+  if(!activateAbility(option))return
+  f.set(8,4,'');boulderActor.visible=false;state.levelPaths.add('boulder');state.levelProgress=Math.max(state.levelProgress,22)
+  spawnRecruitEffect(actor,option.c.color);showToast('巨石滚开，露出一条贴着水面的路',true);updateHUD();return
+ }
+}
 function showFinalApproach(){
  state.truce=false
  state.levelProgress=0
  fireSites.forEach(a=>a.visible=false)
  player.position.set(11,0,5);frameCamera(false)
  updateHUD()
- dialog('旗舰试玩　 /　 月茸被困在沉眠水庭','沉眠水庭 · 遗迹营救',`<p>月茸被困在遗迹深处。</p><p>观察环境，决定如何接近它。靠近目标后按 E 互动。</p><p>${state.creatures.map(c=>c.icon+c.name).join('　')}</p>`,
+ dialog('遗迹入口　 /　 月茸的回声','沉眠水庭 · 遗迹营救',`<p>遗迹深处传来一声短促的回响。</p><p>${state.creatures.map(c=>c.icon+c.name).join('　')}</p>`,
  button('edit','编队','secondary')+button('talkApproach','尝试交涉')+button('sideApproach','寻找侧门')+button('frontApproach','正面战斗','gold'))
  $('edit').onclick=()=>manage(showFinalApproach)
  $('frontApproach').onclick=()=>startBattle('final')
@@ -994,6 +1059,8 @@ function interact(a=near()){
   if(fireSites.some(v=>v.visible))return showFinalApproach()
   rescue('守林之约 · 扑灭火种，和平营救月茸')
  }
+ else if(state.currentLevel===5&&(a===rootGateActor||a===runeDialActor||a===boulderActor))useFlagshipLandmark(a)
+ else if(state.currentLevel===5&&a===nodes.ruin)showFinalApproach()
 }
 function updateHUD(){
  $('xpTotal').textContent=state.creatures.reduce((a,c)=>a+(c.level-1)*100+c.xp,0)
