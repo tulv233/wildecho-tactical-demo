@@ -44,6 +44,14 @@ function mat(color,rough=.9){return new THREE.MeshStandardMaterial({color,roughn
 function box(x,y,z,sx,sy,sz,color){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;world.add(m);return m}
 function cyl(x,y,z,r,h,color){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.82,h,9),mat(color));m.position.set(x,y,z);m.castShadow=true;world.add(m);return m}
 function tree(x,z,scale=1){cyl(x,1.8*scale,z,.42*scale,3.6*scale,'#4a3b32');const crown=new THREE.Mesh(new THREE.DodecahedronGeometry(2.2*scale,1),mat('#174a43'));crown.position.set(x,4.1*scale,z);crown.castShadow=true;world.add(crown);const crown2=new THREE.Mesh(new THREE.DodecahedronGeometry(1.5*scale,0),mat('#236551'));crown2.position.set(x+.7*scale,5.0*scale,z+.2*scale);world.add(crown2)}
+// A loose ring of distant trunks gives the clearing a framed, illustrated
+// silhouette.  They sit outside the walkable pocket so the focal route stays
+// readable while the scene gains a stronger sense of depth.
+for(const t of [
+  [-23,-16,1.55],[-20,-9,1.2],[-22,0,1.45],[-21,10,1.3],[-17,17,1.65],
+  [22,-15,1.5],[20,-7,1.2],[22,2,1.6],[21,11,1.35],[17,17,1.7],
+  [-12,-18,1.25],[1,-18,1.55],[11,-18,1.3]
+]) tree(...t)
 function beacon(x,z,color,label,id){const g=new THREE.Group();const base=new THREE.Mesh(new THREE.CylinderGeometry(1.15,.85,.35,8),mat('#1c3435'));g.add(base);const orb=new THREE.Mesh(new THREE.IcosahedronGeometry(.5,1),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.72,roughness:.55}));orb.position.y=1.05;g.add(orb);g.position.set(x,.2,z);g.userData={id,label};world.add(g);interactables.push(g);return g}
 // ground, river, cliffs, cave, ruins. The stone palette stays cool and
 // moss-muted, leaving warm light for the campfire and the rescue focus.
@@ -76,6 +84,20 @@ function waterRipple(x,z,rx,rz,phase=0){
 }
 for(const r of [[-8,-13.8,2.1,1.2,0],[-8,-11.9,1.35,.72,1.8],[-8,-9.6,1.05,.6,3.2],[-5.9,-6.2,1.1,.55,.7],[.2,-5.2,1.3,.6,2.2]])waterRipple(...r)
 const mist=new THREE.Mesh(new THREE.PlaneGeometry(12,4.6),new THREE.MeshBasicMaterial({color:'#b8ece3',transparent:true,opacity:.07,depthWrite:false,side:THREE.DoubleSide}));mist.position.set(-8,2.1,-14.5);mist.rotation.x=-Math.PI/2;world.add(mist)
+// Reeds break up the river edge and catch the amber/cyan palette from the
+// art direction. Their small lean angles make the waterline feel inhabited
+// without turning them into collision geometry.
+function reedCluster(x,z,s=1,lean=0){
+ const g=new THREE.Group();g.position.set(x,.02,z);g.rotation.y=lean;
+ for(let i=0;i<5;i++){
+  const stem=new THREE.Mesh(new THREE.CylinderGeometry(.025*s,.045*s,1.05*s,5),mat(i%2?'#829565':'#527d61'));
+  stem.position.set((i-2)*.13*s,.52*s,(i%2-.5)*.1*s);stem.rotation.z=(i-2)*.1;g.add(stem)
+  const tip=new THREE.Mesh(new THREE.ConeGeometry(.065*s,.22*s,5),mat('#d69a41'));
+  tip.position.set((i-2)*.13*s,1.08*s,(i%2-.5)*.1*s);g.add(tip)
+ }
+ world.add(g);return g
+}
+for(const r of [[-10.5,-15.2,.9,-.18],[-10.1,-10.8,.7,.12],[-7.1,-7.1,.82,-.08],[-4.8,-5.5,.72,.18],[-1.5,-5.4,.64,-.16]])reedCluster(...r)
 const scenicLights=[];
 function addRunePillar(x,z,rot=0){
  const g=new THREE.Group();g.position.set(x,.1,z);g.rotation.y=rot;
@@ -92,6 +114,17 @@ const ruinLintel=box(18,4.5,-.05,6.8,.55,1.15,'#425955');ruinLintel.rotation.z=-
 for(const x of [15.2,21.1]){const cap=box(x,4.65,-.08,1.3,.24,1.3,'#71877a');cap.rotation.z=x<18?-0.08:.06}
 const threshold=box(18,.12,4.82,4.4,.14,2.1,'#293f3f');threshold.material.color.offsetHSL(0,.02,-.06)
 const runeGlow=new THREE.PointLight('#73dbd6',.7,8,2);runeGlow.position.set(18,2.2,3.8);scene.add(runeGlow);scenicLights.push({light:runeGlow,phase:1.2})
+// The rescue ruin is the visual destination. A shallow halo and three loose
+// rune fragments establish a clear focal point before the player knows the
+// route, echoing the PDF's warm action focus inside the cool forest palette.
+const ruinHalo=new THREE.Mesh(new THREE.RingGeometry(2.3,2.42,48),new THREE.MeshBasicMaterial({color:'#73dbd6',transparent:true,opacity:.19,side:THREE.DoubleSide,depthWrite:false}));
+ruinHalo.rotation.x=-Math.PI/2;ruinHalo.position.set(18,.065,3.86);world.add(ruinHalo)
+const ruinFragments=[];
+for(const [x,y,z,s] of [[16.1,2.1,3.7,.18],[20.2,1.7,3.4,.14],[18.3,2.8,4.2,.11]]){
+ const shard=new THREE.Mesh(new THREE.OctahedronGeometry(s,0),new THREE.MeshStandardMaterial({color:'#ffc45c',emissive:'#d69a41',emissiveIntensity:.75,roughness:.4}));
+ shard.position.set(x,y,z);world.add(shard);ruinFragments.push({mesh:shard,phase:Math.random()*6})
+}
+scenicLights.push({halo:ruinHalo,phase:.4})
 // Hanging roots and fern-like wedges soften hard box edges along the path.
 function fern(x,z,s=1,flip=1){const g=new THREE.Group();g.position.set(x,.02,z);for(let i=-1;i<=1;i++){const leaf=new THREE.Mesh(new THREE.ConeGeometry(.13*s,.9*s,5),mat(i===0?'#5e8b69':'#3c705f'));leaf.position.set(i*.18*s,.42*s,Math.abs(i)*.08);leaf.rotation.z=i*.65*flip;leaf.rotation.x=-.3;g.add(leaf)}world.add(g);return g}
 for(const f of [[-3.6,-13.1,1.3,1],[-1.8,-14.2,.9,-1],[2.3,-13.6,1.1,1],[8.2,-6.9,.8,-1],[10.3,-5.8,1.2,1],[11.2,7.2,1,-1],[-2.2,7.9,.85,1]])fern(...f)
@@ -1319,7 +1352,8 @@ function animate(now=performance.now()){
   const moteAttr=motes.geometry.attributes.position;
   for(let i=0;i<moteCount;i++){const phase=motePhases[i];moteAttr.array[i*3+1]+=dt*(.035+.018*Math.sin(elapsed*.8+phase));moteAttr.array[i*3]+=Math.sin(elapsed*.34+phase)*dt*.018;if(moteAttr.array[i*3+1]>9.2)moteAttr.array[i*3+1]=1.1+(i%5)*.3}
   moteAttr.needsUpdate=true;moteMaterial.opacity=.38+.12*Math.sin(elapsed*1.1);
-  for(const cue of scenicLights){if(cue.light)cue.light.intensity=.52+.22*Math.sin(elapsed*1.8+cue.phase);if(cue.mat)cue.mat.emissiveIntensity=.22+.16*Math.sin(elapsed*1.5+cue.phase)}
+  for(const cue of scenicLights){if(cue.light)cue.light.intensity=.52+.22*Math.sin(elapsed*1.8+cue.phase);if(cue.mat)cue.mat.emissiveIntensity=.22+.16*Math.sin(elapsed*1.5+cue.phase);if(cue.halo)cue.halo.material.opacity=.13+.08*(.5+.5*Math.sin(elapsed*1.45+cue.phase))}
+  for(const frag of ruinFragments){const p=frag.mesh.position;const phase=frag.phase;frag.mesh.rotation.y+=dt*(.7+Math.sin(phase)*.12);p.y+=Math.sin(elapsed*1.5+phase)*dt*.035;}
   updateRecruitEffects(dt)
   updateFollowers(followerActors,player,dt,{heightAt})
   for(const actor of followerActors)if(actor.visible)updateCreatureAvatar(actor,elapsed,dt)
