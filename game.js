@@ -99,6 +99,19 @@ function reedCluster(x,z,s=1,lean=0){
 }
 for(const r of [[-10.5,-15.2,.9,-.18],[-10.1,-10.8,.7,.12],[-7.1,-7.1,.82,-.08],[-4.8,-5.5,.72,.18],[-1.5,-5.4,.64,-.16]])reedCluster(...r)
 const scenicLights=[];
+// A few warm markers around the ruin create the cool/warm focal contrast from
+// the art direction while keeping the actual interaction world-led.  They are
+// intentionally small, low-poly props rather than UI beacons.
+const ruinLanterns=[];
+function ruinLantern(x,z,phase=0){
+ const g=new THREE.Group();g.position.set(x,.05,z);
+ const post=new THREE.Mesh(new THREE.CylinderGeometry(.055,.08,1.2,6),mat('#3d4b43'));post.position.y=.6;post.castShadow=true;g.add(post);
+ const cap=new THREE.Mesh(new THREE.ConeGeometry(.18,.16,6),mat('#53685c'));cap.position.y=1.22;g.add(cap);
+ const glow=new THREE.Mesh(new THREE.IcosahedronGeometry(.105,1),new THREE.MeshStandardMaterial({color:'#ffc45c',emissive:'#d88c37',emissiveIntensity:.95,roughness:.38}));glow.position.y=1.02;g.add(glow);
+ const light=new THREE.PointLight('#ffc45c',.42,4.2,2);light.position.y=1.05;g.add(light);
+ world.add(g);ruinLanterns.push({g,glow,light,phase});
+}
+ruinLantern(15.3,4.55,.2);ruinLantern(20.7,4.55,1.9);ruinLantern(18,-1.3,3.7);
 function addRunePillar(x,z,rot=0){
  const g=new THREE.Group();g.position.set(x,.1,z);g.rotation.y=rot;
  const stone=new THREE.Mesh(new THREE.CylinderGeometry(.38,.55,2.8,7),mat('#536863'));stone.position.y=1.4;stone.castShadow=true;g.add(stone);
@@ -119,12 +132,14 @@ const runeGlow=new THREE.PointLight('#73dbd6',.7,8,2);runeGlow.position.set(18,2
 // route, echoing the PDF's warm action focus inside the cool forest palette.
 const ruinHalo=new THREE.Mesh(new THREE.RingGeometry(2.3,2.42,48),new THREE.MeshBasicMaterial({color:'#73dbd6',transparent:true,opacity:.19,side:THREE.DoubleSide,depthWrite:false}));
 ruinHalo.rotation.x=-Math.PI/2;ruinHalo.position.set(18,.065,3.86);world.add(ruinHalo)
+const ruinHaloOuter=new THREE.Mesh(new THREE.RingGeometry(3.4,3.47,48),new THREE.MeshBasicMaterial({color:'#d69a41',transparent:true,opacity:.065,side:THREE.DoubleSide,depthWrite:false}));
+ruinHaloOuter.rotation.x=-Math.PI/2;ruinHaloOuter.position.set(18,.052,3.86);world.add(ruinHaloOuter)
 const ruinFragments=[];
 for(const [x,y,z,s] of [[16.1,2.1,3.7,.18],[20.2,1.7,3.4,.14],[18.3,2.8,4.2,.11]]){
  const shard=new THREE.Mesh(new THREE.OctahedronGeometry(s,0),new THREE.MeshStandardMaterial({color:'#ffc45c',emissive:'#d69a41',emissiveIntensity:.75,roughness:.4}));
  shard.position.set(x,y,z);world.add(shard);ruinFragments.push({mesh:shard,phase:Math.random()*6})
 }
-scenicLights.push({halo:ruinHalo,phase:.4})
+scenicLights.push({halo:ruinHalo,phase:.4},{halo:ruinHaloOuter,phase:2.2})
 // Hanging roots and fern-like wedges soften hard box edges along the path.
 function fern(x,z,s=1,flip=1){const g=new THREE.Group();g.position.set(x,.02,z);for(let i=-1;i<=1;i++){const leaf=new THREE.Mesh(new THREE.ConeGeometry(.13*s,.9*s,5),mat(i===0?'#5e8b69':'#3c705f'));leaf.position.set(i*.18*s,.42*s,Math.abs(i)*.08);leaf.rotation.z=i*.65*flip;leaf.rotation.x=-.3;g.add(leaf)}world.add(g);return g}
 for(const f of [[-3.6,-13.1,1.3,1],[-1.8,-14.2,.9,-1],[2.3,-13.6,1.1,1],[8.2,-6.9,.8,-1],[10.3,-5.8,1.2,1],[11.2,7.2,1,-1],[-2.2,7.9,.85,1]])fern(...f)
@@ -142,6 +157,19 @@ for(let i=0;i<moteCount;i++){
 const moteGeometry=new THREE.BufferGeometry();moteGeometry.setAttribute('position',new THREE.BufferAttribute(motePositions,3));
 const moteMaterial=new THREE.PointsMaterial({color:'#d6f6bf',size:.11,transparent:true,opacity:.52,depthWrite:false,sizeAttenuation:true});
 const motes=new THREE.Points(moteGeometry,moteMaterial);motes.name='CanopyPollen';world.add(motes);
+// Fireflies sit lower than the canopy pollen and gather near the stream and
+// ruin.  Their slow drift gives the clearing a living rhythm without adding a
+// distracting marker over every interactable.
+const fireflyCount=26,fireflyPositions=new Float32Array(fireflyCount*3),fireflyPhases=[];
+for(let i=0;i<fireflyCount;i++){
+  fireflyPositions[i*3]=-12+Math.random()*31;
+  fireflyPositions[i*3+1]=.55+Math.random()*2.8;
+  fireflyPositions[i*3+2]=-13+Math.random()*20;
+  fireflyPhases.push(Math.random()*Math.PI*2);
+}
+const fireflyGeometry=new THREE.BufferGeometry();fireflyGeometry.setAttribute('position',new THREE.BufferAttribute(fireflyPositions,3));
+const fireflyMaterial=new THREE.PointsMaterial({color:'#ffd878',size:.18,transparent:true,opacity:.72,depthWrite:false,sizeAttenuation:true});
+const fireflies=new THREE.Points(fireflyGeometry,fireflyMaterial);fireflies.name='RuinFireflies';world.add(fireflies);
 function flowerPatch(x,z,color,scale=1){
  const g=new THREE.Group();g.position.set(x,.02,z);
  const stemMat=mat('#527e62');
@@ -209,8 +237,24 @@ function moveBoulder(){
  const moss=new THREE.Mesh(new THREE.DodecahedronGeometry(.68,0),mat('#829565'));moss.scale.set(1.25,.16,.72);moss.position.y=.56;g.add(moss)
  world.add(g);interactables.push(g);return g
 }
-const rootGateActor=rootGate(),runeDialActor=runeDial(),boulderActor=moveBoulder();
-for(const a of [rootGateActor,runeDialActor,boulderActor])a.visible=false
+// A wind-carved overlook is a real landmark in the flagship space.  It gives
+// the player one more diegetic choice before the rescue fight.  The object is
+// intentionally small and readable from the mossy ledge, so its affordance is
+// discovered by walking up to it instead of by a tutorial card.
+function overlook(){
+ const g=new THREE.Group();g.position.set(9, .28, 7.0);g.userData={id:'overlook',label:'风蚀瞭望台'};
+ const stone=mat('#6f8176');
+ const base=new THREE.Mesh(new THREE.CylinderGeometry(.74,.92,.28,7),stone);base.castShadow=true;g.add(base);
+ const shard=new THREE.Mesh(new THREE.ConeGeometry(.24,.92,6),new THREE.MeshStandardMaterial({color:'#8fb8a1',emissive:'#284d4a',emissiveIntensity:.6,roughness:.7}));
+ shard.position.y=.56;shard.rotation.z=-.12;shard.castShadow=true;g.add(shard);
+ for(const x of [-.42,.42]){
+  const vane=new THREE.Mesh(new THREE.TorusGeometry(.22,.026,5,12),new THREE.MeshBasicMaterial({color:'#b5f4df',transparent:true,opacity:.55,depthWrite:false}));
+  vane.position.set(x,.62,.05);vane.rotation.x=Math.PI/2;g.add(vane)
+ }
+ world.add(g);interactables.push(g);return g
+}
+const rootGateActor=rootGate(),runeDialActor=runeDial(),boulderActor=moveBoulder(),overlookActor=overlook();
+for(const a of [rootGateActor,runeDialActor,boulderActor,overlookActor])a.visible=false
 
 
 
@@ -433,11 +477,11 @@ function enter(index,continuous=false,party=null){
   ledgeSteps.visible=false
  }
  player.position.y=heightAt(player.position.x,player.position.z)
- rootGateActor.visible=index===5; runeDialActor.visible=index===5; boulderActor.visible=index===5
+ rootGateActor.visible=index===5; runeDialActor.visible=index===5; boulderActor.visible=index===5; overlookActor.visible=index===5
  if(index===5){
   // Keep the three landmarks in the same space as the rescue approach. Their
   // state is reset with the field so a replay is always readable and fair.
-  rootGateActor.userData.label='缠根石门';runeDialActor.userData.label='残缺符柱';boulderActor.userData.label='压住裂隙的巨石'
+  rootGateActor.userData.label='缠根石门';runeDialActor.userData.label='残缺符柱';boulderActor.userData.label='压住裂隙的巨石';overlookActor.userData.label=state.levelPaths.has('highwatch')?'已回应的风蚀瞭望台':'风蚀瞭望台'
  }
  for(const a of wildActors)a.visible=index===1
  for(const [k,v] of Object.entries(nodes))v.visible=index===4?['camp','wild','river','cave','cliff'].includes(k):index===1?k==='camp':index===5&&k==='ruin'
@@ -588,6 +632,21 @@ function useFlagshipLandmark(actor){
   if(!activateAbility(option))return
   f.set(8,4,'');boulderActor.visible=false;state.levelPaths.add('boulder');state.levelProgress=Math.max(state.levelProgress,22)
   spawnRecruitEffect(actor,option.c.color);showToast('巨石滚开，露出一条贴着水面的路',true);updateHUD();return
+ }
+ if(actor===overlookActor){
+  const option=fieldOptions(['风'])[0]
+  if(!option)return showToast('风蚀瞭望台没有回应。')
+  if(state.levelPaths.has('highwatch'))return showToast('风已经记住了这座高台。')
+  if(!activateAbility(option))return
+  // The wind lift is a physical route change.  It places the ranger on the
+  // ledge and opens a short plank-like shelf over the broken bank.  The same
+  // flag changes the final battle formation, so the overlook is a tactical
+  // commitment rather than a cosmetic interaction.
+  player.position.set(9,heightAt(9,7),7);player.rotation.y=Math.PI*.5
+  f.set(10,6,'plank');f.set(10,7,'plank');
+  state.levelPaths.add('highwatch');state.routeResonance=option.c.id;state.levelProgress=Math.max(state.levelProgress,42)
+  overlookActor.userData.label='已回应的风蚀瞭望台';spawnRecruitEffect(actor,option.c.color)
+  showToast('风把你托上了高台 · 侧翼路线已打开',true);frameCamera(false);updateHUD();return
  }
 }
 function showFinalApproach(){
@@ -828,6 +887,14 @@ function startBattle(kind){
   if(state.levelPaths.has('hidden')||state.previousRoute==='乘风飞渡'){
     positions.party[0]={x:7,z:3}
     title='侧翼切入 · 绕开正面重甲'
+  }else if(state.levelPaths.has('highwatch')){
+   // The wind lift is the highest-risk, highest-payoff approach.  One
+   // companion begins on the real mossy ledge, where the shared height rule
+   // grants the expected reach and damage advantage.  Other party members
+   // remain in the formation below, creating a meaningful split-position
+   // decision instead of a flat opening bonus.
+   positions.party[0]={x:9,z:7}
+   title='风蚀高台 · 俯冲先手'
   }else title='遗迹守卫 · 侧后破甲'
  }
  if(kind.startsWith('level1-')){
@@ -1352,6 +1419,10 @@ function animate(now=performance.now()){
   const moteAttr=motes.geometry.attributes.position;
   for(let i=0;i<moteCount;i++){const phase=motePhases[i];moteAttr.array[i*3+1]+=dt*(.035+.018*Math.sin(elapsed*.8+phase));moteAttr.array[i*3]+=Math.sin(elapsed*.34+phase)*dt*.018;if(moteAttr.array[i*3+1]>9.2)moteAttr.array[i*3+1]=1.1+(i%5)*.3}
   moteAttr.needsUpdate=true;moteMaterial.opacity=.38+.12*Math.sin(elapsed*1.1);
+  const fireflyAttr=fireflies.geometry.attributes.position;
+  for(let i=0;i<fireflyCount;i++){const phase=fireflyPhases[i];fireflyAttr.array[i*3+1]+=(.022+.012*Math.sin(elapsed*1.7+phase))*dt;fireflyAttr.array[i*3]+=Math.sin(elapsed*.9+phase)*dt*.045;fireflyAttr.array[i*3+2]+=Math.cos(elapsed*.7+phase)*dt*.025;if(fireflyAttr.array[i*3+1]>3.55)fireflyAttr.array[i*3+1]=.52+(i%6)*.16}
+  fireflyAttr.needsUpdate=true;fireflyMaterial.opacity=.48+.26*(.5+.5*Math.sin(elapsed*2.6));
+  for(const lantern of ruinLanterns){const pulse=.72+.28*(.5+.5*Math.sin(elapsed*2.2+lantern.phase));lantern.glow.scale.setScalar(.88+pulse*.22);lantern.light.intensity=.24+pulse*.28}
   for(const cue of scenicLights){if(cue.light)cue.light.intensity=.52+.22*Math.sin(elapsed*1.8+cue.phase);if(cue.mat)cue.mat.emissiveIntensity=.22+.16*Math.sin(elapsed*1.5+cue.phase);if(cue.halo)cue.halo.material.opacity=.13+.08*(.5+.5*Math.sin(elapsed*1.45+cue.phase))}
   for(const frag of ruinFragments){const p=frag.mesh.position;const phase=frag.phase;frag.mesh.rotation.y+=dt*(.7+Math.sin(phase)*.12);p.y+=Math.sin(elapsed*1.5+phase)*dt*.035;}
   updateRecruitEffects(dt)
