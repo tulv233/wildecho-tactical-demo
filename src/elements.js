@@ -100,13 +100,39 @@ export function createField(seed = {}) {
       this.version++;
       return this;
     },
-    tick() {
+    tick(options = {}) {
+      // Fire is a world state, so it should be able to consume the brush that
+      // surrounds it between turns.  The spread is intentionally opt-in for
+      // callers that only want a timer tick (save previews and unit tests),
+      // while the live battle loop enables it below.  We snapshot sources
+      // first so one flame cannot leap across an entire forest in one tick.
+      const spread = options.spread === true;
+      const nextFire = [];
+      if (spread) {
+        for (const [cell, turns] of this.fireTurns) {
+          if (turns <= 1) continue;
+          const [x, z] = coords(cell);
+          for (const [nx, nz] of [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]) {
+            const next = key(nx, nz), value = this.get(nx, nz);
+            if (['grass', 'vegetation', 'vine'].includes(value) && !this.fireTurns.has(next)) {
+              nextFire.push([nx, nz]);
+            }
+          }
+        }
+      }
       for (const [cell, turns] of this.fireTurns) {
         if (turns <= 1) this.set(...coords(cell), this.fireUnderlay.get(cell) || '');
         else {
           this.fireTurns.set(cell, turns - 1);
           this.version++;
         }
+      }
+      for (const [x, z] of nextFire) {
+        // A newly ignited tile starts with a shorter fuse.  This creates a
+        // readable advancing front and leaves enough time to counter it with
+        // water or by moving around the burning patch.
+        if (this.get(x, z) !== 'fire') this.set(x, z, 'fire');
+        this.fireTurns.set(key(x, z), Math.max(this.fireTurns.get(key(x, z)) || 0, 2));
       }
       return this;
     },

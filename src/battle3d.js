@@ -850,7 +850,13 @@ export function createTacticalBattle({
     for (const enemy of living('enemy')) enemyAction(enemy);
     for (const u of living()) if (burning(at(u))) applyHit(u,fireDamage,'燃烧');
     shareFood();
-    field?.tick?.();
+    // Let active flames consume adjacent brush between turns.  The same field
+    // object is shared with exploration, so a player who ignites a thicket and
+    // leaves the fight will see the changed route when they return.
+    const fireBefore = field?.burning?.length || 0;
+    field?.tick?.({spread:true});
+    const fireAfter = field?.burning?.length || 0;
+    if (fireAfter > fireBefore) log(`火势蔓延至 ${fireAfter - fireBefore} 格植被`);
     tickStatuses();
     for (const u of state.units) u.used.clear();
     state.turn='player';

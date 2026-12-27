@@ -70,6 +70,20 @@ test('evolved fire extends its area, the upgrade extends duration and burnt vine
   assert.equal(f.blocked(p(0), p(3)), false);
 });
 
+test('active flames spread one brush tile per round and keep the route changed', () => {
+  const f = createField({ '0,0': 'fire', '1,0': 'vegetation', '2,0': 'vegetation', '0,1': 'rock' });
+  // A plain timer tick remains deterministic for callers that do not opt in.
+  f.tick();
+  assert.equal(f.get(1, 0), 'vegetation');
+  // The live battle tick enables the advancing fire front.
+  f.tick({ spread: true });
+  assert.equal(f.get(1, 0), 'fire');
+  assert.equal(f.get(2, 0), 'vegetation');
+  f.tick({ spread: true });
+  assert.equal(f.get(2, 0), 'fire');
+  assert.equal(f.get(0, 1), 'rock');
+});
+
 test('wind pushes through fire for one bonus hit and spreads fire to enemies downwind', () => {
   const f = createField({ '2,0': 'fire', '5,0': 'rock' });
   const units = [enemy('target', 1), enemy('second', 4), enemy('safe', 6)];
