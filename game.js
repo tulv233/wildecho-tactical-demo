@@ -169,7 +169,7 @@ addRunePillar(14.2,1.7,.12);addRunePillar(21.8,1.7,-.18);addRunePillar(16.8,-3.9
 const ruinLintel=box(18,4.5,-.05,6.8,.55,1.15,'#425955');ruinLintel.rotation.z=-.035;
 for(const x of [15.2,21.1]){const cap=box(x,4.65,-.08,1.3,.24,1.3,'#71877a');cap.rotation.z=x<18?-0.08:.06}
 const threshold=box(18,.12,4.82,4.4,.14,2.1,'#293f3f');threshold.material.color.offsetHSL(0,.02,-.06)
-const runeGlow=new THREE.PointLight('#73dbd6',.7,8,2);runeGlow.position.set(18,2.2,3.8);scene.add(runeGlow);scenicLights.push({light:runeGlow,phase:1.2})
+const runeGlow=new THREE.PointLight('#73dbd6',1.05,10,1.8);runeGlow.position.set(18,2.2,3.8);scene.add(runeGlow);const ruinKey=new THREE.PointLight('#e7b25f',.82,16,2);ruinKey.position.set(17,7,-.8);scene.add(ruinKey);scenicLights.push({light:runeGlow,phase:1.2},{light:ruinKey,phase:2.1})
 // The rescue ruin is the visual destination. A shallow halo and three loose
 // rune fragments establish a clear focal point before the player knows the
 // route, echoing the PDF's warm action focus inside the cool forest palette.
@@ -1180,7 +1180,7 @@ function frameCamera(battle){
  if(battle)center.z+=portrait?2.75:1.55
  if(battle&&innerHeight<=560&&!portrait)center.x+=3.5
  controls.target.copy(center)
- const distance=battle?Math.max(15,10/Math.min(1,innerWidth/innerHeight)):Math.max(10,7/Math.min(1,innerWidth/innerHeight))
+ const distance=battle?Math.max(15,10/Math.min(1,innerWidth/innerHeight)):state.currentLevel===5?Math.max(12.5,9/Math.min(1,innerWidth/innerHeight)):Math.max(10,7/Math.min(1,innerWidth/innerHeight))
  // Keep the exploration bearing when the tactical view rises. Only pitch
  // changes for battle, so the transition does not spin the shared 3D space.
  const horizontal=Math.hypot(prior.x,prior.z)
