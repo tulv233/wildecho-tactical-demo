@@ -472,6 +472,15 @@ export function createTacticalBattle({
     }
     if (hasStatus(t,'offBalance')) { damage*=1.15; notes.push('失衡 +15%'); }
     if (hasStatus(t,'exposed')) { damage*=1.5; notes.push('消耗暴露 +50%'); }
+    // Forest cover changes the outcome without creating an invisible wall.
+    // Hard blockers still reject the shot. Vegetation and rock edges only
+    // soften ranged damage, so a player can choose between concealment and a
+    // clear firing lane in the same 3D space.
+    const cover=field?.softCover?.(a,b);
+    if (cover && Number(s.range ?? 1)>1 && distance(a,b)>1) {
+      damage*=1-cover.reduction;
+      notes.push((cover.kind==='vegetation'?'植被掩护':'岩边掩护')+' −'+Math.round(cover.reduction*100)+'%');
+    }
     const delta=height(a)-height(b);
     if (delta>0) { damage*=1.25; notes.push('高地 +25%'); }
     if (delta<0) { damage*=.85; notes.push('低地 −15%'); }
@@ -956,3 +965,4 @@ export function createTacticalBattle({
     getPreview:()=>state.preview,getFeedback:()=>state.feedback,getFeedbackHistory:()=>state.feedbackHistory,
     getThreats:()=>state.threats};
 }
+

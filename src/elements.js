@@ -68,6 +68,20 @@ export function createField(seed = {}) {
     },
     walk(x, z) { return !BLOCKED.has(this.get(x, z)); },
     blocker(a, b) { return ray(a, b).find(cell => COVER.has(this.cells.get(cell))); },
+    // Vegetation is a readable soft-cover layer. It does not stop a shot,
+    // but it rewards using the forest edge and disappears from the equation
+    // when the tile is burning or becomes water/ice.
+    softCover(a, b) {
+      const target = point(b), tile = this.get(target.x, target.z);
+      if (tile === 'vegetation') return { kind: 'vegetation', reduction: .2 };
+      // A unit hugging the side of a rock can still be protected from a
+      // diagonal line. Hard cover is handled by blocker(), this is only the
+      // exposed edge bonus for close positioning.
+      for (const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        if (this.get(target.x+dx,target.z+dz) === 'rock') return { kind: 'rock-edge', reduction: .1 };
+      }
+      return null;
+    },
     blocked(a, b) { return !!this.blocker(a, b); },
     hitCover(a, b) {
       // Permanent scenery can shield a player-built barricade behind it.
@@ -343,3 +357,4 @@ export function canTraverse(terrain, x, z) {
   const cell = key(x, z);
   return !['block', 'river', 'rock', 'cover', 'vine', 'gap'].some(type => (terrain?.[type] || []).includes(cell));
 }
+
