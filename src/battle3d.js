@@ -330,8 +330,16 @@ export function createTacticalBattle({
   function moveRange(u) {
     if (hasStatus(u,'frozen') || u.stunned) return 0;
     const p=at(u);
-    const bonus=u.type==='风'?1:u.type==='冰' && terrainAt(p.x,p.z)==='ice'?2:0;
-    return 4+(u.bonuses.move||0)+bonus;
+    const tile=terrainAt(p.x,p.z);
+    // The ground under a unit is part of the tactical decision.  Wading
+    // through a pool or standing in a burning patch costs momentum, while
+    // ice and a raised plank/ledge create a short, readable advantage.  The
+    // path itself still uses one action point, so this remains compatible
+    // with the existing move order while making surfaces change the turn.
+    const surface = tile==='water' ? -1 : tile==='fire' ? -1 : 0;
+    const highGround = height(p)>.05 ? 1 : 0;
+    const bonus=u.type==='风'?1:u.type==='冰' && tile==='ice'?2:0;
+    return Math.max(2,4+(u.bonuses.move||0)+bonus+surface+highGround);
   }
   // Breadth first search records actual paths so crossing a fire cell has
   // the same cost on the preview, the animation and the resolved action.

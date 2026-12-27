@@ -45,7 +45,17 @@ const forestRim=new THREE.DirectionalLight('#59a9a7',.46);forestRim.position.set
 // Broad bounced light keeps the B-direction forest readable in the shadows,
 // while the warm key still reserves the strongest contrast for the ruin.
 const forestBounce=new THREE.PointLight('#6dbbb0',.34,42,2.1);forestBounce.position.set(-1,6,-1);scene.add(forestBounce);
+// A distant warm opening in the canopy anchors the composition toward the
+// ruin. It is intentionally soft and placed behind the branches so it reads
+// as sunlight filtering through the forest instead of a UI marker.
+const canopySunLight=new THREE.PointLight('#f1b967',.42,18,2.2);canopySunLight.position.set(15,10,-8);scene.add(canopySunLight);
 const world=new THREE.Group();scene.add(world);const interactables=[];const keys={};
+const canopySun=new THREE.Group();
+const canopySunDisc=new THREE.Mesh(new THREE.CircleGeometry(2.5,32),new THREE.MeshBasicMaterial({color:'#ffd47a',transparent:true,opacity:.075,depthWrite:false,side:THREE.DoubleSide}));
+canopySunDisc.position.set(17,13,-10);canopySunDisc.rotation.y=-.35;canopySun.add(canopySunDisc);
+const canopySunGlow=new THREE.Mesh(new THREE.RingGeometry(2.65,3.25,40),new THREE.MeshBasicMaterial({color:'#f4b65d',transparent:true,opacity:.045,depthWrite:false,side:THREE.DoubleSide}));
+canopySunGlow.position.copy(canopySunDisc.position);canopySunGlow.rotation.copy(canopySunDisc.rotation);canopySun.add(canopySunGlow);
+world.add(canopySun);
 let tacticalBattle=null; let followerActors=[]; let wildActors=[]; const terrainActors=new Map(); const recruitEffects=[];
 function mat(color,rough=.9){return new THREE.MeshStandardMaterial({color,roughness:rough});}
 function box(x,y,z,sx,sy,sz,color){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;world.add(m);return m}
@@ -236,6 +246,19 @@ function waterRipple(x,z,rx,rz,phase=0){
  ring.rotation.x=-Math.PI/2;ring.position.set(x,.035,z);ring.scale.set(rx,rz,1);ring.userData={phase,rx,rz};world.add(ring);scenicRipples.push(ring);return ring
 }
 for(const r of [[-8,-13.8,2.1,1.2,0],[-8,-11.9,1.35,.72,1.8],[-8,-9.6,1.05,.6,3.2],[-5.9,-6.2,1.1,.55,.7],[.2,-5.2,1.3,.6,2.2]])waterRipple(...r)
+// Tiny moving highlights make the river read as a living surface when the
+// camera is rotated. They are sparse enough to keep tactical tiles legible.
+const waterSparkleCount=34,waterSparklePositions=new Float32Array(waterSparkleCount*3),waterSparklePhases=[];
+for(let i=0;i<waterSparkleCount;i++){
+  const branch=i%3;
+  waterSparklePositions[i*3]=-8+(branch===0?(-1.1+Math.random()*2.2):branch===1?(1.2+Math.random()*2.3):(-2.1+Math.random()*1.5));
+  waterSparklePositions[i*3+1]=.12+Math.random()*.06;
+  waterSparklePositions[i*3+2]=-15+Math.random()*19;
+  waterSparklePhases.push(Math.random()*Math.PI*2);
+}
+const waterSparkleGeometry=new THREE.BufferGeometry();waterSparkleGeometry.setAttribute('position',new THREE.BufferAttribute(waterSparklePositions,3));
+const waterSparkleMaterial=new THREE.PointsMaterial({color:'#e5fff4',size:.11,transparent:true,opacity:.2,depthWrite:false,sizeAttenuation:true});
+const waterSparkles=new THREE.Points(waterSparkleGeometry,waterSparkleMaterial);waterSparkles.name='RiverSparkles';world.add(waterSparkles);
 const mist=new THREE.Mesh(new THREE.PlaneGeometry(12,4.6),new THREE.MeshBasicMaterial({color:'#b8ece3',transparent:true,opacity:.07,depthWrite:false,side:THREE.DoubleSide}));mist.position.set(-8,2.1,-14.5);mist.rotation.x=-Math.PI/2;world.add(mist)
 // Reeds break up the river edge and catch the amber/cyan palette from the
 // art direction. Their small lean angles make the waterline feel inhabited
@@ -1601,6 +1624,17 @@ function animate(now=performance.now()){
   nodes.camp.userData.flame.scale.y=1+.1*Math.sin(elapsed*11)+.06*Math.sin(elapsed*17)
   for(const ripple of scenicRipples){const p=ripple.userData.phase;const wave=.5+.5*Math.sin(elapsed*1.7+p);const pulse=.86+wave*.22;ripple.scale.set(ripple.userData.rx*pulse,ripple.userData.rz*pulse,1);ripple.material.opacity=.09+wave*.12}
   for(const ribbon of waterfallRibbons){const p=ribbon.userData.phase;const sway=Math.sin(elapsed*1.25+p)*.07;ribbon.position.x=ribbon.userData.baseX+sway;ribbon.material.opacity=.22+.06*(.5+.5*Math.sin(elapsed*2.1+p));}
+  const sparkleAttr=waterSparkles.geometry.attributes.position;
+  for(let i=0;i<waterSparkleCount;i++){
+    const phase=waterSparklePhases[i];
+    sparkleAttr.array[i*3+1]=.11+.045*(.5+.5*Math.sin(elapsed*2.8+phase));
+  }
+  sparkleAttr.needsUpdate=true;
+  waterSparkleMaterial.opacity=.1+.2*(.5+.5*Math.sin(elapsed*2.25));
+  const sunPulse=.78+.22*(.5+.5*Math.sin(elapsed*.48));
+  canopySunDisc.material.opacity=.052+.03*sunPulse;
+  canopySunGlow.material.opacity=.028+.025*sunPulse;
+  canopySunLight.intensity=.32+.16*sunPulse;
   const moteAttr=motes.geometry.attributes.position;
   for(let i=0;i<moteCount;i++){const phase=motePhases[i];moteAttr.array[i*3+1]+=dt*(.035+.018*Math.sin(elapsed*.8+phase));moteAttr.array[i*3]+=Math.sin(elapsed*.34+phase)*dt*.018;if(moteAttr.array[i*3+1]>9.2)moteAttr.array[i*3+1]=1.1+(i%5)*.3}
   moteAttr.needsUpdate=true;moteMaterial.opacity=.38+.12*Math.sin(elapsed*1.1);
