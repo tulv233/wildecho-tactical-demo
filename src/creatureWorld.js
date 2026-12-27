@@ -41,7 +41,12 @@ export const PRESET_TEAMS = {
 };
 
 function mat(THREE, color, emissive = false, intensity = .14) {
-  return new THREE.MeshStandardMaterial({ color, roughness: .78, metalness: .03, emissive: emissive ? color : '#000000', emissiveIntensity: emissive ? intensity : 0 });
+  const material = new THREE.MeshStandardMaterial({ color, roughness: .67, metalness: .035, emissive: emissive ? color : '#000000', emissiveIntensity: emissive ? intensity : 0 });
+  // A small clear coat catches the warm rim light from the ruin and gives the
+  // creatures a painted, collectible-figure finish without using textures.
+  material.clearcoat = .16;
+  material.clearcoatRoughness = .34;
+  return material;
 }
 function part(THREE, geometry, material, x, y, z, parent) {
   const mesh = new THREE.Mesh(geometry, material);
@@ -97,6 +102,7 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
     return mesh;
   }
   const legs=[], ears=[], wings=[], tailParts=[], eyes=[], paws=[];
+  const fxMeshes=[];
   const sides = [-1,1];
   const armor = hostile && !!creature.armor;
   const ranged = hostile && creature.range > 1;
@@ -269,6 +275,33 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   aura.position.y=.03;
   aura.visible=false;
   root.add(aura);
+  // Element motes give each companion a readable identity at exploration
+  // distance. They are tiny pieces of the same low-poly language as the
+  // creature, arranged as a slow orbit instead of a flat icon or text cue.
+  const fxGroup = new THREE.Group();
+  fxGroup.name = 'elemental-motes';
+  model.add(fxGroup);
+  if (!hostile) {
+    const fxColor = TYPE_COLOR[type] || speciesAccent;
+    const fxGeometry = type === '风' ? new THREE.TorusGeometry(.12,.018,5,12) :
+      type === '火' ? new THREE.ConeGeometry(.075,.2,5) :
+      type === '岩' ? new THREE.DodecahedronGeometry(.09,0) :
+      type === '雷' ? new THREE.OctahedronGeometry(.09,0) :
+      new THREE.IcosahedronGeometry(.085,0);
+    const fxMaterial = new THREE.MeshStandardMaterial({ color:fxColor, emissive:fxColor, emissiveIntensity:.8, roughness:.38, metalness:.04, transparent:true, opacity:.78 });
+    for (let i=0;i<3;i++) {
+      const mote = new THREE.Mesh(fxGeometry,fxMaterial);
+      const phase = i*Math.PI*2/3;
+      mote.position.set(Math.cos(phase)*(.72+i*.045),.74+(i%2)*.2,Math.sin(phase)*(.72+i*.045));
+      mote.userData.phase=phase;
+      mote.userData.baseY=mote.position.y;
+      fxGroup.add(mote);fxMeshes.push(mote);
+    }
+  }
+  // A very soft ground bloom makes the feet sit in the scene's cool mist and
+  // helps the warm elemental colours separate from the forest floor.
+  const groundGlow = new THREE.Mesh(new THREE.CircleGeometry(.82*scale,24),new THREE.MeshBasicMaterial({color:style.ring || color,transparent:true,opacity:.045,depthWrite:false,side:THREE.DoubleSide}));
+  groundGlow.rotation.x=-Math.PI/2;groundGlow.position.y=.035;root.add(groundGlow);
   const hp = creature.hp ?? creature.baseHp ?? 100;
   root.userData = {
     creatureId:creature.id, creatureName:creature.name, type:creature.type || creature.element || type,
@@ -279,7 +312,7 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
     profile, passive:profile.passive, passiveLabel:profile.passiveLabel, baseModelScale:scale,
     speciesStyle:style,
     evolution:profile.evolution, evolutionLabel:profile.evolutionLabel, guide:profile.guide,
-    ring, baseRingColor:ring.material.color.clone(), aura, profileBadge:badge, parts:{model,body,head,ears,wings,tailParts,legs,eyes,paws,badge,crown,aura}
+    ring, baseRingColor:ring.material.color.clone(), aura, groundGlow, profileBadge:badge, parts:{model,body,head,ears,wings,tailParts,legs,eyes,paws,badge,crown,aura,fxGroup,fxMeshes,groundGlow}
   };
   return setCreatureEvolution(root, creature.level ?? (creature.evolved || creature.id===profile.evolution ? profile.evolutionLevel : 1));
 }
@@ -316,7 +349,7 @@ export function setCreatureEvolution(actor, level = 1) {
 export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   if (!actor?.userData?.isCreatureActor) return;
   const u = actor.userData;
-  const {model,head,wings,eyes,legs,badge,tailParts,aura,ears,paws} = u.parts;
+  const {model,head,wings,eyes,legs,badge,tailParts,aura,ears,paws,fxMeshes,groundGlow} = u.parts;
   const moving = u.state === 'move';
   const happy = u.state === 'happy';
   const ability = u.state === 'ability';
@@ -384,6 +417,23 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   badge.rotation.y += dt*1.5;
   if (aura.visible) {
     aura.material.opacity = .08 + (u.evolutionStage===3 ? .05 : .025) * (wave+1);
+  }
+  if (fxMeshes?.length) {
+    const fxPulse=.64+.36*Math.sin(u.bob*1.45);
+    fxMeshes.forEach((m,i)=>{
+      const phase=(m.userData.phase||0)+u.bob*.08;
+      const radius=.72+i*.045;
+      m.position.x=Math.cos(phase)*radius;
+      m.position.z=Math.sin(phase)*radius;
+      m.position.y=m.userData.baseY+Math.sin(u.bob*1.9+phase)*.12;
+      m.rotation.x+=dt*(1.5+i*.25);m.rotation.y+=dt*(1.9+i*.18);
+      m.scale.setScalar(.72+fxPulse*.3);
+      if (m.material?.emissiveIntensity!=null) m.material.emissiveIntensity=.56+fxPulse*.48;
+    });
+  }
+  if (groundGlow) {
+    groundGlow.material.opacity=.034+(.018*(wave+1));
+    groundGlow.scale.setScalar(1+.035*wave);
   }
   u.ring.material.opacity = u.state === 'hit'
     ? Math.min(1, (u.ringOpacity || .6) + .34)

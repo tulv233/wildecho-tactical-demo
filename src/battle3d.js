@@ -169,6 +169,7 @@ export function createTacticalBattle({
     if (type==='岩') return new THREE.DodecahedronGeometry(.28,0);
     if (type==='风') return new THREE.TorusGeometry(.3,.055,6,16);
     if (type==='火') return new THREE.ConeGeometry(.22,.58,6);
+    if (type==='水') return new THREE.SphereGeometry(.2,10,7);
     return new THREE.SphereGeometry(.25,8,6);
   }
   function spellMaterial(color) {
@@ -182,6 +183,14 @@ export function createTacticalBattle({
     mesh.scale.setScalar(scale);
     mesh.userData={kind:'burst',life:0,maxLife:.62,baseScale:scale};
     battleGroup.add(mesh);pulses.push(mesh);
+    // A thin expanding ring sells impact and elemental pressure in the shared
+    // 3D space. It is deliberately low opacity so it never becomes a flat HUD.
+    const halo=new THREE.Mesh(new THREE.RingGeometry(.26,.34,20),spellMaterial(color));
+    halo.rotation.x=-Math.PI/2;
+    halo.position.set(pos.x,height(pos)+.12,pos.z);
+    halo.scale.setScalar(scale);
+    halo.userData={kind:'shockRing',life:0,maxLife:.58,baseScale:scale};
+    battleGroup.add(halo);pulses.push(halo);
   }
   function spellBeam(from,to,s,color) {
     if (!from||!to) return;
@@ -313,6 +322,7 @@ export function createTacticalBattle({
       const progress=Math.min(1,data.life/(data.maxLife||.42));
       m.material.opacity=Math.max(0,.92*(1-progress));
       if(data.kind==='beam') m.scale.set(1,1,1+progress*.18);
+      else if(data.kind==='shockRing') { m.scale.setScalar((data.baseScale||1)*(1+progress*2.1));m.rotation.z+=dt*1.4; }
       else m.scale.setScalar((data.baseScale||1)*(1+progress*.72));
       if (progress>=1) { m.removeFromParent(); if(!data.sharedGeometry)m.geometry.dispose(); m.material.dispose(); pulses.splice(i,1); }
     }
