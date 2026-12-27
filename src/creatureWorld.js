@@ -12,8 +12,13 @@ const SPECIES_STYLE = {
   brookwarden: { body:'#4eaed8', accent:'#d5fbff', ring:'#72e5ff' },
   voltkit: { body:'#f2c94c', accent:'#fff7a5', ring:'#ffe272' },
   voltlynx: { body:'#e7ba36', accent:'#fff7a5', ring:'#ffe272' },
-  mossback: { body:'#9b7b5b', accent:'#d8e5ae', ring:'#c4a678' },
-  stonebloom: { body:'#987756', accent:'#e1efb7', ring:'#c4a678' }
+  frosthorn: { body:'#8fcfe0', accent:'#e8fbff', ring:'#bcecff' },
+  frostmane: { body:'#79bfd7', accent:'#f0ffff', ring:'#bcecff' },
+  mossback: { body:'#aa8966', accent:'#dce9ae', ring:'#c4a678' },
+  stonebloom: { body:'#a68160', accent:'#e8f2bb', ring:'#c4a678' },
+  galeowl: { body:'#9ac6b8', accent:'#e9fff6', ring:'#b5f4df' },
+  stormwing: { body:'#83b8ae', accent:'#f0fff8', ring:'#b5f4df' },
+  moonhare: { body:'#c9b5de', accent:'#ffe9ff', ring:'#e7b8ff' }
 };
 export const MAX_PARTY_SIZE = 3;
 const traits = {
@@ -44,8 +49,8 @@ function mat(THREE, color, emissive = false, intensity = .14) {
   const material = new THREE.MeshStandardMaterial({ color, roughness: .67, metalness: .035, emissive: emissive ? color : '#000000', emissiveIntensity: emissive ? intensity : 0 });
   // A small clear coat catches the warm rim light from the ruin and gives the
   // creatures a painted, collectible-figure finish without using textures.
-  material.clearcoat = .16;
-  material.clearcoatRoughness = .34;
+  material.clearcoat = .22;
+  material.clearcoatRoughness = .28;
   return material;
 }
 function part(THREE, geometry, material, x, y, z, parent) {
