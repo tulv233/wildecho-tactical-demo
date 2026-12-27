@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createField } from '../src/elements.js'
 import { createTacticalBattle } from '../src/battle3d.js'
 import { creatureCatalog, enemyCatalog } from '../src/catalog.js'
-import { skillFor, movePP, learnableMoves, learnMove } from '../src/encounters.js'
+import { skillFor, movePP, learnableMoves, learnMove, bondBonuses, moveLibrary, librarySkill, equipMove } from '../src/encounters.js'
 import { restoreCreatureResources } from '../src/progression.js'
 
 const copy = id => ({ ...creatureCatalog[id], skills: creatureCatalog[id].skills.map(skill => Array.isArray(skill) ? skill.slice() : { ...skill }), skillPool: (creatureCatalog[id].skillPool || []).map(skill => ({ ...skill })), maxHp: creatureCatalog[id].hp, hp: creatureCatalog[id].hp, bonuses: {} })
@@ -60,6 +60,74 @@ for (const creature of Object.values(creatureCatalog)) {
   restoreCreatureResources(controller.state.selected,movePP)
   assert.equal(controller.state.selected.pp[spark.key],3)
   controller.finish(false)
+}
+
+// Recall changes equipment, never its PP ledger. An echo acquired on a
+// previous level remains available after the teacher leaves the party.
+{
+  const water=copy('brookit'), volt=copy('voltkit'), wind=copy('galeowl')
+  const keys=(c,party)=>moveLibrary(c,party).map(raw=>librarySkill(c,raw).key)
+  water.level=1
+  assert.deepEqual(keys(water,[volt,wind]),[])
+  assert.equal(equipMove(water,[volt],'echo-voltkit',1),false)
+  water.level=2
+  water.bonuses={elementPower:4,range:1}
+  water.pp={heal:2,cast:1}
+  const native=skillFor(water,1)
+  assert.ok(learnMove(water,[water,volt],'echo-voltkit',1))
+  assert.equal(water.moveMemory['echo-voltkit'].mentorId,volt.id)
+  water.pp['echo-voltkit']=0
+  const learned=JSON.parse(JSON.stringify(water))
+  assert.deepEqual(keys(learned,[wind,wind]),['springecho','heal','echo-galeowl'])
+  assert.equal(equipMove(learned,[wind],'echo-galeowl',0),false)
+  assert.equal(equipMove(learned,[wind],'echo-galeowl',2),false)
+  assert.equal(equipMove(learned,[wind],'echo-galeowl',4),false)
+  assert.equal(equipMove(learned,[wind],'echo-galeowl','1'),false)
+  assert.equal(equipMove(learned,[wind],'echo-voltkit',0),false)
+  assert.equal(equipMove(learned,[wind],'echo-emberling',1),false)
+  assert.equal(equipMove(learned,[],'cast',1),false)
+  assert.deepEqual(learned,water)
+  assert.ok(equipMove(learned,[wind],'echo-galeowl',1))
+  assert.equal(learned.pp['echo-galeowl'],3)
+  learned.pp['echo-galeowl']=1
+  assert.ok(equipMove(learned,[],'springecho',1))
+  learned.pp.springecho=0
+  assert.ok(equipMove(learned,[],'heal',0))
+  assert.ok(Array.isArray(learned.skills[0]))
+  assert.deepEqual(skillFor(learned,0), native)
+  assert.equal(learned.pp.heal,2)
+  assert.ok(equipMove(learned,[],'cast',1))
+  assert.equal(learned.pp.cast,1)
+  assert.ok(equipMove(learned,[],'springecho',3))
+  assert.equal(learned.pp.springecho,0)
+  assert.ok(equipMove(learned,[],'echo-voltkit',0))
+  assert.equal(learned.pp['echo-voltkit'],0)
+  const {controller}=battle([learned],[foe()])
+  assert.equal(controller.check(skillFor(learned,0),p(3)).ok,false)
+  assert.equal(controller.check(skillFor(learned,3),p(3)).ok,false)
+  controller.finish(false)
+  assert.ok(equipMove(learned,[],'echo-galeowl',0))
+  assert.equal(learned.pp['echo-galeowl'],1)
+  assert.equal(learned.skills.length,4)
+  assert.equal(skillFor(learned,2).id,'basic')
+  assert.equal(learned.skills.filter(s=>s.mentorId).length,1)
+  // Recover an unequipped echo and native shield from a pre-library save.
+  delete learned.moveMemory
+  assert.ok(keys(learned,[]).includes('echo-voltkit'))
+  assert.ok(keys(learned,[]).includes('tideguard'))
+  assert.ok(equipMove(learned,[],'echo-voltkit',0))
+  assert.equal(learned.pp['echo-voltkit'],0)
+}
+
+for(const species of Object.values(creatureCatalog)){
+  const c=copy(species.id)
+  c.level=2
+  for(const [i,raw] of species.skills.entries()){
+    const asStored=skillFor(c,i)
+    const legacy=raw.slice(0,4)
+    assert.equal(librarySkill(c,legacy).key,asStored.key)
+    assert.deepEqual(librarySkill(c,raw),asStored)
+  }
 }
 
 // A learned move may share the same battle behaviour as an existing move while
@@ -244,5 +312,13 @@ for (const evolved of [true,false]) {
   assert.equal(fire.pp.shield, movePP('shield'))
   assert.equal(fire.pp.basic, Infinity)
 }
+
+
+
+// Trust ranks add a small tactical reward that is visible in formation and
+// applied by the shared battle controller. Recruitment traits remain separate.
+assert.deepEqual(bondBonuses({bond:1}), {})
+assert.deepEqual(bondBonuses({bond:3}), {move:1})
+assert.deepEqual(bondBonuses({bond:5}), {move:1,damageReduction:.04})
 
 console.log('four-skill loadout checks passed')

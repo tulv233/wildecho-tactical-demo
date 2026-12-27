@@ -1,5 +1,5 @@
 import { createCreatureAvatar, updateCreatureAvatar } from './creatureWorld.js';
-import { movePP } from './encounters.js';
+import { movePP, bondBonuses } from './encounters.js';
 const colors = { 火:'#ff7b61', 水:'#63c9ff', 雷:'#ffe272', 冰:'#9be7ff', 岩:'#c5a477', 风:'#b5f4df' };
 const directions = [[1,0],[-1,0],[0,1],[0,-1]];
 const cell = p => ({ x:Math.round(p.x), z:Math.round(p.z) });
@@ -17,7 +17,7 @@ const fireDamage = 8;
 export function createTacticalBattle({
   THREE, scene, player, party = [], enemies = [], positions = {}, initialAP = 4,
   onEnd = () => {}, onLog = () => {}, onState = () => {}, field = null,
-  heightAt = () => 0, levelId = 'default'
+  heightAt = () => 0, levelId = 'default', seals = []
 } = {}) {
   if (!THREE || !scene) throw new Error('createTacticalBattle requires THREE and scene');
   const battleGroup = new THREE.Group();
@@ -247,7 +247,12 @@ export function createTacticalBattle({
     battleGroup.add(mesh);
     // Keep PP local to the battle unit. The owning creature is synced only on
     // a successful encounter, so a retry restores the pre-battle loadout.
-    state.units.push({...d,team,ref:d,mesh,avatar,bonuses:d.bonuses||{},pp:{...(d.pp||{})},used:new Set(),stunned:0,immune:false,
+    const bonuses={...d.bonuses};
+    if (team==='player') {
+      for (const [name,amount] of Object.entries(bondBonuses(d)))
+        bonuses[name]=(bonuses[name]||0)+amount;
+    }
+    state.units.push({...d,team,ref:d,mesh,avatar,bonuses,pp:{...(d.pp||{})},used:new Set(),stunned:0,immune:false,
       statuses:{},
       cover:false,shield:0,facing:{x:0,z:1},frontMarker,movePath:[],anim:0});
   }
@@ -365,6 +370,12 @@ export function createTacticalBattle({
     const nearest=options.sort((a,b)=>distance(at(a),at(u))-distance(at(b),at(u)))[0];
     return nearest ? at(nearest) : null;
   }
+  // A seal occupies a coordinate independently of its terrain. Only the
+  // targeted cell counts for attacks, never splash damage or conduction.
+  function matchesSeal(seal,p,s) {
+    return !seal.active && !distance(seal,p) && (!s ||
+      (s.element===seal.element && !support(s) && s.id!=='bridge' && s.id!=='dash'));
+  }
   function invalid(u,s,p) {
     if (!canAct(u)) return '没有可行动的伙伴';
     // AP limits how much a creature can do this turn. PP is the long-term
@@ -379,6 +390,7 @@ export function createTacticalBattle({
     const tile=terrainAt(p.x,p.z);
     if (s.id==='dash' && !walkable(p)) return '冲刺落点不可通行';
     if (s.element==='风' && !distance(at(u),p)) return '请指定风向';
+    if (state.seals.some(seal=>matchesSeal(seal,p,s))) return '';
     if ((s.id==='quake' || s.id==='frostfield') && !living('enemy').some(t=>distance(at(t),p)<=2)) return '范围内没有敌人';
     if (s.id==='bridge' && field?.cells instanceof Map) {
       let found=false;
@@ -426,6 +438,9 @@ export function createTacticalBattle({
     if (u.team==='player' && damage>0) {
       const bonus=u.type==='火' && tile==='fire'?8:wet(tile)?({水:6,雷:8}[u.type]||0):0;
       if (bonus) { damage+=bonus; notes.push('被动 +'+bonus); }
+      if (u.bondMethod==='挑战' && distance(a,b)===1) {
+        damage*=1.25; notes.push('勇斗 · 贴身 +25%');
+      }
     }
     if (s.key==='starfall' && !living(t.team).some(other=>other!==t && distance(at(other),b)<=2)) {
       damage*=1.5; notes.push('孤立 +50%');
@@ -448,18 +463,18 @@ export function createTacticalBattle({
     const armor=(t.bonuses.armor||0)+(t.team==='player' && t.type==='岩'?4:0);
     return Math.max(0,Math.round((raw-armor)*(1-(t.bonuses.damageReduction||0))));
   }
-  function applyHit(t,raw,source) {
-    const incoming=reduced(t,raw), absorbed=Math.min(t.shield,incoming);
+  function applyHit(t,raw,source,guarded=0) {
+    const incoming=reduced(t,raw)-guarded, absorbed=Math.min(t.shield,incoming);
     t.shield-=absorbed;
     t.cover=t.shield>0;
     const damage=incoming-absorbed;
     t.hp=Math.max(0,t.hp-damage);
     animate(t,'hit');
     if (!t.hp) t.mesh.visible=false;
-    const text=source+'命中'+t.name+'，造成 '+damage+' 伤害'+(absorbed?'，护盾吸收 '+absorbed:'')+(t.hp?'':'，已击倒');
+    const text=source+'命中'+t.name+'，造成 '+damage+' 伤害'+(guarded?'，邻伴守护抵挡 '+guarded:'')+(absorbed?'，护盾吸收 '+absorbed:'')+(t.hp?'':'，已击倒');
     log(text);
     feedback({kind:!t.hp?'defeat':!damage && absorbed?'shield':'hit',text,damage,absorbed,
-      unitId:t.id,targetId:t.id,pos:at(t),color:!t.hp?'#ff6f83':absorbed?'#9be7ff':'#fff2a3'});
+      unitId:t.id,targetId:t.id,pos:at(t),guarded,color:!t.hp?'#ff6f83':absorbed?'#9be7ff':'#fff2a3'});
   }
   function refreshTerrainStatuses(u) {
     if (!u || u.hp<=0) return;
@@ -547,18 +562,31 @@ export function createTacticalBattle({
       result.damage+=damage;
     }
     const parts=[];
-    if (result.hits.length) parts.push('命中 '+result.hits.length+' 个目标，预计造成 '+result.damage+' 伤害');
     const kills=result.hits.filter(h=>h.lethal).length;
     if (kills) parts.push('可击倒 '+kills+' 个目标');
+    if (result.hits.length) parts.push('命中 '+result.hits.length+' 个目标，预计造成 '+result.damage+' 伤害');
     parts.push(...new Set(notes));
     if (reaction.text) parts.push(reaction.text);
     result.text=parts.join(' · ') || '可施放';
     return result;
   }
   function movementPlan(u,path,cost) {
-    const fires=path.filter(burning).length;
-    const damage=Math.max(0,reduced(u,fireDamage)*fires-u.shield);
-    return {ok:true,path,pos:path.at(-1),cost,damage:0,hits:[],selfDamage:damage,
+    // Simulate each actual footfall, including fire before activation. A dash
+    // supplies only its landing cell. Stop immediately at the final seal.
+    const seals=[];
+    const remaining=state.seals.filter(seal=>!seal.active);
+    let fires=0, damage=0;
+    for (let i=0;i<path.length;i++) {
+      if (burning(path[i])) {
+        fires++;
+        damage=Math.max(0,reduced(u,fireDamage)*fires-u.shield);
+        if (damage>=u.hp) { path=path.slice(0,i+1); break; }
+      }
+      for (const seal of remaining)
+        if (matchesSeal(seal,path[i])) seals.push({...seal});
+      if (seals.length && seals.length===remaining.length) { path=path.slice(0,i+1); break; }
+    }
+    return {ok:true,path,pos:path.at(-1),cost,damage:0,hits:[],selfDamage:damage,seals,
       text:'移动 '+path.length+' 格 · '+cost+' AP'+(fires?' · 穿过火区，预计受伤 '+damage:'')};
   }
   function check(rawSkill,pos) {
@@ -572,6 +600,14 @@ export function createTacticalBattle({
     } else {
       const s=normalizeSkill(rawSkill,u);
       result=planSkill(u,s,targetFor(s,pos,u));
+      if (result.ok && !result.path)
+        result.seals=state.seals.filter(seal=>matchesSeal(seal,result.pos,s)).map(seal=>({...seal}));
+    }
+    result.seals??=[];
+    result.sealsWon=result.seals.length>0 && result.seals.length===state.seals.filter(seal=>!seal.active).length;
+    if (result.seals.length) {
+      const names=result.seals.map(seal=>seal.element+'印').join('、');
+      result.text='点亮'+names+(result.sealsWon?' · 全部点亮，即刻获胜':'')+' · '+result.text;
     }
     const {target,...summary}=result;
     state.preview.check=summary;
@@ -592,13 +628,27 @@ export function createTacticalBattle({
       reposition(u,taken);
     }
   }
+  function resolveAction(result) {
+    for (const seal of state.seals) {
+      if (seal.active || !result.seals.some(next=>next.element===seal.element && !distance(seal,next))) continue;
+      seal.active=true;
+      const text='点亮了'+seal.element+'印';
+      log(text);
+      feedback({kind:'seal',element:seal.element,text,pos:cell(seal),color:colors[seal.element]});
+    }
+    if (result.sealsWon) {
+      state.sealsWon=true;
+      return finish(true);
+    }
+    refresh();
+  }
   function moveTo(pos) {
     const u=state.selected, result=check(null,pos);
     if (!result.ok) return false;
     state.ap-=result.cost;
     travel(u,result.path);
     if (u.hp>0) log(u.name+' 移动 '+result.path.length+' 格');
-    refresh();
+    resolveAction(result);
     return true;
   }
   function useSkill(rawSkill,pos) {
@@ -665,7 +715,7 @@ export function createTacticalBattle({
           unitId:t.id,pos:cell(hit),from:hit.from,color:colors.风});
       }
     }
-    refresh();
+    resolveAction(result);
     return true;
   }
   function threat(enemy) {
@@ -674,15 +724,28 @@ export function createTacticalBattle({
     const target=targets.find(t=>distance(a,at(t))<=range && !blocked(a,at(t))) || targets[0];
     const info={enemyId:enemy.id,range,targetId:target?.id||null,damage:0,kind:'idle',blocked:false};
     if (!target) return info;
+    const escape=!enemy.stunned && seekWater(enemy);
+    if (escape) return {...info,kind:'escape',targetId:null,position:cell(escape),path:escape.path,distance:escape.d};
     const b=at(target), d=distance(a,b);
     const obstructed=blocked(a,b);
     const kind=enemy.stunned?'stunned':d>range?'approach':obstructed?'blocked':'attack';
     const raw=directDamage(enemy,target,{damage:Number(enemy.atk??18)}).damage;
-    const damage=kind==='attack'?Math.max(0,reduced(target,raw)-target.shield):0;
-    return {...info,kind,raw,damage,blocked:obstructed,distance:d,position:b};
+    const incoming=kind==='attack'?reduced(target,raw):0;
+    const guarded=targets.some(u=>u.bondMethod==='救助' && distance(at(u),b)===1)?Math.min(incoming,8):0;
+    const damage=Math.max(0,incoming-guarded-target.shield);
+    return {...info,kind,raw,damage,guarded,blocked:obstructed,distance:d,position:b};
   }
   function updateThreats() {
     state.threats=living('enemy').map(threat);
+  }
+  // Only water reachable this turn is worth giving up an attack for.
+  // Forecast and execution use the same safe route around rocks and units.
+  function seekWater(enemy) {
+    if (!hasStatus(enemy,'burning') && !burning(at(enemy))) return null;
+    return [...reachable(enemy,2).values()]
+      .filter(node=>node.d && wet(terrainAt(node.x,node.z)) &&
+        reduced(enemy,fireDamage)*node.fires < enemy.hp+enemy.shield)
+      .sort((a,b)=>a.fires-b.fires || a.d-b.d)[0];
   }
   function enemyAction(enemy) {
     if (enemy.stunned) {
@@ -699,13 +762,20 @@ export function createTacticalBattle({
     }
     enemy.immune=false;
     const intent=threat(enemy);
+    if (intent.kind==='escape') {
+      travel(enemy,intent.path);
+      const text=enemy.name+' 躲入水面，扑灭了灼烧';
+      log(text);
+      feedback({kind:'escape',unitId:enemy.id,pos:at(enemy),text,color:colors.水});
+      return;
+    }
     const target=state.units.find(u=>u.id===intent.targetId);
     if (!target) return;
     const a=at(enemy), b=at(target);
     if (intent.kind==='attack') {
       face(enemy,b);
       animate(enemy,'attack');
-      applyHit(target,intent.raw,enemy.name || '敌人');
+      applyHit(target,intent.raw,enemy.name || '敌人',intent.guarded);
       return;
     }
     if (intent.kind==='blocked' && field?.hitCover?.(a,b)) {
@@ -736,11 +806,26 @@ export function createTacticalBattle({
     preview();
     onState(state);
   }
+  function shareFood() {
+    const allies=living('player');
+    for (const giver of allies) {
+      if (giver.bondMethod!=='喂养') continue;
+      for (const ally of allies) {
+        if (distance(at(giver),at(ally))!==1 || !(ally.hp<ally.maxHp)) continue;
+        const amount=Math.min(8,ally.maxHp-ally.hp);
+        ally.hp+=amount;
+        const text=giver.name+' 分享果实，'+ally.name+' 恢复生命 +'+amount;
+        log(text);
+        feedback({kind:'heal',text,unitId:ally.id,sourceId:giver.id,amount,pos:at(ally),color:'#8ef0be'});
+      }
+    }
+  }
   function endTurn() {
     if (!state.active || state.turn!=='player') return false;
     state.turn='enemy';
     for (const enemy of living('enemy')) enemyAction(enemy);
     for (const u of living()) if (burning(at(u))) applyHit(u,fireDamage,'燃烧');
+    shareFood();
     field?.tick?.();
     tickStatuses();
     for (const u of state.units) u.used.clear();
@@ -802,6 +887,7 @@ export function createTacticalBattle({
     if (config.heightAt) heightAt=config.heightAt;
     const ap=Number(config.initialAP??initialAP);
     Object.assign(state,{active:true,turn:'player',round:1,maxAP:ap,ap,result:null,levelId:config.levelId??levelId,
+      seals:(config.seals??seals).map(seal=>({...seal,active:!!seal.active})),sealsWon:false,
       feedback:null,feedbackHistory:[]});
     allies.forEach((d,i)=>actor(d,'player',preset.party?.[i] || {x:origin.x+i*2-allies.length+1,z:origin.z+2}));
     foes.forEach((d,i)=>actor(d,'enemy',preset.enemies?.[i] || {x:origin.x+i*2-foes.length+1,z:origin.z-2-(i%2)}));

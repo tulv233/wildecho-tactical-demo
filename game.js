@@ -80,7 +80,7 @@ const nodes={camp:campfire(),wild:beacon(-4,7,'#ffd687','野生生物','wild'),r
 
 
 
-import {squads,encounter,formation,skillFor,waveCount,movePP,learnableMoves,learnMove} from './src/encounters.js'
+import {squads,encounter,formation,skillFor,waveCount,movePP,learnableMoves,moveLibrary,librarySkill,learnMove,equipMove} from './src/encounters.js'
 const $=id=>document.getElementById(id)
 const modal=$('modal'),canvas=renderer.domElement
 const player=createRanger(THREE);world.add(player)
@@ -98,6 +98,22 @@ const active=()=>state.creatures.find(c=>c.id===state.activeId)||state.creatures
 const bondValue=c=>Math.max(0,Math.min(5,Number(c?.bond)||0))
 const bondHearts=c=>'♥'.repeat(bondValue(c))+'♡'.repeat(5-bondValue(c))
 const bondLabel=c=>bondValue(c)>=4?'默契伙伴':bondValue(c)>=2?'开始信任':'刚刚相识'
+const bondGift=c=>bondValue(c)>=5?'移动 +1 · 受伤 −4%':bondValue(c)>=3?'移动 +1 · 5 心减伤':'3 心解锁移动 +1'
+const bonds={
+ 喂养:{start:3,story:'它记住了你分享的果实。',trait:'亲和 · 回合末为相邻队友回复 8 HP',bonus:{supportPower:4}},
+ 救助:{start:4,story:'它记住了你们一同赶走追兵的那一刻。',trait:'守护 · 相邻队友被直接攻击时减伤 8',bonus:{damageReduction:.04}},
+ 挑战:{start:2,story:'它承认了你在战斗中的勇气。',trait:'勇斗 · 贴身直接攻击伤害 +25%',bonus:{basicPower:4}}
+}
+// Recruitment records also unlock styles for players returning from earlier versions.
+const unlockedStyles=id=>Object.keys(bonds).filter(m=>records.routes.includes('初遇 · '+m+' · '+creatureCatalog[id].name))
+function applyBond(c,method){
+ const b=bonds[method]
+ if(b)Object.assign(c,{bond:b.start,bondMethod:method,bondStory:b.story,recruitTrait:b.trait,bonuses:{...c.bonuses,...b.bonus}})
+ return c
+}
+function trialPartner(id,styles){
+ return id==='moonhare'?rescuedMoon():applyBond(cloneCreature(id),styles[id])
+}
 function button(id,label,cls=''){return `<button class="btn ${cls}" id="${id}">${label}</button>`}
 function dialog(kicker,title,body,footer=''){
  resetInput()
@@ -127,7 +143,7 @@ $('hud').insertAdjacentHTML('beforeend',button('level-menu-button','关卡 / 试
 $('level-menu-button').onclick=showLevelSelect
 function showLevelSelect(){
  resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V0.9</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.0</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -140,23 +156,33 @@ function showLevelSelect(){
 }
 function showDex(){
  menu.innerHTML=`<div class="level-card"><div class="level-kicker">FIELD NOTES　 /　 ${records.seen.length} 已结识</div><h1>伙伴图鉴</h1><div class="level-grid">
- ${Object.values(creatureCatalog).map(base=>{const owned=state.creatures.find(v=>v.id===base.id);const c=owned||base;const p=getCreatureProfile(c);const moves=(c.skills||[]).map((_,i)=>{const s=skillFor(c,i);return s.name+' · '+(s.moveClass||'特殊')}).join(' · ');const evolution=owned?.evolved?`→ ${p.evolutionLabel}`:records.evolved.includes(base.id)?`→ ${p.evolutionLabel}`:'';return `<div class="level-choice">${portrait(c)}<span><b>${c.name} · ${c.explore} ${evolution}</b><small>${p.passive} · ${p.passiveLabel}</small><small>招式　${moves}</small>${owned?`<small class="bond-line">关系　${bondHearts(c)} · ${bondLabel(c)}${c.recruitTrait?' · '+c.recruitTrait:''}</small>`:''}</span><em>${owned?'队伍中':records.seen.includes(base.id)?'已结识':'未结识'}</em></div>`}).join('')}</div><p>路线记录 · ${records.routes.join(' / ')||'尚未发现'}</p>${button('goBack','返回')}</div>`
+ ${Object.values(creatureCatalog).map(base=>{const owned=state.creatures.find(v=>v.id===base.id);const styles=unlockedStyles(base.id);const c=owned||base;const p=getCreatureProfile(c);const moves=(c.skills||[]).map((_,i)=>{const s=skillFor(c,i);return s.name+' · '+(s.moveClass||'特殊')}).join(' · ');const evolution=owned?.evolved?`→ ${p.evolutionLabel}`:records.evolved.includes(base.id)?`→ ${p.evolutionLabel}`:'';return `<div class="level-choice">${portrait(c)}<span><b>${c.name} · ${c.explore} ${evolution}</b><small>${p.passive} · ${p.passiveLabel}</small><small>招式　${moves}</small>${styles.length?`<small>试炼倾向　${styles.join(' · ')}　${styles.length}/3</small>`:''}${owned?`<small class="bond-line">关系　${bondHearts(c)} · ${bondLabel(c)}${c.recruitTrait?' · '+c.recruitTrait:''}</small>`:''}</span><em>${owned?'队伍中':records.seen.includes(base.id)?'已结识':'未结识'}</em></div>`}).join('')}</div><p>路线记录 · ${records.routes.join(' / ')||'尚未发现'}</p>${button('goBack','返回')}</div>`
  $('goBack').onclick=showLevelSelect
 }
 function pickTrial(initial,cancel){pickTeam(initial,startSurvival,cancel,true)}
 function pickTeam(initial,done,cancel,trial=false){
  let ids=[...initial]
+ const styles={}
+ if(trial)for(const id of six){
+  const options=unlockedStyles(id)
+  const last=state.creatures.find(c=>c.id===id)?.bondMethod
+  if(options.length)styles[id]=options.includes(last)?last:options[0]
+ }
  const paint=()=>{
  const tip=trial?'试炼从 Lv.1 开始。'+(records.seen.includes('moonhare')?'月茸保留最近一次营救获得的倾向。':'在遗迹救出月茸后即可邀请它参战。'):'换下的伙伴在本次冒险中保留成长。'
  menu.innerHTML=`<div class="level-card"><div class="level-kicker">FORMATION　 /　 ${ids.length} / 3</div><h1>选择出战伙伴</h1><p class="level-intro">点击已选伙伴可移出队伍。${tip}</p><div class="presets">${squads.map((s,i)=>button('squad'+i,s.name+'队')).join('')}</div>
- <div class="team-grid">${availableRosterIds(trial).map(id=>{const c=id==='moonhare'?rescuedMoon():(!trial&&(state.creatures.find(v=>v.id===id)||state.reserve[id]))||creatureCatalog[id];return `<button data-member="${id}" class="upgrade-choice ${ids.includes(id)?'picked':''}"><b>${portrait(c)}${c.name} ${ids.includes(id)?'✓':''}</b><small>${c.recruitTrait||getCreatureProfile(c).passiveLabel+' · '+c.explore}</small></button>`}).join('')}</div>
+ <div class="team-grid">${availableRosterIds(trial).map(id=>{const c=trial?trialPartner(id,styles):state.creatures.find(v=>v.id===id)||state.reserve[id]||creatureCatalog[id];return `<button data-member="${id}" class="upgrade-choice ${ids.includes(id)?'picked':''}"><b>${portrait(c)}${c.name} ${ids.includes(id)?'✓':''}</b><small>${c.recruitTrait||getCreatureProfile(c).passiveLabel+' · '+c.explore}</small>${c.bond?`<small class="bond-line">${bondHearts(c)} · ${bondGift(c)}</small>`:''}</button>`}).join('')}</div>
+ ${trial?ids.filter(id=>styles[id]).map(id=>`<div class="presets"><b>${creatureCatalog[id].name}</b>${unlockedStyles(id).map(m=>button('style-'+id+m,m,styles[id]===m?'gold':'secondary')).join('')}</div>`).join(''):''}
  <p>${squads.find(s=>s.ids.every(id=>ids.includes(id)))?.tip||'选满三只伙伴即可出发'}</p><div class="modal-actions">${button('cancelParty','返回','secondary')}${button('confirmParty','出发','gold')}</div></div>`
  menu.classList.remove('hidden')
+ if(trial)for(const id of ids)for(const m of unlockedStyles(id)){
+  $('style-'+id+m).onclick=()=>{styles[id]=m;paint()}
+ }
  squads.forEach((s,i)=>$('squad'+i).onclick=()=>{ids=[...s.ids];paint()})
  menu.querySelectorAll('[data-member]').forEach(b=>b.onclick=()=>{const id=b.dataset.member;if(ids.includes(id))ids=ids.filter(v=>v!==id);else if(ids.length<3)ids.push(id);else{b.querySelector('small').textContent='请先点选已上阵的伙伴换下';return}paint()})
  $('cancelParty').onclick=()=>{menu.classList.add('hidden');cancel()}
  $('confirmParty').disabled=ids.length!==3
- $('confirmParty').onclick=()=>{menu.classList.add('hidden');done(ids)}
+ $('confirmParty').onclick=()=>{menu.classList.add('hidden');done(ids,styles)}
  };paint()
 }
 function manage(done){
@@ -186,7 +212,7 @@ function grow(xp){
 function resolvePendingLearn(done){
  const c=state.pendingLearns.shift()
  if(!c)return done()
- const moves=learnableMoves(c,state.creatures).map(raw=>skillFor({...c,skills:[raw]},0))
+ const moves=learnableMoves(c,state.creatures).map(raw=>librarySkill(c,raw))
  const slots=c.skills.map((_,i)=>skillFor(c,i))
  function choose(i){
   const incoming=moves[i]
@@ -239,7 +265,7 @@ function enter(index,continuous=false,party=null){
  close();menu.classList.add('hidden');resetInput();$('toast-layer').replaceChildren()
  const level=LEVELS[index-1]
  state.truce=false;fireSites.forEach(a=>a.visible=false)
- state.currentLevel=index;state.runMode=index?'story':'survival'
+ state.campVisits=new Set();state.currentLevel=index;state.runMode=index?'story':'survival'
  const carryResonance=continuous&&index===5?state.routeResonance:null
  state.levelProgress=0;state.won=false;state.levelPaths=new Set();state.hiddenReward=false;state.routeResonance=carryResonance;state.route=null;state.crossing=null
  if(!continuous)resetRun(party||level.preset)
@@ -275,8 +301,11 @@ function startLevel(index,continuous=false){
  if(index===4)showToast('河岸、藤桥、风口都能通往晶洞。靠近后互动。')
  if(index===5)showFinalApproach()
 }
-function startSurvival(ids){
- enter(0,false,ids);startSurvivalWave()
+function startSurvival(ids,styles={}){
+ enter(0,false,ids)
+ state.survival.styles={...styles}
+ for(const c of state.creatures)applyBond(c,styles[c.id])
+ updateHUD();startSurvivalWave()
 }
 function startSurvivalWave(){
  state.survival.wave++;startBattle('survival-'+state.survival.wave)
@@ -288,13 +317,20 @@ function completeLevel(index,route){
   // Continuous play carries it into the ruins so the next approach can react.
   state.previousRoute=state.route||route;record('routes',route)
  }else if(index===5)record('routes',route)
+ function checkpoint(){
  if(index<5)records.checkpoint={index:index+1,party:structuredClone(state.creatures),reserve:structuredClone(state.reserve),stats:structuredClone(state.stats),refreshes:state.progression.state.refreshes,previousRoute:state.previousRoute||'',routeResonance:state.routeResonance||null}
- save();sound(400,1200,.32);updateHUD()
+ save()
+ }
+ checkpoint();sound(400,1200,.32);updateHUD()
+ function result(){
  dialog('CHAPTER　0'+index+'　 /　 已完成',LEVELS[index-1].title,(index===5?showcase(active(),active().bondStory):'')+`<p>${route}</p><p>${state.creatures.map(c=>c.icon+c.name+' Lv.'+c.level+(c.id==='moonhare'&&c.recruitTrait?' · '+c.recruitTrait:'')).join('　')}</p>`,
- button('backLevels','选择关卡','secondary')+button('replayLevel','重玩本关','secondary')+(index<5?button('nextLevel','继续下一关','gold'):button('toTrial','挑战五波','gold')))
+ button('backLevels','选择关卡','secondary')+button('replayLevel','重玩本关','secondary')+(index<5&&state.creatures.some(c=>c.level>=2)?button('recall','招式回忆'):'')+(index<5?button('nextLevel','继续下一关','gold'):button('toTrial','挑战五波','gold')))
+ if($('recall'))$('recall').onclick=()=>showMoveLibrary(()=>{checkpoint();result()})
  $('replayLevel').onclick=()=>startLevel(index);$('backLevels').onclick=showLevelSelect
  if(index<5)$('nextLevel').onclick=()=>startLevel(index+1,true)
  else $('toTrial').onclick=()=>pickTrial(state.creatures.map(c=>c.id),()=>{})
+ }
+ result()
 }
 function rescuedMoon(route=records.moonRoute||records.routes.slice().reverse().find(r=>r.endsWith('营救月茸'))||''){
  const moon=cloneCreature('moonhare')
@@ -305,6 +341,9 @@ function rescuedMoon(route=records.moonRoute||records.routes.slice().reverse().f
  if(route.startsWith('守林之约')){
   moon.bond=5;moon.bondMethod='和平守林';moon.bondStory='它记住了你愿意先保护这片森林。';
   moon.recruitTrait='和鸣倾向 · 支援效果 +6';moon.bonuses={...(moon.bonuses||{}),supportPower:6}
+ }else if(route.startsWith('双印共鸣')){
+  moon.bond=3;moon.bondMethod='双印共鸣';moon.bondStory='火印和雷印同时亮起时，它第一次回应了你的呼唤。'
+  moon.recruitTrait='共鸣倾向 · 元素威力 +5';moon.bonuses={...(moon.bonuses||{}),elementPower:5}
  }else if(route.startsWith('侧门突袭')){
   moon.bond=3;moon.bondMethod='侧门救援';moon.bondStory='它记住了你从阴影里找到它。';
   moon.recruitTrait='回声倾向 · 技能射程 +1';moon.bonuses={...(moon.bonuses||{}),range:1}
@@ -373,7 +412,7 @@ function showFinalApproach(){
  const prior=state.previousRoute
  const resonanceHint=state.routeResonance?` ${creatureCatalog[state.routeResonance]?.name||'伙伴'}的共鸣让这条路线留下了可利用的破绽。`:''
  const routeHint=(prior==='乘风飞渡'?'你在河谷借风抵达高处，遗迹侧墙留下了一条风道，首位伙伴可以直接切入侧翼。':prior==='冰桥'?'你留下的冰桥还没有融化，霜角能沿冰面加速切入。':prior==='踏浪'?'你沿着积水抵达遗迹后侧，守卫脚下的积水可以导电。':prior==='烧藤放桥'?'烧开的藤桥让守卫看见了你的来路，祭坛前的草地已经起火。':prior==='搬石架桥'?'你搬开的巨石撞开了遗迹外墙的一角，侧门路线已经暴露。':'守卫还不知道你会从哪里来。')+resonanceHint
- dialog('05　 /　 月茸被困在祭坛','遗迹营救',`<p>${routeHint}</p><p>可以交涉，或让雷、风、岩伙伴带队从侧门绕过两名哨兵。正面战斗会保留完整守卫编制。</p><p>${state.creatures.map(c=>c.icon+c.name).join('　')}</p>`,
+ dialog('05　 /　 月茸被困在祭坛','遗迹营救',`<p>${routeHint}</p><p>可以交涉，或让雷、风、岩伙伴带队从侧门绕过两名哨兵。开战后，击败守卫或点亮两翼的火印与雷印都能救出月茸。</p><p>${state.creatures.map(c=>c.icon+c.name).join('　')}</p>`,
  button('edit','编队','secondary')+button('talkApproach','尝试交涉')+button('sideApproach','寻找侧门')+button('frontApproach','正面战斗','gold'))
  $('edit').onclick=()=>manage(showFinalApproach)
  $('frontApproach').onclick=()=>startBattle('final')
@@ -422,7 +461,7 @@ function showWildChoice(a){
  }
  const methodButtons=['喂养','救助','挑战'].map(method=>`<button class="btn ${method===recommended?'gold':'secondary'}" data-recruit-method="${method}">${method}${method===recommended?' · 推荐':''}</button>`).join('')
  const resonanceText=resonance?`<p class="bond-line">${lead.icon} ${lead.name} 感知到同属性回响，结伴时默契会额外提升。</p>`:''
- dialog('01　 /　 野生伙伴',c.icon+' '+c.name,showcase(c,methodText[recommended])+`<p>特性　${p.passive} · ${p.passiveLabel}</p><p>喂养提升支援，救助需并肩迎敌，挑战则和它切磋。</p>${resonanceText}`,button('leave','离开','secondary')+button('observeWild','观察')+methodButtons)
+ dialog('01　 /　 野生伙伴',c.icon+' '+c.name,showcase(c,methodText[recommended])+`<p>特性　${p.passive} · ${p.passiveLabel}</p><p>喂养能在回合末治疗邻伴，救助能保护邻伴，挑战能强化贴身攻击。结伴后可在五波试炼中选用该倾向。</p>${resonanceText}`,button('leave','离开','secondary')+button('observeWild','观察')+methodButtons)
  $('leave').onclick=close
  $('observeWild').onclick=()=>modal.querySelector('[data-wild-readout]').textContent=c.desc+' '+p.guide.approach
  modal.querySelectorAll('[data-recruit-method]').forEach(choice=>choice.onclick=()=>{
@@ -457,12 +496,8 @@ function updateRecruitEffects(dt){
 function recruit(method){
  const a=state.wild,c=cloneCreature(a.userData.creatureId)
  const lead=active(),resonance=lead?.type===c.type
- const bondByMethod={喂养:3,救助:4,挑战:2}
- const storyByMethod={喂养:'它记住了你分享的果实。',救助:'它记住了你们一同赶走追兵的那一刻。',挑战:'它承认了你在战斗中的勇气。'}
- const traitByMethod={喂养:'亲和倾向 · 支援效果 +4',救助:'守护倾向 · 受到伤害 −4%',挑战:'勇斗倾向 · 普攻伤害 +4'}
- const bonusByMethod={喂养:{supportPower:4},救助:{damageReduction:.04},挑战:{basicPower:4}}
- c.bond=Math.min(5,(bondByMethod[method]||1)+(resonance?1:0));c.bondMethod=method;c.bondStory=storyByMethod[method]||'它开始记住你的气息。'
- c.recruitTrait=traitByMethod[method]||'初见倾向';c.bonuses={...(c.bonuses||{}),...(bonusByMethod[method]||{})}
+ applyBond(c,method)
+ c.bond=Math.min(5,c.bond+Number(resonance))
  if(resonance){c.recruitTrait+=' · 元素共鸣';c.bonuses.supportPower=(c.bonuses.supportPower||0)+2;state.levelPaths.add('resonance')}
  record('routes','初遇 · '+method+' · '+c.name)
  if(resonance)markCreatureAbility(followerActors.find(actor=>actor.userData.creatureId===lead.id),1.15)
@@ -476,7 +511,7 @@ function recruit(method){
  const pairs={brookit:'voltkit',voltkit:'brookit',galeowl:'mossback'}
  options.sort((a,b)=>Number(b===pairs[c.id])-Number(a===pairs[c.id]))
  dialog('图鉴已收录　 /　 '+method,c.name+' 加入队伍！',showcase(c,c.bondStory+' '+c.recruitTrait)+
-  `<p>从营地邀请第三位伙伴。升级后，伙伴之间可以互相传授招式。</p>
+  `<p>试炼已解锁「${method}」倾向。邀请第三位伙伴，升级后可互相传授招式。</p>
   <div class="support-list">${options.map(id=>{
    const m=creatureCatalog[id]
    return `<button class="cmd" data-support="${id}">${portrait(m)}<b>${m.name}</b><small>${roles[m.type]}</small></button>`
@@ -499,12 +534,14 @@ function showCamp(){
   稀有:'抬头听着林中的回声，确认你还在身边。'
  }
  const render=()=>{
-  const cards=state.creatures.map(c=>`<button class="upgrade-choice camp-companion" data-camp-companion="${c.id}"><b>${c.icon} ${c.name} · ${bondLabel(c)}</b><small>${moments[c.type]||'它安静地陪在你身边。'}<br>默契 ${bondHearts(c)}</small></button>`).join('')
-  dialog('林间营火','训练伙伴',`<p>伙伴会记住你在营火旁的陪伴。互动会让它更信任你，并在世界中做出回应。</p><div class="upgrade-grid camp-moments">${cards}</div><p class="level-foot">休息一次，全队获得 25 XP。休息会回复全队 HP 与招式 PP，升级时可以学会新招式，Lv.3 时进化。</p>`,button('leave','离开')+button('train','休息并训练','gold'))
+  const cards=state.creatures.map(c=>`<button class="upgrade-choice camp-companion" data-camp-companion="${c.id}" ${state.campVisits.has(c.id)?'disabled':''}><b>${c.icon} ${c.name} · ${bondLabel(c)}</b><small>${moments[c.type]||'它安静地陪在你身边。'}<br>默契 ${bondHearts(c)} · ${bondGift(c)}</small></button>`).join('')
+  dialog('林间营火','训练伙伴',`<p>点选伙伴共度营火时光，每处营地可为每只伙伴增加 1 心默契。</p><div class="upgrade-grid camp-moments">${cards}</div><p class="level-foot">休息一次，全队获得 25 XP。休息会回复全队 HP 与招式 PP，升级时可以学会新招式，Lv.3 时进化。</p>`,button('leave','离开')+button('recall','招式回忆','secondary')+button('train','休息并训练','gold'))
+  $('recall').onclick=()=>showMoveLibrary(render)
   modal.querySelectorAll('[data-camp-companion]').forEach(b=>b.onclick=()=>{
    const c=state.creatures.find(v=>v.id===b.dataset.campCompanion);if(!c)return
    const actor=followerActors.find(v=>v.userData.creatureId===c.id)
    if(actor){actor.userData.state='happy';actor.userData.happyTime=0}
+   state.campVisits.add(c.id)
    const old=bondValue(c);c.bond=Math.min(5,old+1)
    showToast(c.name+' · '+(moments[c.type]||'它开心地回应了你。')+(c.bond>old?' · 默契 +1':''),true);sound(420,1120,.26);updateHUD();render()
   })
@@ -512,6 +549,33 @@ function showCamp(){
   $('train').onclick=()=>{close();state.creatures.forEach(c=>restoreCreatureResources(c,movePP));const old=active().level;grow(25);if(active().level>old||state.pendingLearns.length||state.growth)reward('营地 · 升级',()=>{});else showToast('休息完成 · HP / PP 全部恢复 · +25 XP',true)}
  }
  render()
+}
+function showMoveLibrary(back){
+ let c=active(),chosen=null
+ function paint(){
+  const moves=moveLibrary(c,state.creatures).map(raw=>librarySkill(c,raw))
+  const slots=c.skills.map((_,i)=>skillFor(c,i))
+  const selected=moves.find(s=>s.key===chosen)||moves[0]
+  chosen=selected?.key||null
+  const pp=s=>Number.isFinite(s.maxPP)?(c.pp?.[s.key]??s.maxPP)+'/'+s.maxPP+' PP':'不限'
+  const members=state.creatures.map(v=>button('recall-'+v.id,v.icon+v.name+' Lv.'+v.level,v===c?'gold':'secondary')).join('')
+  const available=moves.map(s=>button('memory-'+s.key,s.icon+' '+s.name,s.key===chosen?'gold':'secondary')).join('')
+  const equipped=slots.map((s,i)=>{
+   const locked=s.id==='basic'||!selected||selected.mentorId&&slots.some((v,n)=>v.mentorId&&i!==n)
+   return `<button class="upgrade-choice" data-equip="${i}" ${locked?'disabled':''}><b>${s.icon} ${s.name}</b><small>${s.element||'普通'} · ${s.moveClass} · ${s.cost} AP · ${pp(s)}<br>${s.id==='basic'?'普攻保留':s.desc}</small></button>`
+  }).join('')
+  const details=selected?`${selected.mentorId?'传授者 · '+selected.mentorName:'本系招式'}　${selected.element}系 · ${selected.moveClass} · ${selected.cost} AP · 射程 ${selected.range} 格 · ${pp(selected)}<br>${selected.desc}<br>选择下方招式替换。每只伙伴最多携带一招异系回响，换招不回复 PP。`:c.level<2?'升至 Lv.2 后可以回忆招式，也可以向同队伙伴学习异系回响。':'暂无可回忆的招式。'
+  dialog('伙伴训练　 /　 招式回忆',c.name+' 的四个招式',`<div class="presets">${members}</div><div class="presets">${available}</div><p>${details}</p><div class="upgrade-grid">${equipped}</div>`,button('memoryBack','返回'))
+  $('memoryBack').onclick=back
+  state.creatures.forEach(v=>$('recall-'+v.id).onclick=()=>{c=v;chosen=null;paint()})
+  moves.forEach(s=>$('memory-'+s.key).onclick=()=>{chosen=s.key;paint()})
+  modal.querySelectorAll('[data-equip]').forEach(b=>b.onclick=()=>{
+   const i=Number(b.dataset.equip)
+   if(!selected||!equipMove(c,state.creatures,chosen,i))return
+   showToast(c.name+' · '+slots[i].name+' → '+selected.name,true);sound(520,980,.24);updateHUD();chosen=slots[i].key;paint()
+  })
+ }
+ paint()
 }
 function cross(o){
  const id=o.userData.id,f=state.elementTerrain
@@ -592,6 +656,7 @@ function startBattle(kind){
  player.visible=false
  frameCamera(true)
  tacticalBattle=createTacticalBattle({THREE,scene,player,party,enemies,positions,field,heightAt,levelId:kind,initialAP:kind==='level1-wild'?3:4,
+ seals:kind==='final'?[{x:7,z:2,element:'火'},{x:15,z:2,element:'雷'}]:[],
  onLog:text=>state.battle?.logs.unshift(text),onEnd:finishTacticalBattle})
  renderBattle()
 }
@@ -639,7 +704,7 @@ function finishTacticalBattle(won,bs){
  }
  if(b.kind==='level1-wild')return recruit('挑战')
  if(b.kind==='level1-aid')return recruit('救助')
- if(b.kind==='final')return rescue(state.levelPaths.has('hidden')?'侧门突袭 · 营救月茸':'正面突破 · 营救月茸')
+ if(b.kind==='final')return rescue(bs.sealsWon?'双印共鸣 · 营救月茸':state.levelPaths.has('hidden')?'侧门突袭 · 营救月茸':'正面突破 · 营救月茸')
  grow(55)
  if(b.kind==='level2')return reward('击破钢甲 · +55 XP',()=>completeLevel(2,'钢壳巨兽倒下了。'))
  const n=+b.kind.slice(-1);state.levelProgress=n*33
@@ -657,7 +722,7 @@ function trialResult(won){
  dialog('回响试炼　 /　 '+$('timer').textContent,won?'守林成功':'止步第 '+state.survival.wave+' 波',`<p>击倒 ${s.kills}　回合 ${s.turns}　传导 ${s.chains} 次　击退 ${s.push} 次　燃烧伤害 ${s.fire}</p>${build}`,
  button('backLevels','关卡')+button('edit','更换阵容')+button('retry','再来一局','gold'))
  const ids=state.creatures.map(c=>c.id)
- $('retry').onclick=()=>startSurvival(ids);$('edit').onclick=()=>pickTrial(ids,()=>{});$('backLevels').onclick=showLevelSelect
+ $('retry').onclick=()=>startSurvival(ids,state.survival.styles);$('edit').onclick=()=>pickTrial(ids,()=>{});$('backLevels').onclick=showLevelSelect
 }
 const handled=new WeakSet()
 function processEvents(bs){
@@ -689,11 +754,13 @@ function renderBattle(){
  if(!foes.some(v=>v.id===b.targetId))b.targetId=foes.sort((a,c)=>u.mesh.position.distanceTo(a.mesh.position)-u.mesh.position.distanceTo(c.mesh.position))[0]?.id
  const skill=b.skill
  const name=id=>bs.units.find(v=>v.id===id)?.name
- const threat=bs.threats.filter(t=>t.kind==='attack').map(t=>name(t.enemyId)+' → '+name(t.targetId)+' −'+t.damage).join('　')
+ const threat=bs.threats.filter(t=>t.kind==='attack'||t.kind==='escape').map(t=>name(t.enemyId)+(t.kind==='escape'?' → 入水灭火':' → '+name(t.targetId)+' −'+t.damage)).join('　')
+ const goal=bs.seals.length?'歼敌或点亮双印 '+bs.seals.filter(s=>s.active).length+'/'+bs.seals.length:b.title
  const cast=i=>{const s=skillFor(u,i),key=s.key||s.id,maxPP=movePP(key);return {...s,maxPP,pp:u.pp?.[key]??maxPP}}
  const plan=b.pos?tacticalBattle.check(skill,b.pos):null
  const aidHint=b.kind==='level1-aid'&&bs.round===1?'点选'+allies[1].name+'协战 · '+({雷:'用电弧攻击积水中的追兵',风:'用风刃推开追兵',水:'可以用涟漪疗愈恢复生命'}[allies[1].type]):''
- const preview=plan?.text||(!bs.ap?'行动点已用完，请结束回合':skill?'点击单位或地面选定落点':aidHint||'点击绿格移动 · 选技能预览 · 点击敌人锁定')
+ const sealHint=bs.seals.length?'踏过印记或用同属性招式直击 · 点击印记预览':''
+ const preview=plan?.text||(!bs.ap?'行动点已用完，请结束回合':skill?'点击单位或地面选定落点':aidHint||sealHint||'点击绿格移动 · 选技能预览 · 点击敌人锁定')
  const status=bs.ap+' / '+bs.maxAP+' AP'
  const helping=skill?.category==='支援'
  const ground=skill&&(skill.id==='dash'||skill.id==='bridge')
@@ -708,7 +775,7 @@ function renderBattle(){
   return `<button data-target="${v.id}" class="cmd target-cmd ${plan?.targetId===v.id?'picked':''}"><b>${v.name} ${affinity}</b> <span>${v.hp}${hit?.damage?' → '+Math.max(0,v.hp-hit.damage):''} HP</span>${hpBar(v,hit?.damage)}</button>`
  }).join('')}</div>`
  el.classList.remove('hidden')
- el.innerHTML=`<div class="turn"><b>${b.title}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat||getCreatureProfile(u).passiveLabel}</span></div>
+ el.innerHTML=`<div class="turn"><b>${goal}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat||getCreatureProfile(u).passiveLabel}</span></div>
  <div class="dock">
  <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd party-slot ${(helping?plan?.target===v:u===v)?'picked':''}" ${!v.hp?'disabled':''}>${portrait(v)}<span><b>${v.name}</b> Lv.${v.level||1}${v.shield?' 🛡'+v.shield:''}<small>${v.hp}/${v.maxHp} HP ${battleStatusText(v)}</small>${hpBar(v,plan?.selfDamage&&v===u?plan.selfDamage:0)}</span></button>`).join('')}</div>
  ${targetLine}
@@ -863,19 +930,21 @@ const aimSvg=document.createElementNS('http://www.w3.org/2000/svg','svg')
 $('world-labels').append(aimSvg)
 function drawLabels(){
  const bs=tacticalBattle?.state,b=state.battle
- const list=paused()?[]:bs?bs.units.filter(u=>u.hp):interactablesNow()
+ const list=paused()?[]:bs?[...bs.units.filter(u=>u.hp),...bs.seals]:interactablesNow()
  const taken=[]
  for(const [a,label] of labels)if(!list.includes(a)){label.remove();labels.delete(a)}
  for(const a of list){
+ const seal=bs&&bs.seals.includes(a)
  let el=labels.get(a)
  if(!el){
  el=document.createElement('button');el.className='tag';$('world-labels').appendChild(el);labels.set(a,el)
- el.onclick=()=>bs?aim(locate(a),a):interact(a)
+ el.onclick=()=>seal?aim({x:a.x,z:a.z}):bs?aim(locate(a),a):interact(a)
+ if(seal)el.dataset.seal=a.element
  }
- const m=bs?a.mesh:a,p=project(m.position,bs?1.65:1.93)
+ const p=seal?project(a,.65):project(bs?a.mesh.position:a.position,bs?1.65:1.93)
  const enemy=bs&&a.team==='enemy'
  const locked=bs&&(enemy?a.id===b.targetId:a===bs.selected)
- const txt=bs?(enemy?a.name+' '+a.hp+' 弱'+(a.weak||'—')+(a.resist?' 抗'+a.resist:'')+(battleStatusText(a)?' · '+battleStatusText(a):''):a.name):a.userData.label
+ const txt=seal?(a.active?'✓ ':'◇ ')+a.element+'印':bs?(enemy?a.name+' '+a.hp+' 弱'+(a.weak||'—')+(a.resist?' 抗'+a.resist:'')+(battleStatusText(a)?' · '+battleStatusText(a):''):a.name):a.userData.label
  if(txt!==el.textContent)el.textContent=txt
  el.className='tag'+(enemy?' foe':'')+(locked?' locked':'')
  const w=el.offsetWidth
@@ -886,6 +955,13 @@ function drawLabels(){
  el.style.transform=`translate(${Math.round(x-w/2)}px,${Math.round(y-20)}px)`
  }
  let svg=''
+ if(bs&&!paused())for(const seal of bs.seals){
+  const p=project(seal,.18),color=seal.active?'#8ef0be':seal.element==='火'?'#ff9364':'#ffe272'
+  const tag=labels.get(seal)
+  tag.style.color=tag.style.borderColor=color
+  tag.style.pointerEvents=seal.active?'none':'auto'
+  svg+=`<ellipse cx="${p.x}" cy="${p.y}" rx="18" ry="12" stroke="${color}" stroke-width="3" fill="${color}" fill-opacity=".35"/>`
+ }
  if(bs&&b.pos&&!paused()){
  const plan=bs.preview.check
  const line=(p,q,col)=>{const a=project(p,.2),v=project(q,.2)
@@ -944,6 +1020,11 @@ window.addEventListener('pointercancel',e=>{
  if(e.pointerId!==finger)return
  e.preventDefault();resetInput()
 },{passive:false})
+// A second thumb on the action button does not synthesize a click while steering.
+$('mobile-interact').onpointerup=e=>{
+ if(e.pointerType!=='touch'||e.isPrimary)return
+ if(e.currentTarget.contains(document.elementFromPoint(e.clientX,e.clientY)))interact()
+}
 $('mobile-interact').onclick=()=>interact()
 window.addEventListener('blur',resetInput);document.addEventListener('visibilitychange',resetInput)
 window.addEventListener('keydown',e=>{

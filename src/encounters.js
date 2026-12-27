@@ -1,3 +1,5 @@
+import {creatureCatalog} from './catalog.js'
+
 export const squads=[
  {name:'雷雨',ids:['brookit','voltkit','frosthorn'],tip:'铺水后传导，冻住增援'},
  {name:'燎风',ids:['emberling','galeowl','brookit'],tip:'先点火，再把敌人吹进火线'},
@@ -15,6 +17,18 @@ export function movePP(id){
  if(id?.startsWith('echo-'))return 3
  const table={cast:10,blast:6,bridge:8,emberburst:5,frostfield:5,voltmark:6,gustpull:7,quake:5,dash:8,shield:6,heal:6,tideguard:6,stoneguard:6,moonheal:5,basic:Infinity,emberstream:6,springecho:6,stormnet:5,iceburst:5,faultring:5,updraft:6,starfall:5}
  return table[id] ?? 8
+}
+
+// Bond is a small, readable layer above raw stats. It rewards keeping a
+// companion in the active party without locking the player into one build.
+// Recruitment traits still provide the larger identity bonus, while trust
+// unlocks a universal tactical edge at ranks 3 and 5.
+export function bondBonuses(creature = {}) {
+  const bond = Math.max(0, Math.min(5, Number(creature.bond) || 0));
+  return {
+    ...(bond >= 3 ? { move: 1 } : {}),
+    ...(bond >= 5 ? { damageReduction: 0.04 } : {}),
+  };
 }
 export function encounter(kind,catalog,hidden=false){
  const wave=Number(kind.split('-')[1])
@@ -72,7 +86,9 @@ export function skillFor(c,index){
    ...(raw.mentorId ? {status:'',environment:'由'+raw.mentorName+'传授'} : {})}
  }
  const [name,icon,baseCost,desc,rawId,role,effect,rawRange]=raw
- const id=rawId || (index===2?'basic':index===0?'cast':({'水':'heal','火':'shield','雷':'blast','冰':'bridge','风':'dash','岩':'quake','稀有':'shield'})[c.type])
+ // Pre-four-slot saves omit the action id. Resolve the original species move
+ // by name so a remembered array keeps its action and PP in a different slot.
+ const id=rawId || creatureCatalog[c.id]?.skills.find(s=>s[0]===name)?.[4] || (index===2?'basic':index===0?'cast':({'水':'heal','火':'shield','雷':'blast','冰':'bridge','风':'dash','岩':'quake','稀有':'shield'})[c.type])
  const isBasic=id==='basic'
  const baseRange=isBasic?1:(role==='support'||effect==='heal'||effect==='shield'?6:8)
  const damage=Math.round(c.atk*(id==='blast'?1.65:id==='cast'?.65:1.3))+(isBasic?(b.basicPower||0):(b.elementPower||0))
@@ -94,26 +110,67 @@ const echoes={
  风:['拂羽','击退目标，顺风引燃地面'],
  稀有:['月斑','发射一道月光，造成直接伤害']
 }
-export function learnableMoves(c,party){
- if(!(c.level>=2))return []
- const known=new Set(c.skills.map((_,i)=>skillFor(c,i).key))
- const choices=(c.skillPool||[]).filter(s=>!known.has(s.key||s.id))
- if(c.skills.some(s=>s.mentorId))return choices
- for(const mentor of party){
-  if(mentor.type===c.type || !echoes[mentor.type])continue
-  const [name,desc]=echoes[mentor.type]
-  choices.push({id:'cast',key:'echo-'+mentor.id,mentorId:mentor.id,mentorName:mentor.name,
-   element:mentor.type,icon:mentor.icon,name,desc,cost:2,range:4})
- }
- return choices
+function taughtMove(c,mentor){
+ if(!mentor || mentor.type===c.type || !echoes[mentor.type])return null
+ const [name,desc]=echoes[mentor.type]
+ return {id:'cast',key:'echo-'+mentor.id,mentorId:mentor.id,mentorName:mentor.name,
+  element:mentor.type,icon:mentor.icon,name,desc,cost:2,range:4}
 }
-export function learnMove(c,party,key,slot){
- const incoming=learnableMoves(c,party).find(s=>(s.key||s.id)===key)
- if(!incoming || !Number.isInteger(slot) || !c.skills[slot] || skillFor(c,slot).id==='basic')return false
- c.skills[slot]={...incoming}
+function copyMove(raw){return Array.isArray(raw)?raw.slice():{...raw}}
+export function librarySkill(c,raw){
+ return skillFor({...c,skills:[raw]},0)
+}
+function availableMoves(c,party,recall){
+ if(!(c.level>=2))return []
+ const species=creatureCatalog[c.id]
+ const known=new Set(c.skills.map((_,i)=>skillFor(c,i).key))
+ const moves=new Map()
+ function add(raw){
+  if(!raw)return
+  const {key,id}=librarySkill(c,raw)
+  if(id!=='basic' && !known.has(key) && !moves.has(key))moves.set(key,copyMove(raw))
+ }
+ for(const raw of c.skillPool||species?.skillPool||[])add(raw)
+ if(recall){
+  for(const raw of species?.skills||[])add(raw)
+  for(const raw of Object.values(c.moveMemory||{}))add(raw)
+  // Earlier saves have no memory list. A spare echo PP entry (even zero)
+  // proves this companion once knew the associated move.
+  for(const key of Object.keys(c.pp||{})){
+   if(key.startsWith('echo-'))add(taughtMove(c,creatureCatalog[key.slice(5)]))
+  }
+ }
+ if(recall || !c.skills.some(s=>s.mentorId)){
+  for(const mentor of party||[])add(taughtMove(c,mentor))
+ }
+ return [...moves.values()]
+}
+// Level-up suggestions stay short. The full library also lists forgotten moves
+// and allows swapping one echo for another even while an echo is equipped.
+export function learnableMoves(c,party){return availableMoves(c,party,false)}
+export function moveLibrary(c,party){return availableMoves(c,party,true)}
+
+function replaceMove(c,moves,key,slot){
+ if(!Number.isInteger(slot)||slot<0||slot>=4||!c.skills[slot])return false
+ const old=skillFor(c,slot)
+ if(old.id==='basic')return false
+ const raw=moves.find(s=>librarySkill(c,s).key===key)
+ if(!raw || (raw.mentorId && c.skills.some((s,i)=>s.mentorId && i!==slot)))return false
+ // Store the raw definitions so the current level, evolution and upgrades
+ // are applied exactly once when constructing a battle or a future preview.
+ c.moveMemory??={}
+ c.moveMemory[old.key]=copyMove(c.skills[slot])
+ c.moveMemory[key]=copyMove(raw)
+ c.skills[slot]=copyMove(raw)
  c.pp??={}
  c.pp[key]??=movePP(key)
  return true
+}
+export function learnMove(c,party,key,slot){
+ return replaceMove(c,learnableMoves(c,party),key,slot)
+}
+export function equipMove(c,party,key,slot){
+ return replaceMove(c,moveLibrary(c,party),key,slot)
 }
 // Pick a free cell close to the formation, even when last wave left walls behind.
 export function formation(party,enemies,field,player,kind){
