@@ -389,7 +389,17 @@ function enter(index,continuous=false,party=null){
   // broken edge on the east side that wind can turn into a real hazard.
   for(let x=8;x<=14;x++)if(!f.get(x,4))f.set(x,4,'water')
   f.set(13,1,'gap');f.set(15,3,'gap')
+  // The same mossy ledge used by the tactical resolver is present during
+  // exploration.  Players can walk onto it, read the height change, and
+  // discover the high-ground bonus from the space itself before a fight.
+  high.position.set(9,.22,7)
+  high.visible=true
+  ledgeSteps.visible=true
+ }else{
+  high.visible=false
+  ledgeSteps.visible=false
  }
+ player.position.y=heightAt(player.position.x,player.position.z)
  rootGateActor.visible=index===5; runeDialActor.visible=index===5; boulderActor.visible=index===5
  if(index===5){
   // Keep the three landmarks in the same space as the rescue approach. Their
@@ -750,7 +760,15 @@ function cross(o){
 
 
 const high=box(0,.22,0,3,.44,3,'#87a563')
-high.visible=false
+high.name='Mossy Ledge'
+// Low steps make the ledge legible as terrain instead of a floating battle
+// marker. They stay with the flagship encounter and do not alter grid rules.
+const ledgeSteps=new THREE.Group();ledgeSteps.name='LedgeSteps';world.add(ledgeSteps)
+for(let i=0;i<3;i++){
+ const step=new THREE.Mesh(new THREE.BoxGeometry(1.15,.12+i*.08,.62),mat(i===2?'#6f8e67':'#587a62'))
+ step.position.set(9,.06+i*.07,8.1+i*.46);step.castShadow=true;step.receiveShadow=true;ledgeSteps.add(step)
+}
+high.visible=false;ledgeSteps.visible=false
 function heightAt(x,z){return high.visible&&Math.abs(x-high.position.x)<1.5&&Math.abs(z-high.position.z)<1.5?.44:0}
 function startBattle(kind){
  close();resetInput();$('interaction').classList.add('hidden')
@@ -794,6 +812,7 @@ function startBattle(kind){
  }
  state.battle={kind,title,logs:[],skill:null,pos:null,targetId:null}
  high.visible=!kind.startsWith('level1-')
+ ledgeSteps.visible=kind==='final'
  high.position.set(kind==='final'?9:Math.round(player.position.x)-4,.22,kind==='final'?7:Math.round(player.position.z)+2)
  document.body.classList.add('fighting')
  for(const a of [...wildActors,...followerActors,...Object.values(nodes)])a.visible=false
@@ -815,7 +834,11 @@ function finishTacticalBattle(won,bs){
    if(u)c.pp={...(c.pp||{}),...Object.fromEntries(Object.entries(u.pp||{}).filter(([key,value])=>key!=='basic'&&Number.isFinite(value)))}
   }
  }
- state.battle=null;tacticalBattle=null;player.visible=true;high.visible=false
+ state.battle=null;tacticalBattle=null;player.visible=true
+ // Preserve the physical ledge after an encounter in the flagship space.
+ // It becomes hidden only when leaving the level or entering another battle.
+ high.visible=state.currentLevel===5
+ ledgeSteps.visible=state.currentLevel===5
  document.body.classList.remove('fighting');$('battle').classList.add('hidden');$('battle').replaceChildren()
  for(const a of followerActors)a.visible=true
  if(state.switching)return
@@ -1273,6 +1296,10 @@ function updateExplore(dt){
     const terrain=state.elementTerrain
     if(px>-24&&px<24&&pz>-19&&pz<19&&canTraverse(terrain,px,pz)){
       player.position.x=px;player.position.z=pz
+      // Exploration and tactical space share the height function.  Updating
+      // the ranger root here keeps the ledge readable and lets followers use
+      // the same elevation without a separate collision model.
+      player.position.y=heightAt(px,pz)
       player.rotation.y=Math.atan2(dx,dz)
       const parts=player.userData.parts
       const walk=Math.sin(elapsed*11)*.35
