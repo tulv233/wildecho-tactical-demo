@@ -24,7 +24,7 @@ const LEVELS=[
   {id:2,title:'以弱胜强',subtitle:'空间战术与伙伴分工',goal:'用移动、掩体和属性克制击败钢壳巨兽。',preset:['emberling','mossback','galeowl'],start:[0,1]},
   {id:3,title:'元素实验室',subtitle:'自由组合元素反应',goal:'完成三组实验挑战，发现水雷、冰桥与火风联动。',preset:['brookit','voltkit','frosthorn'],start:[0,0]},
   {id:4,title:'没有路的河谷',subtitle:'能力创造通路',goal:'点伙伴领队，选渡河点。借用异系招式消耗 1 PP。',preset:['brookit','mossback','galeowl'],start:[-3,7]},
-  {id:5,title:'遗迹营救',subtitle:'综合挑战与多解法',goal:'救出月茸。你可以战斗、绕行、利用环境或交涉。',preset:['emberling','brookit','galeowl'],start:[11,5]}
+  {id:5,title:'沉眠水庭 · 遗迹营救',subtitle:'旗舰试玩 · 河谷路线与多解法',goal:'穿过沉眠水庭，救出月茸。你可以战斗、绕行、点亮印记或交涉。',preset:['emberling','brookit','galeowl'],start:[11,5]}
 ];
 
 const scene=new THREE.Scene();scene.background=new THREE.Color('#0c2524');scene.fog=new THREE.Fog('#0c2524',35,92);
@@ -143,11 +143,11 @@ $('hud').insertAdjacentHTML('beforeend',button('level-menu-button','关卡 / 试
 $('level-menu-button').onclick=showLevelSelect
 function showLevelSelect(){
  resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.0</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.0 · 旗舰试玩</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
- <div class="level-foot">选关使用预设队伍。连续闯关继承伙伴、强化和已学招式，升级时可以替换四个招式位。</div></div>`
+ <div class="level-foot">公开入口直达“沉眠水庭”旗舰关卡。选关使用预设队伍，连续闯关继承伙伴、强化和已学招式。内部调试可在网址后加 <b>?debug=1</b> 从首关进入。</div></div>`
  menu.classList.remove('hidden');$('resume').onclick=()=>menu.classList.add('hidden')
  menu.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>startLevel(+b.dataset.level))
  menu.querySelector('[data-survival]').onclick=()=>pickTrial(squads[0].ids,showLevelSelect)
@@ -412,7 +412,7 @@ function showFinalApproach(){
  const prior=state.previousRoute
  const resonanceHint=state.routeResonance?` ${creatureCatalog[state.routeResonance]?.name||'伙伴'}的共鸣让这条路线留下了可利用的破绽。`:''
  const routeHint=(prior==='乘风飞渡'?'你在河谷借风抵达高处，遗迹侧墙留下了一条风道，首位伙伴可以直接切入侧翼。':prior==='冰桥'?'你留下的冰桥还没有融化，霜角能沿冰面加速切入。':prior==='踏浪'?'你沿着积水抵达遗迹后侧，守卫脚下的积水可以导电。':prior==='烧藤放桥'?'烧开的藤桥让守卫看见了你的来路，祭坛前的草地已经起火。':prior==='搬石架桥'?'你搬开的巨石撞开了遗迹外墙的一角，侧门路线已经暴露。':'守卫还不知道你会从哪里来。')+resonanceHint
- dialog('05　 /　 月茸被困在祭坛','遗迹营救',`<p>${routeHint}</p><p>可以交涉，或让雷、风、岩伙伴带队从侧门绕过两名哨兵。开战后，击败守卫或点亮两翼的火印与雷印都能救出月茸。</p><p>${state.creatures.map(c=>c.icon+c.name).join('　')}</p>`,
+ dialog('旗舰试玩　 /　 月茸被困在沉眠水庭','沉眠水庭 · 遗迹营救',`<p>${routeHint}</p><p>可以交涉，或让雷、风、岩伙伴带队从侧门绕过两名哨兵。开战后，击败守卫或点亮两翼的火印与雷印都能救出月茸。</p><p>${state.creatures.map(c=>c.icon+c.name).join('　')}</p>`,
  button('edit','编队','secondary')+button('talkApproach','尝试交涉')+button('sideApproach','寻找侧门')+button('frontApproach','正面战斗','gold'))
  $('edit').onclick=()=>manage(showFinalApproach)
  $('frontApproach').onclick=()=>startBattle('final')
@@ -1143,5 +1143,9 @@ function animate(now=performance.now()){
   animatePortrait(modal.querySelector('.specimen'),state.portraitSubject,elapsed)
   renderer.render(scene,camera)
 }
-startLevel(1)
+// The public build opens on the flagship rescue so a first-time player reaches
+// the collection, route choice, tactical battle and rescue loop immediately.
+// `?debug=1` keeps the five-chapter sequence available for internal testing.
+const publicFlagship = !new URLSearchParams(location.search).has('debug')
+startLevel(publicFlagship ? 5 : 1)
 animate()

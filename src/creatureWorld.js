@@ -2,6 +2,19 @@ import { EVOLUTION_RULES } from './progression.js';
 
 const TYPE_COLOR = {火:'#ff7b61',水:'#63c9ff',雷:'#ffe272',冰:'#9be7ff',岩:'#c5a477',风:'#b5f4df',稀有:'#e7b8ff',敌:'#ad5764'};
 const TYPE_ALIAS = {fire:'火',water:'水',lightning:'雷',ice:'冰',rock:'岩',wind:'风',enemy:'敌'};
+// Species accents keep the silhouettes readable at the tactical camera's
+// distance. The body colours stay friendly and bright, while the accents are
+// reserved for horns, tails, rings and the small interaction badge.
+const SPECIES_STYLE = {
+  emberling: { body:'#f36f55', accent:'#ffd16a', ring:'#ff9b62' },
+  emberfox: { body:'#f36f55', accent:'#ffe08a', ring:'#ff9b62' },
+  brookit: { body:'#55bde8', accent:'#b7f3ff', ring:'#72e5ff' },
+  brookwarden: { body:'#4eaed8', accent:'#d5fbff', ring:'#72e5ff' },
+  voltkit: { body:'#f2c94c', accent:'#fff7a5', ring:'#ffe272' },
+  voltlynx: { body:'#e7ba36', accent:'#fff7a5', ring:'#ffe272' },
+  mossback: { body:'#9b7b5b', accent:'#d8e5ae', ring:'#c4a678' },
+  stonebloom: { body:'#987756', accent:'#e1efb7', ring:'#c4a678' }
+};
 export const MAX_PARTY_SIZE = 3;
 const traits = {
   emberling: ['#ffd16a','余烬亲和','攻击燃烧区域内的目标时伤害 +8','warm','它在草丛间寻找干枝，尾巴上冒出星火。','它可以烧掉挡路的藤蔓。'],
@@ -52,7 +65,9 @@ export function getCreatureProfile(creature = {}) {
 export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   const profile = getCreatureProfile(creature);
   const type = profile.type, hostile = type === '敌';
-  const color = creature.color || TYPE_COLOR[type];
+  const style = SPECIES_STYLE[creature.id] || SPECIES_STYLE[profile.evolution] || {};
+  const color = style.body || creature.color || TYPE_COLOR[type];
+  const speciesAccent = style.accent || profile.accent;
   const scale = options.scale || .78;
   const root = new THREE.Group();
   root.name = 'creature-' + (creature.id || creature.name || 'wild');
@@ -64,7 +79,7 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   model.add(crown);
   const base = mat(THREE, color, !hostile);
   const dark = mat(THREE, hostile ? '#292535' : '#13293c');
-  const trim = mat(THREE, profile.accent, true);
+  const trim = mat(THREE, speciesAccent, true);
   const cream = mat(THREE, '#fff0ca', !hostile);
   const glow = new THREE.MeshBasicMaterial({ color: hostile ? '#ff4255' : profile.accent });
   const shapes = {
@@ -160,6 +175,12 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
       case '火':
         tailParts.push(add('ball',trim,0,.92,-.61,.32,.35,.54));
         add('tip',trim,0,1.21,-.95,.25,.42,.26).rotation.x=-.53;
+        // A split flame tail gives 焰芽 its fox-like silhouette even when the
+        // model is viewed from behind during exploration.
+        for (const s of [-1,1]) {
+          const flame=add('tip',s<0?cream:trim,s*.16,1.15,-.78,.16,.32,.15,crown);
+          flame.rotation.set(-.55,s*.18,0); tailParts.push(flame);
+        }
         for (const s of sides) add('tip',trim,s*.43,1.27,-.61,.29,.67,.3,crown).rotation.z=-s*.56;
         break;
       case '水':
@@ -170,6 +191,13 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
           tailParts.push(add('gem',trim,s*.21,.82,-.65,.25,.39,.19));
           add('gem',trim,s*.52,1.32,-.27,.18,.68,.28,crown).rotation.z=-s*.5;
         }
+        // Small orbiting droplets make the water companion read as animated,
+        // rather than a blue body with static crystals.
+        for (const s of [-1,1]) {
+          const bubble=add('gem',glow,s*.42,.72,-.72,.09,.12,.09,crown);
+          bubble.userData.waterBubble=true; bubble.userData.phase=s>0?Math.PI:0;
+          tailParts.push(bubble);
+        }
         break;
       case '雷':
         add('slab',dark,0,.95,-.55,.075,.32,.074).rotation.x=-.63;
@@ -179,6 +207,10 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
           add('gem',trim,s*.5,.83,.39,.085,.17,.06).rotation.z=s*.45;
           add('tip',trim,s*.48,1.46,-.32,.23,.69,.22,crown).rotation.z=-s*.48;
         }
+        // The tail is a clear lightning fork, with a warm core so it remains
+        // visible against both grass and the blue river.
+        const fork=add('tip',trim,0,1.34,-.86,.16,.42,.18,crown);
+        fork.rotation.x=-.72; tailParts.push(fork);
         break;
       case '冰':
         add('gem',trim,0,.53,.27,.15,.34,.16,head);
@@ -196,6 +228,10 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
         for (const s of sides) {
           add('plate',trim,s*.16,1.72,-.31,.22,.11,.16).rotation.z=s*.43;
           add('gem',cream,s*.46,1.6,-.36,.27,.61,.32,crown).rotation.z=-s*.55;
+          // Mossback's short horn tips sell the 苔角羊 profile without
+          // changing its readable rock armour body.
+          const horn=add('tip',trim,s*.34,2.04,-.2,.14,.35,.14,crown);
+          horn.rotation.z=-s*.38; horn.rotation.x=-.18;
         }
         break;
       }
@@ -220,7 +256,7 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   badge.userData.baseY = badge.position.y;
   badge.visible = hostile || !!options.wild;
   const ring = new THREE.Mesh(new THREE.TorusGeometry(.7*scale,.038*scale,5,hostile?4:24),
-    new THREE.MeshBasicMaterial({color:hostile?'#ff4255':color,transparent:true,opacity:.65}));
+    new THREE.MeshBasicMaterial({color:hostile?'#ff4255':(style.ring || color),transparent:true,opacity:.65}));
   ring.rotation.x=-Math.PI/2;
   ring.position.y=.04;
   root.add(ring);
@@ -239,6 +275,7 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
     wild:!hostile && !!options.wild, trust:options.trust || 0, interactionCount:0,
     bob:Math.random()*Math.PI*2, idleTime:0, hitTime:0, happyTime:0,
     profile, passive:profile.passive, passiveLabel:profile.passiveLabel, baseModelScale:scale,
+    speciesStyle:style,
     evolution:profile.evolution, evolutionLabel:profile.evolutionLabel, guide:profile.guide,
     ring, baseRingColor:ring.material.color.clone(), aura, profileBadge:badge, parts:{model,body,head,ears,wings,tailParts,legs,eyes,paws,badge,crown,aura}
   };
@@ -321,6 +358,26 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   });
   eyes.forEach(eye => eye.scale.y = blink ? .015 : eye.userData.open);
   tailParts.forEach((tail,i) => tail.rotation.z = Math.sin(u.bob*1.4+i)*.25);
+  // Tiny species-specific idle cues keep the companions alive without adding
+  // another animation system. They are deliberately subtle in battle and
+  // become more obvious during the happy camp interaction.
+  tailParts.forEach(tail => {
+    if (tail.userData.waterBubble) {
+      const phase=tail.userData.phase||0;
+      tail.position.y=.72+Math.sin(u.bob*1.8+phase)*.08;
+      tail.position.x+=Math.cos(u.bob*1.35+phase)*.012;
+      tail.rotation.y+=dt*1.5;
+    }
+  });
+  if (u.creatureId==='voltkit' || u.creatureId==='voltlynx') {
+    const pulse=.5+.5*Math.sin(u.bob*3.4);
+    u.ring.material.opacity=Math.min(1,(u.ringOpacity||.6)+pulse*.18);
+  }
+  if (u.creatureId==='mossback' || u.creatureId==='stonebloom') {
+    // The back flower and horn crown share the same gentle sway as a grazing
+    // animal, making the rock companion feel softer and more approachable.
+    u.parts.crown.rotation.z=Math.sin(u.bob*.8)*.035;
+  }
   badge.position.y = badge.userData.baseY + (u.evolutionStage>1 ? .3 : 0) + wave*.055;
   badge.rotation.y += dt*1.5;
   if (aura.visible) {
