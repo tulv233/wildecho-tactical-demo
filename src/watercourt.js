@@ -104,6 +104,18 @@ export function createCourt(world, high, steps) {
   const line=new T.Mesh(new T.TubeGeometry(curve,36,.035,5,false),ridgeLineMat)
   line.material= ridgeLineMat.clone();line.material.transparent=true;line.material.opacity=opacity;line.castShadow=false;line.receiveShadow=false;horizon.add(line)
  }
+ // A sparse layer of real 3D valley haze sits between the ridges and the
+ // playable clearing. It drifts slowly instead of becoming a second painted
+ // background, giving the distant forms a softer atmospheric falloff.
+ const ridgeMist=[]
+ for(let i=0;i<42;i++){
+  const x=-25+rand()*68, z=-24.8+rand()*4.8, y=.22+rand()*2.25
+  ridgeMist.push({x,y,z,phase:rand()*6.28,spread:.18+rand()*.3})
+ }
+ const ridgeMistGeo=new T.BufferGeometry()
+ ridgeMistGeo.setAttribute('position',new T.Float32BufferAttribute(ridgeMist.flatMap(p=>[p.x,p.y,p.z]),3))
+ const ridgeMistPoints=new T.Points(ridgeMistGeo,new T.PointsMaterial({color:'#b7d9d0',size:.24,transparent:true,opacity:.085,depthWrite:false,sizeAttenuation:true}))
+ ridgeMistPoints.frustumCulled=false;horizon.add(ridgeMistPoints)
  // The far bank is a stack of ledges, with two distinct water drops. These
  // are thick boxes and curtains, so the camera sees parallax and occlusion as
  // it moves instead of a single painted waterfall.
@@ -191,6 +203,16 @@ export function createCourt(world, high, steps) {
  }
  const mistGeo=new T.BufferGeometry();mistGeo.setAttribute('position',new T.Float32BufferAttribute(waterfallMist.flatMap(p=>[p.x,p.y,p.z]),3))
  const mistPoints=new T.Points(mistGeo,new T.PointsMaterial({color:'#d7f7ee',size:.13,transparent:true,opacity:.52,depthWrite:false,sizeAttenuation:true}));horizon.add(mistPoints)
+ // Foot spray spreads outward from the impact pools. These larger, dimmer
+ // particles provide scale and motion at the base of the falls without
+ // covering the combat court in a bright effect layer.
+ const waterfallSpray=[]
+ for(const [x,z,w] of falls){
+  for(let i=0;i<12;i++) waterfallSpray.push({x:x+(rand()-.5)*w*.95,y:.1+rand()*.2,z:z+.2+(rand()-.5)*.42,phase:rand()*6.28,drift:(rand()-.5)*.12})
+ }
+ const sprayGeo=new T.BufferGeometry();sprayGeo.setAttribute('position',new T.Float32BufferAttribute(waterfallSpray.flatMap(p=>[p.x,p.y,p.z]),3))
+ const sprayPoints=new T.Points(sprayGeo,new T.PointsMaterial({color:'#e7fff8',size:.19,transparent:true,opacity:.22,depthWrite:false,sizeAttenuation:true}))
+ sprayPoints.frustumCulled=false;horizon.add(sprayPoints)
  // A stone bridge is built from piers and curved tube arches. It remains a
  // background landmark, but every arch has thickness and catches the warm rim
  // light as the view rotates.
@@ -271,6 +293,17 @@ export function createCourt(world, high, steps) {
    ring.position.copy(point)
    ring.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),tangent)
    ring.castShadow=false;ring.receiveShadow=false;horizon.add(ring)
+  }
+  // Moss gathers in a few flattened patches along the upper surface. The
+  // irregular spacing keeps the root organic and breaks up long uninterrupted
+  // bark silhouettes from the hero camera angle.
+  for(let patchIndex=1;patchIndex<4;patchIndex++){
+   const t=.16+patchIndex*.2,point=curve.getPoint(t),tangent=curve.getTangent(t).normalize()
+   const patch=new T.Mesh(new T.SphereGeometry(1,8,5),rootMossMat)
+   patch.position.copy(point).add(new T.Vector3(0,r*.56,0))
+   patch.scale.set(r*(.58+.12*rand()),r*.11,r*(.28+.08*rand()))
+   patch.rotation.y=Math.atan2(tangent.x,tangent.z)
+   patch.castShadow=false;patch.receiveShadow=false;horizon.add(patch)
   }
  }
  // Knotted joints and short offshoots break the hero roots into a living
@@ -580,6 +613,12 @@ export function createCourt(world, high, steps) {
    const pos=mistGeo.attributes.position
    for(let i=0;i<waterfallMist.length;i++){const p=waterfallMist[i];pos.setY(i,p.y+.025*Math.sin(time*1.8+p.phase));pos.setX(i,p.x+.035*Math.sin(time*1.2+p.phase));pos.setZ(i,p.z+.02*Math.cos(time*1.4+p.phase))}
    pos.needsUpdate=true
+   const ridgePos=ridgeMistGeo.attributes.position
+   for(let i=0;i<ridgeMist.length;i++){const p=ridgeMist[i];ridgePos.setY(i,p.y+.035*Math.sin(time*.22+p.phase));ridgePos.setX(i,p.x+p.spread*.08*Math.sin(time*.16+p.phase));ridgePos.setZ(i,p.z+p.spread*.05*Math.cos(time*.19+p.phase))}
+   ridgePos.needsUpdate=true
+   const sprayPos=sprayGeo.attributes.position
+   for(let i=0;i<waterfallSpray.length;i++){const p=waterfallSpray[i];const pulse=.5+.5*Math.sin(time*2.2+p.phase);sprayPos.setY(i,p.y+.08*pulse);sprayPos.setX(i,p.x+p.drift*Math.sin(time*1.6+p.phase));sprayPos.setZ(i,p.z+.05*Math.cos(time*1.4+p.phase))}
+   sprayPos.needsUpdate=true
    for(const f of waterfallFoam){
     const pulse=f.base*(.82+.18*Math.sin(time*2.4+f.phase))
     f.mesh.scale.set(pulse,1+.16*Math.sin(time*2.1+f.phase),pulse)
