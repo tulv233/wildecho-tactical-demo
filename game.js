@@ -131,8 +131,8 @@ for(const [x,y,z,sx,sy,sz,rot] of [[-12,2.1,-16.1,3.2,.16,1.1,-.12],[-8.4,2.85,-
 }
 // Longitudinal bark ridges make the hero roots feel grown and weathered rather
 // than machined tubes. The ridges follow the same curve and remain decorative.
-const barkRidgeMat=new THREE.MeshStandardMaterial({color:'#23362e',roughness:1,emissive:'#0d1c18',emissiveIntensity:.08});
-const barkHighlightMat=new THREE.MeshStandardMaterial({color:'#708b67',roughness:.96,emissive:'#1b3528',emissiveIntensity:.08});
+const barkRidgeMat=new THREE.MeshStandardMaterial({color:'#2d4939',roughness:.98,emissive:'#10241a',emissiveIntensity:.1});
+const barkHighlightMat=new THREE.MeshStandardMaterial({color:'#89a875',roughness:.94,emissive:'#21452d',emissiveIntensity:.1});
 function barkRidges(curve,radius){
  const samples=18;
  for(const [phase,matr,thick] of [[0,barkRidgeMat,.028],[2.1,barkRidgeMat,.023],[4.2,barkHighlightMat,.022]]){
@@ -147,8 +147,8 @@ function barkRidges(curve,radius){
 }
 function rootBridge(){
  const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(-1,2,-16),new THREE.Vector3(2,6,-15),new THREE.Vector3(7,8,-13),new THREE.Vector3(12,6,-10),new THREE.Vector3(16,3,-8)]);
- const root=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.72,7,false),new THREE.MeshStandardMaterial({color:'#3b4b40',roughness:1}));root.castShadow=true;root.receiveShadow=true;world.add(root);
- const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.12,5,false),new THREE.MeshStandardMaterial({color:'#708f68',roughness:.95}));moss.position.y=.18;moss.castShadow=true;world.add(moss);
+ const root=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.72,7,false),new THREE.MeshStandardMaterial({color:'#5b7058',roughness:.93,emissive:'#1d3423',emissiveIntensity:.18}));root.castShadow=true;root.receiveShadow=true;world.add(root);
+ const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.14,5,false),new THREE.MeshStandardMaterial({color:'#9ab980',roughness:.92,emissive:'#2b5734',emissiveIntensity:.14}));moss.position.y=.18;moss.castShadow=true;world.add(moss);
  barkRidges(curve,.72);
  for(const [t,side] of [[.18,-1],[.42,1],[.68,-1]]){const p=curve.getPointAt(t);const branch=new THREE.Mesh(new THREE.CylinderGeometry(.1,.24,3.4,6),barkMat());branch.position.copy(p);branch.rotation.z=side*.65;branch.rotation.x=.3;branch.castShadow=true;world.add(branch)}
 }
@@ -158,8 +158,8 @@ rootBridge()
 // gives the ruin a clear visual endpoint before the player reaches it.
 function canopyRootArc(){
  const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(4,6.8,-18),new THREE.Vector3(8,9.8,-14),new THREE.Vector3(14,10.8,-9),new THREE.Vector3(20,8.9,-6),new THREE.Vector3(24,6.2,-4)]);
- const root=new THREE.Mesh(new THREE.TubeGeometry(curve,36,1.05,8,false),new THREE.MeshStandardMaterial({color:'#354a40',roughness:.98}));root.castShadow=true;root.receiveShadow=true;world.add(root);
- const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,36,.15,6,false),new THREE.MeshStandardMaterial({color:'#78966d',roughness:1,transparent:true,opacity:.88}));moss.position.y=.14;moss.castShadow=true;world.add(moss);
+ const root=new THREE.Mesh(new THREE.TubeGeometry(curve,36,1.05,8,false),new THREE.MeshStandardMaterial({color:'#59705a',roughness:.93,emissive:'#1b3223',emissiveIntensity:.17}));root.castShadow=true;root.receiveShadow=true;world.add(root);
+ const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,36,.18,6,false),new THREE.MeshStandardMaterial({color:'#9fba82',roughness:.92,transparent:true,opacity:.92,emissive:'#2b5734',emissiveIntensity:.14}));moss.position.y=.14;moss.castShadow=true;world.add(moss);
  barkRidges(curve,1.05);
 }
 canopyRootArc()
