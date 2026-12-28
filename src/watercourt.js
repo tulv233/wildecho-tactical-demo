@@ -6,8 +6,10 @@ export function createCourt(world, high, steps) {
  world.add(group)
  // The basin is intentionally wider than the ruin approach.  The core
  // encounter still lives around x=8..22 / z=-3..14, while these shelves give
- // the player a genuine scouting loop before committing to the fight.
- const COURT_MIN_X=-60, COURT_MIN_Z=-60, COURT_W=148, COURT_H=132
+ // the player a genuine scouting loop before committing to the fight.  The
+ // basin deliberately extends well beyond the ruin so the player can lose
+ // sight of the gate, follow a river shelf, and return from another bearing.
+ const COURT_MIN_X=-86, COURT_MIN_Z=-78, COURT_W=212, COURT_H=190
  const tex=name=>{
   const t=new T.TextureLoader().load(new URL('../assets/'+name+'.webp',import.meta.url).href)
   t.colorSpace=T.SRGBColorSpace;t.anisotropy=8
@@ -37,7 +39,7 @@ export function createCourt(world, high, steps) {
   return m
  }
  const rock=stone('#87a3c7',.32,true),ground=stone('#b2c7e8'),step=stone('#92adbd',.36)
- const floor=mesh(new T.PlaneGeometry(168,150,640,560),ground,14,-.02,6)
+ const floor=mesh(new T.PlaneGeometry(232,210,720,640),ground,20,-.02,17)
  const positions=floor.geometry.attributes.position
  for(let i=0;i<positions.count;i++)positions.setZ(i,(rand()-.5)*.037)
  floor.geometry.computeVertexNormals();floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
@@ -185,6 +187,18 @@ export function createCourt(world, high, steps) {
  ruinedPillar(15.5,52.1,1.42)
  reedFence(55.8,49.2,1.8)
  cairn(65.2,49.5,1.42)
+ // The last shelf is intentionally quiet. These distant silhouettes are the
+ // first things visible in the wide establishing view and give the basin a
+ // far shore that can be walked to, rather than a painted backdrop.
+ cairn(-73,-62,1.95)
+ ruinedPillar(101,-60,1.72)
+ reedFence(18,-66,2.05)
+ ruinedPillar(-73,18,1.56)
+ reedFence(108,34,1.95)
+ cairn(-71,86,1.82)
+ ruinedPillar(20,98,1.62)
+ reedFence(91,92,2.05)
+ cairn(111,91,1.62)
 
  // Distinct outer shelves keep the new space legible at the normal camera
  // height. Broad moss stains and taller fern clusters mark the water's three
@@ -205,6 +219,10 @@ export function createCourt(world, high, steps) {
  shelfPatch(61,-35,8.1,5.4,'#315647',.22)
  shelfPatch(-36,47,8.8,6.6,'#315647',.22)
  shelfPatch(58,47,9.4,6.7,'#3c5547',.2)
+ shelfPatch(-66,-60,11.5,8.2,'#254b4d',.19)
+ shelfPatch(96,-58,12.4,8.5,'#315647',.18)
+ shelfPatch(-67,82,12.2,9.6,'#315647',.18)
+ shelfPatch(93,86,13.8,9.4,'#3c5547',.17)
  for(const [x,z,s] of [
   [-18,8,1.35],[-15,6,1.1],[-9,12,1.22],[-6,8,.9],
   [25,-11,1.18],[29,-14,.9],[35,-9,1.28],[34,-4,.82],
@@ -233,6 +251,10 @@ export function createCourt(world, high, steps) {
  route([[11,5],[20,-2],[31,-8],[43,-17],[60,-28],[75,-43]],2.25)
  route([[11,5],[4,13],[-5,21],[-16,29],[-31,38],[-47,51]],2.45)
  route([[11,5],[21,13],[32,22],[45,32],[61,44],[78,59]],2.2)
+ route([[11,5],[1,-9],[-16,-24],[-35,-40],[-56,-55],[-75,-68]],2.35)
+ route([[11,5],[28,-4],[48,-17],[68,-33],[88,-48],[108,-61]],2.2)
+ route([[11,5],[8,28],[-2,47],[-19,65],[-42,82],[-68,96]],2.45)
+ route([[11,5],[31,24],[52,43],[72,61],[91,78],[112,98]],2.25)
  // Sparse tall trees mark the turns in the outer ring. Their silhouettes
  // create depth and direction without closing the tactical sight lines.
  const trunkMat=new T.MeshStandardMaterial({color:'#4b4137',roughness:1})
@@ -244,7 +266,7 @@ export function createCourt(world, high, steps) {
    const crown=new T.Mesh(new T.ConeGeometry(r*s,h*s,7),crownMats[m]);crown.position.y=y*s;crown.rotation.y=.2;crown.castShadow=true;g.add(crown)
   }
  }
- for(const t of [[-34,-31,1.2],[-48,-46,1.45],[43,-17,1.22],[75,-43,1.55],[-31,38,1.28],[-47,51,1.48],[45,32,1.2],[78,59,1.58],[-51,-4,1.15],[82,17,1.35]])outerTree(...t)
+ for(const t of [[-34,-31,1.2],[-48,-46,1.45],[43,-17,1.22],[75,-43,1.55],[-31,38,1.28],[-47,51,1.48],[45,32,1.2],[78,59,1.58],[-51,-4,1.15],[82,17,1.35],[-66,-58,1.7],[105,-58,1.85],[-62,87,1.7],[104,90,1.9],[-78,18,1.45],[117,35,1.55]])outerTree(...t)
 
  // World-space water. The mask packs wet, frozen and chasm cells. Smooth the
  // shoreline only near a transition so adjoining tiles have no internal seams.
@@ -289,7 +311,7 @@ export function createCourt(world, high, steps) {
    vec2 p=wp.xz;
    float t=time*.7;
    float n=texture2D(moss,p*.43).r;
-  vec3 bank=texture2D(mask,(p+vec2(60.5,60.5))/vec2(148.,132.)).rgb;
+  vec3 bank=texture2D(mask,(p+vec2(86.5,78.5))/vec2(212.,190.)).rgb;
    float edge=max(bank.r,bank.g)+.22*min(bank.r,bank.g)+n*.45;
    if(bank.b>.47){gl_FragColor=vec4(vec3(.011,.026,.034)*(.1+n*4.+(1.-bank.b)*3.),1.);}
    else{
@@ -319,7 +341,7 @@ export function createCourt(world, high, steps) {
    }
    #include <colorspace_fragment>
   }`})
- const water=mesh(new T.PlaneGeometry(148,132),pool,14,.045,6)
+ const water=mesh(new T.PlaneGeometry(212,190),pool,20,.045,17)
  water.rotation.x=-Math.PI/2
  const bark=stone('#a1715a',.5),thorn=new T.ConeGeometry(.046,.22,8)
  const vines=new T.Group()
