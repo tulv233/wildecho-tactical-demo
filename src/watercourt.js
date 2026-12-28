@@ -66,6 +66,33 @@ export function createCourt(world, high, steps) {
  ridgeVolume([
   [-25,0],[-25,3.0],[-20,4.0],[-16,3.5],[-11,5.1],[-6,4.4],[-1,5.7],[4,4.6],[9,5.3],[14,4.2],[20,5.0],[25,3.9],[31,4.4],[38,3.2],[44,0]
  ],-20.4,2.6,scenicMat('#3e6569',1,'#1a3b40',.08),.16)
+ // Broad front-facing facets catch the battle key light and break the far
+ // ridge into soft geological planes. The silhouette stays continuous, so
+ // this reads as mountain depth instead of a line of floating props.
+ const ridgeFacetSurface=(points,z,depth,palette,alpha)=>{
+  const pos=[],colors=[],indices=[],front=z+depth+.04
+  const top=new T.Color(palette[0]),mid=new T.Color(palette[1]),low=new T.Color(palette[2])
+  // Give the faces a very shallow geological swell. A perfectly constant
+  // z-plane was still readable as a painted backdrop when the camera moved.
+  // The displacement is small enough to preserve the continuous silhouette,
+  // while its different phases make each facet catch a slightly different
+  // amount of the cool rim light.
+  const swell=(x,y)=>.055*Math.sin(x*.56+y*1.17)+.028*Math.cos(x*1.31-y*.42)
+  const addVertex=(x,y,c)=>{pos.push(x,y,front+swell(x,y));colors.push(c.r,c.g,c.b);return pos.length/3-1}
+  const tone=y=>y>5?top.clone().lerp(mid,Math.min(1,(y-5)/4)):mid.clone().lerp(low,Math.max(0,1-y/5))
+  for(let i=0;i<points.length-1;i++){
+   const [x0,y0]=points[i],[x1,y1]=points[i+1],my=Math.max(.3,(y0+y1)*.43+.16*Math.sin(i*2.4))
+   const a=addVertex(x0,y0,tone(y0)),b=addVertex(x1,y1,tone(y1)),c=addVertex(x1,my,tone(my)),d=addVertex(x0,my,tone(my))
+   indices.push(a,b,c,a,c,d)
+   const e=addVertex(x0,my,tone(my).multiplyScalar(.92)),f=addVertex(x1,my,tone(my).multiplyScalar(.92)),g=addVertex((x0+x1)*.5,.07,tone(.07).multiplyScalar(.82))
+   indices.push(e,f,g,e,g,d)
+  }
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(indices);geo.computeVertexNormals()
+  const m=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.99,transparent:true,opacity:alpha,flatShading:false}))
+  m.castShadow=false;m.receiveShadow=false;horizon.add(m)
+ }
+ ridgeFacetSurface([[-28,0],[-28,4.1],[-24,5.8],[-20,5.2],[-16,7.1],[-12,6.4],[-8,8.4],[-4,7.2],[0,9.3],[4,8.1],[8,9.6],[12,7.6],[16,8.8],[20,6.9],[24,8.1],[29,5.8],[35,6.7],[42,4.8],[46,0]],-25,4.8,['#628d93','#426c77','#21434f'],.48)
+ ridgeFacetSurface([[-25,0],[-25,3.0],[-20,4.0],[-16,3.5],[-11,5.1],[-6,4.4],[-1,5.7],[4,4.6],[9,5.3],[14,4.2],[20,5.0],[25,3.9],[31,4.4],[38,3.2],[44,0]],-20.4,2.6,['#86aaa2','#5b8382','#2e555f'],.42)
  // Cool, broken strata are deliberately sparse. They soften the large
  // silhouette and keep the distant mountains from reading as flat cutouts.
  const ridgeLineMat=scenicMat('#6e9390',.98,'#234b4b',.08)
@@ -113,9 +140,24 @@ export function createCourt(world, high, steps) {
  const waterfallRibbon=new T.PlaneGeometry(1,1,12,24),waterfallMist=[],waterfallChannels=[]
  const falls=[[-4.2,-2.0,1.2,2.2],[-1.9,-2.05,1.35,2.75],[1.2,-2.35,1.1,1.9],[5.1,-3.0,.92,2.45],[8.5,-2.52,.82,1.85]]
  const waterfallFoam=[]
+ const ledgeMat=scenicMat('#466f6d',.72,'#173c3d',.1)
+ const ledgeMoss=scenicMat('#76957a',.9,'#203b2d',.12)
  const wetRockMat=new T.MeshStandardMaterial({color:'#3b7473',roughness:.46,metalness:.06,transparent:true,opacity:.72,emissive:'#123f43',emissiveIntensity:.18})
  const foamMat=new T.MeshStandardMaterial({color:'#d8fff6',roughness:.18,transparent:true,opacity:.72,emissive:'#74d6d1',emissiveIntensity:.22})
  for(const [x,z,w,h] of falls){
+  // Each fall has a thin, broken source ledge. It visually ties the curtain
+  // back into the bank and gives the water a believable origin from orbiting
+  // views, instead of making it appear to start in mid-air.
+  const ledge=add(new T.BoxGeometry(w*1.65,.16,.74),ledgeMat,x,h+.02,z-.38,1,1,1,rand()*.08-.04)
+  ledge.castShadow=true;ledge.receiveShadow=true
+  const cap=add(new T.BoxGeometry(w*1.35,.055,.82),ledgeMoss,x,h+.115,z-.41,1,1,1,rand()*.06-.03)
+  cap.castShadow=false;cap.receiveShadow=true
+  const sourceCurve=new T.CatmullRomCurve3([
+   new T.Vector3(x,h+.13,z-.83),new T.Vector3(x+.035*Math.sin(x),h+.12,z-.62),
+   new T.Vector3(x-.02*Math.cos(x),h+.10,z-.4),new T.Vector3(x,h+.05,z-.16)
+  ])
+  const sourceStream=add(new T.TubeGeometry(sourceCurve,16,.055,6,false),waterFar,0,0,0)
+  sourceStream.castShadow=false;sourceStream.receiveShadow=false
   const wetWall=add(new T.PlaneGeometry(w*1.85,h*1.05,4,8),wetRockMat,x,h*.52,z-.12,w*1.05,h*1.04,1,.03)
   wetWall.rotation.y=(rand()-.5)*.08
   const veil=add(waterfallRibbon,waterfallMat,x,h*.54,z+.08,w*1.22,h*1.08,1,0);veil.rotation.y=(rand()-.5)*.12
@@ -219,6 +261,16 @@ export function createCourt(world, high, steps) {
    })
    const groove=new T.CatmullRomCurve3(groovePts)
    add(new T.TubeGeometry(groove,28,r*.025,5,false),g===1?mossLineMat:grooveMat,0,0,0)
+  }
+  // Subtle growth rings make the hero roots read as bark with ridges rather
+  // than smooth low-poly pipes. They follow the local tangent so they remain
+  // convincing while the camera rotates around the court.
+  for(let band=1;band<5;band++){
+   const t=band/5,point=curve.getPoint(t),tangent=curve.getTangent(t).normalize()
+   const ring=new T.Mesh(new T.TorusGeometry(r*.72,r*.018,5,18),grooveMat)
+   ring.position.copy(point)
+   ring.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),tangent)
+   ring.castShadow=false;ring.receiveShadow=false;horizon.add(ring)
   }
  }
  // Knotted joints and short offshoots break the hero roots into a living
