@@ -27,7 +27,7 @@ const LEVELS=[
   {id:2,title:'以弱胜强',subtitle:'空间战术与伙伴分工',goal:'击败钢壳巨兽。',preset:['emberling','mossback','galeowl'],start:[0,1]},
   {id:3,title:'元素实验室',subtitle:'自由组合元素反应',goal:'完成三组实验挑战。',preset:['brookit','voltkit','frosthorn'],start:[0,0]},
   {id:4,title:'没有路的河谷',subtitle:'能力创造通路',goal:'抵达河谷对岸的晶洞。',preset:['brookit','mossback','galeowl'],start:[-3,7]},
-  {id:5,title:'沉眠水庭 · 遗迹营救',subtitle:'旗舰试玩 · 河谷路线与多解法',goal:'救出月茸。',preset:['emberling','voltkit','brookit'],start:[10.8,9]}
+  {id:5,title:'沉眠水庭 · 遗迹营救',subtitle:'旗舰试玩 · 河谷路线与多解法',goal:'救出月茸。',preset:['emberling','voltkit','brookit'],start:[2,22]}
 ];
 
 // 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
@@ -797,7 +797,7 @@ function enter(index,continuous=false,party=null){
   if(index===3)for(let i=-3;i<=3;i++)f.set(x+i,z-1,'river')
  }
  if(index===5){
-  state.guardCooldown=0;state.scorchAt=0;state.lastSafe={x:11,z:9}
+  state.guardCooldown=0;state.scorchAt=0;state.lastSafe={x:2,z:22}
   prepareCourt(f,state.previousRoute)
   if(stray.visible)openSpring(f)
   nodes.ruin.userData.label='遗迹守卫'
