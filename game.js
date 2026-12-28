@@ -1439,7 +1439,7 @@ function useCourt(enabled){
  controls.minDistance=enabled?3.3:8
  controls.maxDistance=enabled?23:48
  controls.maxPolarAngle=enabled?1.455:Math.PI*.44
- if(enabled){controls.target.set(11,0,5);camera.position.set(11,2,12)}
+ if(enabled){controls.target.set(11,0,5);camera.position.set(14.5,10.5,17.5)}
 }
 sun.shadow.camera.left=-22;sun.shadow.camera.right=22;sun.shadow.camera.top=22;sun.shadow.camera.bottom=-22;sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.04
 const palette={water:'#3b96a2',ice:'#9ed9dc',fire:'#c84f2e',rock:'#78685d',vegetation:'#738f58',plank:'#80543b',vine:'#4f743f',river:'#246f78',gap:'#122327'}
@@ -1503,7 +1503,7 @@ function frameCamera(battle){
  if(state.currentLevel===5){
   const t=!!battle||!!fieldCast||surveying
   const angle=Math.atan2(prior.x,prior.z)
-  const d=t?Math.max(surveying&&!battle&&!fieldCast?17:14.5,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(13.4,Math.max(8.5,5.95*innerHeight/innerWidth)):5.85
+   const d=t?Math.max(surveying&&!battle&&!fieldCast?17:14.5,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(14.4,Math.max(9.5,6.5*innerHeight/innerWidth)):8.4
   if(t){
    center.set(11,0,5)
    if(battle){
@@ -1518,7 +1518,7 @@ function frameCamera(battle){
    center.z-=Math.sin(angle)*(portrait?.46:1.08)
    center.y+=1.22
   }
-  const pitch=t?(surveying&&!battle&&!fieldCast?1.12:.95):portrait?.27:.154
+  const pitch=t?(surveying&&!battle&&!fieldCast?1.12:.95):portrait?.38:.43
   controls.target.copy(center)
   camera.position.copy(center).add(new THREE.Vector3(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch)).multiplyScalar(d))
   controls.update();camera.updateMatrixWorld();return

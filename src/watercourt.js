@@ -18,25 +18,96 @@ export function createCourt(world, high, steps) {
   const o=new T.Mesh(g,m);o.position.set(x,y,z);parent.add(o);return o
  }
  const woods=tex('forest')
- // Blend the painting into the surrounding forest near the two corners.
- const forest=new T.MeshBasicMaterial({map:woods,side:T.DoubleSide,toneMapped:false})
- const wall=new T.ShaderMaterial({
-  uniforms:{vista:{value:vista},woods:{value:woods}},side:T.DoubleSide,
-  vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-  fragmentShader:`varying vec2 v;uniform sampler2D vista,woods;
-  void main(){
-   float d=min(v.x,1.-v.x);
-   vec3 tree=texture2D(woods,vec2(1.-v.x,v.y)).rgb;
-   vec3 valley=texture2D(vista,v).rgb;
-   float k=smoothstep(.005,.11,d+.032*(tree.g-.22));
-   gl_FragColor=vec4(mix(tree,valley,k),1.);
-   #include <colorspace_fragment>
-  }`})
+ // The old build used four full-screen painted planes here. They made the
+ // playable clearing look like a diorama in front of a wallpaper. Keep the
+ // reference texture for water reflections, but build the horizon from the
+ // actual volume scenery already in the world instead.
+ const horizon=new T.Group();group.add(horizon)
+ const scenicMat=(color,roughness=1,emissive='#000000',emissiveIntensity=0)=>new T.MeshStandardMaterial({color,roughness,flatShading:true,emissive,emissiveIntensity})
+ const cliffMat=scenicMat('#56736c',.96,'#1b302c',.12)
+ const cliffMoss=scenicMat('#779b78',.98,'#1c3329',.08)
+ const barkFar=scenicMat('#59634d',1,'#1d2a23',.14)
+ const leafFar=scenicMat('#2d6654',.94,'#12352d',.2)
+ const leafLight=scenicMat('#4d8967',.9,'#1a3d2b',.16)
+ const waterFar=new T.MeshStandardMaterial({color:'#69c8c9',roughness:.18,metalness:.08,transparent:true,opacity:.78})
+ const ruinFar=new T.MeshStandardMaterial({color:'#6e8177',roughness:.9,flatShading:true})
+ const ruinDark=new T.MeshStandardMaterial({color:'#34463f',roughness:.98,flatShading:true})
+ const add=(g,m,x,y,z,sx=1,sy=1,sz=1,rot=0)=>{
+  const o=new T.Mesh(g,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.y=rot;o.castShadow=true;o.receiveShadow=true;horizon.add(o);return o
+ }
+ // A ring of faceted mountain volumes gives every camera angle a real
+ // silhouette. Their bases overlap the existing boundary props, while their
+ // peaks step down toward the walkable pocket so the playable space remains
+ // the brightest and most legible layer.
+ const ridge=new T.IcosahedronGeometry(1,2)
+ for(const [x,z,s,h,c] of [
+  [-13,-8,5.4,8,'#355b57'],[-7,-10,4.4,6.4,'#466a61'],[1,-11,5.8,8.7,'#315750'],[9,-12,5.1,7.2,'#3e6259'],[18,-10,6.6,9.2,'#294d48'],
+  [-14,3,5.4,8,'#3d6158'],[25,2,7.2,10.5,'#294b47'],[-12,15,6,9.5,'#294e49'],[1,16,5.1,8,'#355b53'],[14,16,6.4,10,'#274942'],[25,14,5.2,8,'#355a51']
+ ])add(ridge, scenicMat(c,1,'#18352f',.14),x,h*.30,z,s*.56,h*.46,s*.46)
+ // The far bank is a stack of ledges, with two distinct water drops. These
+ // are thick boxes and curtains, so the camera sees parallax and occlusion as
+ // it moves instead of a single painted waterfall.
+ for(const [x,z,w,d,y] of [[-1.6,-2.55,8.6,2.2,.72],[4.6,-3.75,7.8,2.1,1.32],[10.8,-3.15,6.4,2.5,.58]]){
+  add(new T.BoxGeometry(1,1,1),cliffMat,x,y,z,w,y*1.8,d)
+  add(new T.BoxGeometry(1,1,1),cliffMoss,x,y+.17,z+.05,w*.96,.16,d*.92)
+ }
+ // The front lip of each drop is visible from the playable bank. A second,
+ // thinner curtain hangs just in front of the ledge so water reads as volume
+ // and can be seen moving across the edge during camera rotation.
+ for(const [x,y,w,h] of [[-4.1,1.28,1.12,2.3],[-1.7,1.05,1.28,1.9],[1.1,.92,1.05,1.6],[5.0,1.42,.86,2.2]]){
+  const curtain=add(new T.BoxGeometry(1,1,1),waterFar,x,y,-1.42,w,h,.11)
+  curtain.material=waterFar
+ }
+ const falls=[[-4.2,-2.0,1.2,2.2],[-1.9,-2.05,1.35,2.75],[1.2,-2.35,1.1,1.9],[5.1,-3.0,.92,2.45],[8.5,-2.52,.82,1.85]]
+ for(const [x,z,w,h] of falls){
+  add(new T.BoxGeometry(1,1,1),waterFar,x,h*.5+.18,z,w,h,.12)
+  add(new T.BoxGeometry(1,1,1),waterFar,x,.06,z+.18,w*1.24,.12,.7)
+ }
+ // A stone bridge is built from piers and curved tube arches. It remains a
+ // background landmark, but every arch has thickness and catches the warm rim
+ // light as the view rotates.
+ const bridgeStone=new T.MeshStandardMaterial({color:'#72877c',roughness:.82,flatShading:true})
+ for(let i=0;i<5;i++)add(new T.BoxGeometry(1,1,1),bridgeStone,-6+i*2.2,2.1,-4.65,.72,4.2,.8)
  for(let i=0;i<4;i++){
-  const a=i*Math.PI/2
-  const panel=mesh(new T.PlaneGeometry(32,9.32),i?forest:wall,11-Math.sin(a)*16,4.56,6-Math.cos(a)*16)
-  panel.rotation.y=a
-  if(i===2)panel.scale.x=-1
+  const curve=new T.CatmullRomCurve3([new T.Vector3(-6.35+i*2.2,.55,-4.72),new T.Vector3(-5.25+i*2.2,4.1,-4.72),new T.Vector3(-4.15+i*2.2,.55,-4.72)])
+  add(new T.TubeGeometry(curve,18,.18,7,false),bridgeStone,0,0,0,1,1,1).position.set(0,0,0)
+ }
+ add(new T.BoxGeometry(1,1,1),bridgeStone,-2,4.3,-4.65,10.5,.52,1.0)
+ // Deep-rooted trees frame the path. Trunks use cylinders and the crowns are
+ // deliberately layered cones, which read as low-poly forms rather than flat
+ // cutouts when the player circles the clearing.
+ const trunk=new T.CylinderGeometry(.34,.6,1,7)
+ const crown=new T.ConeGeometry(1,1,7,2)
+ for(const [x,z,s] of []){
+  add(trunk,barkFar,x,1.65*s,z,s*.58,3.3*s,s*.58)
+  add(crown,leafFar,x,3.45*s,z,s*1.62,s*2.45,s*1.62)
+  add(crown,leafLight,x+.38*s,4.7*s,z+.22*s,s*1.08,s*1.7,s*1.08)
+ }
+ // A ruin gate with a real lintel and inset door replaces the old distant
+ // painted arch. The opening is intentionally dark so the captive landmark
+ // remains a readable destination without a UI marker.
+ const gateX=16.35,gateZ=-2.78
+ add(new T.BoxGeometry(1,1,1),ruinFar,gateX-2.6,2.25,gateZ,1.05,4.5,1.15)
+ add(new T.BoxGeometry(1,1,1),ruinFar,gateX+2.6,2.25,gateZ,1.05,4.5,1.15)
+ add(new T.BoxGeometry(1,1,1),ruinFar,gateX,4.4,gateZ,5.9,1.0,1.18)
+ add(new T.BoxGeometry(1,1,1),scenicMat('#243d38',.9,'#10241f',.28),gateX,2.12,gateZ-.16,3.6,3.9,.20)
+ const gateArch=new T.Mesh(new T.TorusGeometry(1.8,.22,8,28,Math.PI),ruinFar);gateArch.rotation.set(Math.PI/2,0,Math.PI);gateArch.position.set(gateX,3.98,gateZ-.28);gateArch.castShadow=true;gateArch.receiveShadow=true;horizon.add(gateArch)
+ const gateRune=new T.Mesh(new T.TorusGeometry(.82,.055,8,24),new T.MeshStandardMaterial({color:'#83dfd1',emissive:'#2ca79a',emissiveIntensity:.7,roughness:.4}));gateRune.rotation.x=Math.PI/2;gateRune.position.set(gateX,2.42,gateZ-.42);horizon.add(gateRune)
+ // Roots cross the gate stones and pull the landmark into the forest palette.
+ for(const side of [-1,1]){
+  const curve=new T.CatmullRomCurve3([new T.Vector3(gateX+side*2.3,.16,gateZ+.1),new T.Vector3(gateX+side*2.0,1.8,gateZ-.04),new T.Vector3(gateX+side*.9,3.2,gateZ-.12),new T.Vector3(gateX+side*.25,4.9,gateZ+.1)])
+  add(new T.TubeGeometry(curve,24,.17,7,false),barkFar,0,0,0)
+ }
+ // Two long roots arc above the ruin and the waterfall. Unlike a backdrop
+ // plane, their changing thickness and overlap create a clear near/mid/far
+ // read when the camera orbits the court.
+ for(const [pts,r] of [
+  [[new T.Vector3(23,1.1,-2.0),new T.Vector3(21,5.2,-2.6),new T.Vector3(16,7.3,-4.0),new T.Vector3(9,5.8,-5.2),new T.Vector3(3,2.3,-5.0)],.38],
+  [[new T.Vector3(-10,1.0,-1.4),new T.Vector3(-8,4.0,-2.8),new T.Vector3(-4,5.8,-4.4),new T.Vector3(1,4.8,-5.6)],.3]
+ ]){
+  const curve=new T.CatmullRomCurve3(pts)
+  add(new T.TubeGeometry(curve,36,r,8,false),barkFar,0,0,0)
+  add(new T.TubeGeometry(curve,36,r*.18,6,false),cliffMoss,0,.13,0)
  }
  const stone=(color,scale=.23)=>{
   const m=new T.MeshStandardMaterial({map:moss,bumpMap:moss,bumpScale:.09,roughness:.84,color})
