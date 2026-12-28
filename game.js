@@ -684,6 +684,21 @@ function grow(xp){
  }
  state.growth=gains.join('　');refreshFollowerActors();updateHUD()
 }
+// The flagship teaches through consequences in the shared world. Each major
+// route can pay out once, so experimenting with an element is rewarded without
+// turning an empty tile into an XP button.
+function fieldGrowth(key,xp,verb){
+ if(state.currentLevel!==5)return false
+ state.fieldMilestones??=new Set()
+ if(state.fieldMilestones.has(key))return false
+ state.fieldMilestones.add(key)
+ const before=state.creatures.map(c=>c.level)
+ grow(xp)
+ const leveled=state.creatures.some((c,i)=>c.level>before[i])
+ if(leveled)showToast(verb+' · 伙伴升至 Lv.'+state.creatures[0].level+' · 可回忆招式',true)
+ else showToast(verb+' · +'+xp+' XP',true)
+ return true
+}
 function resolvePendingLearn(done){
  const c=state.pendingLearns.shift()
  if(!c)return done()
@@ -743,7 +758,7 @@ function enter(index,continuous=false,party=null){
  state.burnClock=0;state.glide=null;state.truce=false;state.infiltration='';fireSites.forEach(a=>a.visible=false)
  state.campVisits=new Set();state.currentLevel=index;state.runMode=index?'story':'survival'
  const carryResonance=continuous&&index===5?state.routeResonance:null
- state.levelProgress=0;state.won=false;state.levelPaths=new Set();state.hiddenReward=false;state.routeResonance=carryResonance;state.route=null;state.crossing=null
+ state.levelProgress=0;state.won=false;state.levelPaths=new Set();state.fieldMilestones=new Set();state.hiddenReward=false;state.routeResonance=carryResonance;state.route=null;state.crossing=null
  if(!continuous)resetRun(party||level.preset)
  state.survival=index?null:{wave:0}
  const [x,z]=level?.start||[0,0];player.position.set(x,0,z);player.rotation.y=index===5?Math.PI:0
@@ -821,7 +836,7 @@ function completeLevel(index,route){
  checkpoint();sound(400,1200,.32);updateHUD()
  function result(){
  dialog('CHAPTER　0'+index+'　 /　 已完成',LEVELS[index-1].title,(index===5?showcase(active(),active().bondStory):'')+`<p>${route}</p><p>${state.creatures.map(c=>c.icon+c.name+' Lv.'+c.level+(c.id==='moonhare'&&c.recruitTrait?' · '+c.recruitTrait:'')).join('　')}</p>`,
- button('backLevels','选择关卡','secondary')+button('replayLevel','重玩本关','secondary')+(index<5&&state.creatures.some(c=>c.level>=2)?button('recall','招式回忆'):'')+(index<5?button('nextLevel','继续下一关','gold'):button('toTrial','挑战五波','gold')))
+ button('backLevels','选择关卡','secondary')+button('replayLevel','重玩本关','secondary')+(state.creatures.some(c=>c.level>=2)?button('recall','招式回忆','secondary'):'')+(index<5?button('nextLevel','继续下一关','gold'):button('toTrial','挑战五波','gold')))
  if($('recall'))$('recall').onclick=()=>showMoveLibrary(()=>{checkpoint();result()})
  $('replayLevel').onclick=()=>startLevel(index);$('backLevels').onclick=showLevelSelect
  if(index<5)$('nextLevel').onclick=()=>startLevel(index+1,true)
@@ -869,6 +884,7 @@ function rescue(route){
   state.reserve[removed.id]=removed
  }
  state.creatures.push(partner);state.activeId=partner.id;record('seen',partner.id);refreshFollowerActors()
+ fieldGrowth('moonhare-rescue',40,'月茸回应了回响')
  completeLevel(5,route)
 }
 const fireSites=hearths.map((p,i)=>{
@@ -895,7 +911,10 @@ function truceProgress(){
  nodes.ruin.userData.label=left?'守卫 · 调整计划':'守卫 · 兑现约定'
  state.levelProgress=90-40*left
  updateHUD()
- if(!left&&!completed)showToast('火种已熄灭，回到守卫身边接月茸。',true)
+ if(!left&&!completed){
+  showToast('火种已熄灭，回到守卫身边接月茸。',true)
+  fieldGrowth('truce-hearths',35,'守林之约得到了回应')
+ }
 }
 function beginTruce(){
  close()
@@ -993,6 +1012,15 @@ function useFieldOption(option,target){
  syncTerrain()
  if(reaction.roll)court.roll(reaction.roll,heightAt)
  else surge.play(target,reaction)
+ if(state.currentLevel===5){
+  const x=Math.round(target.x),z=Math.round(target.z)
+  if(reaction.roll)fieldGrowth('boulder',30,'河岸被重新铺开')
+  else if(reaction.landing)fieldGrowth('gust-crossing',25,'风把队伍送过裂隙')
+  else if(option.type==='火'&&x===12&&z===4)fieldGrowth('rootgate',25,'藤根让出了入口')
+  else if(option.type==='雷'&&reaction.cells?.some(c=>c.value==='plank'))fieldGrowth('rune-bridge',30,'断桥重新接通')
+  else if(option.type==='冰'&&reaction.cells?.some(c=>c.value==='ice'))fieldGrowth('ice-route',25,'冰面承住了脚步')
+  else if(reaction.mist?.length)fieldGrowth('moving-mist',15,'雾气改变了视线')
+ }
  return true
 }
 function useFlagshipLandmark(actor){
@@ -1008,6 +1036,7 @@ function useFlagshipLandmark(actor){
  f.set(10,6,'plank');f.set(10,7,'plank')
  state.levelPaths.add('highwatch');state.routeResonance=option.c.id
  spawnRecruitEffect(actor,option.c.color);syncTerrain();frameCamera(false);updateHUD()
+ fieldGrowth('highwatch',25,'风口打开了第二条观察线')
 }
 function showFinalApproach(){
  clearCast();state.truce=false
@@ -1103,6 +1132,7 @@ function meetStray(){
     a.userData.state='happy';a.userData.happyTime=0
    }
    spawnRecruitEffect(stray,c.color);callCreature(c);updateHUD()
+   fieldGrowth('frosthorn-'+method,30,'霜角加入了队伍')
   }
   if($('bringSpring'))$('bringSpring').onclick=()=>join(current?state.creatures.indexOf(current):state.creatures.length)
   else{
@@ -1424,6 +1454,7 @@ function finishTacticalBattle(won,bs){
  if(b.kind==='level1-wild')return recruit('挑战')
  if(b.kind==='level1-aid')return recruit('救助')
  if(b.kind==='final'){
+  fieldGrowth('final-battle',35,'战术击退了遗迹守卫')
   state.released=bs.sealsWon?'双印共鸣 · 营救月茸':state.levelPaths.has('hidden')?'侧门突袭 · 营救月茸':'正面突破 · 营救月茸'
   nodes.ruin.visible=false;state.truce=false;state.levelProgress=95
   showToast('月茸从荆棘间探出头。',true);updateHUD();return
@@ -1789,9 +1820,10 @@ function updateHUD(){
  if(state.currentLevel===5)$('questText').textContent=state.released?'月茸 · 等待回应':'沉眠水庭　◇　营救月茸'
  if(state.truce)$('questText').textContent=fireSites.some(v=>v.visible)?'守林之约 · 熄灭火种':'守林之约 · 返回守卫身边'
  $('questProgress').style.width=(l?Math.max(8,state.levelProgress):state.survival.wave*20)+'%'
- $('roster').innerHTML=state.creatures.map(c=>{const moves=(c.skills||[]).map((_,i)=>skillFor(c,i));const moveNames=moves.map(s=>s.name).join(' · ');const moveIcons=moves.map(s=>`<span title="${s.name}">${s.icon}</span>`).join('');const profile=getCreatureProfile(c);return `<button title="${c.name}　${c.type}系　${profile.role||''}　${moveNames}" data-element="${c.type}" class="creature-card ${c.id===state.activeId?'active':''}" data-id="${c.id}"><div class="creature-top">${portrait(c)} <b>${c.name}</b></div><div class="creature-type">${c.type}系 · ${roles[c.type]}</div><div class="mini-bar"><span style="width:${c.hp/c.maxHp*100}%;background:${c.color}"></span></div><div class="creature-level">Lv.${c.level} · ${c.xp} XP</div><div class="creature-moves" aria-label="四个招式">${moveIcons}</div><div class="bond-line">${bondHearts(c)}</div></button>`}).join('')+([4,5].includes(state.currentLevel)?button('editTeam','编队'):'')
+ $('roster').innerHTML=state.creatures.map(c=>{const moves=(c.skills||[]).map((_,i)=>skillFor(c,i));const moveNames=moves.map(s=>s.name).join(' · ');const moveIcons=moves.map(s=>`<span title="${s.name}">${s.icon}</span>`).join('');const profile=getCreatureProfile(c);return `<button title="${c.name}　${c.type}系　${profile.role||''}　${moveNames}" data-element="${c.type}" class="creature-card ${c.id===state.activeId?'active':''}" data-id="${c.id}"><div class="creature-top">${portrait(c)} <b>${c.name}</b></div><div class="creature-type">${c.type}系 · ${roles[c.type]}</div><div class="mini-bar"><span style="width:${c.hp/c.maxHp*100}%;background:${c.color}"></span></div><div class="creature-level">Lv.${c.level} · ${c.xp} XP</div><div class="creature-moves" aria-label="四个招式">${moveIcons}</div><div class="bond-line">${bondHearts(c)}</div></button>`}).join('')+([4,5].includes(state.currentLevel)?button('editTeam','编队'):'')+((state.currentLevel===5&&state.creatures.some(c=>c.level>=2))?button('recallMoves','招式回忆','secondary'):'')
  $('roster').querySelectorAll('[data-id]').forEach(x=>x.onclick=()=>{state.activeId=x.dataset.id;const c=active();if(state.currentLevel===5){updateHUD();return beginCast(c)}showToast(c.name+' · '+getCreatureProfile(c).passiveLabel);updateHUD()})
  const edit=$('roster').querySelector('#editTeam');if(edit)edit.onclick=()=>{clearCast();if(!state.crossing)manage(()=>{})}
+ const recall=$('roster').querySelector('#recallMoves');if(recall)recall.onclick=e=>{e.stopPropagation();clearCast();showMoveLibrary(()=>{})}
 }
 const project=(p,dy=0)=>{
  const v=new THREE.Vector3(p.x,(p.y??heightAt(p.x,p.z))+dy,p.z).project(camera)
