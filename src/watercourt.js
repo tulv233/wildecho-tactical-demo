@@ -17,7 +17,7 @@ export function createCourt(world, high, steps) {
   const o=new T.Mesh(g,m);o.position.set(x,y,z);parent.add(o);return o
  }
  const updateValley=createValley(group,moss)
- const stone=(color,scale=.23)=>{
+ const stone=(color,scale=.23,rounded=false)=>{
   const m=new T.MeshStandardMaterial({map:moss,bumpMap:moss,bumpScale:.09,roughness:.84,color})
   m.onBeforeCompile=s=>{
    s.vertexShader=s.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
@@ -26,24 +26,25 @@ export function createCourt(world, high, steps) {
      coord=instanceMatrix*coord;
     #endif
     vec3 pos=(modelMatrix*coord).xyz;
-    vMapUv=(pos.xz+pos.y*vec2(.63,.87))*${scale.toFixed(3)};
+    vMapUv=${rounded?'uv*vec2(1.65,1.)':'(pos.xz+pos.y*vec2(.63,.87))*'+scale.toFixed(3)};
     vBumpMapUv=vMapUv;`)
   }
-  m.customProgramCacheKey=()=>String(scale)
+  m.customProgramCacheKey=()=>String(scale)+rounded
   return m
  }
- const rock=stone('#91a5c1',.32),ground=stone('#b2c7e8'),step=stone('#92adbd',.36)
- const floor=mesh(new T.PlaneGeometry(32,32,140,140),ground,11,-.02,6)
+ const rock=stone('#87a3c7',.32,true),ground=stone('#b2c7e8'),step=stone('#92adbd',.36)
+ const floor=mesh(new T.PlaneGeometry(44,38,180,160),ground,11,-.02,5.5)
  const positions=floor.geometry.attributes.position
  for(let i=0;i<positions.count;i++)positions.setZ(i,(rand()-.5)*.037)
  floor.geometry.computeVertexNormals();floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
  const original=high.material,stepOriginal=steps.children.map(c=>c.material)
- const rubble=new T.IcosahedronGeometry(1,3)
+ // A shared grid smooths the river stones across triangular faces.
+ const rubble=new T.SphereGeometry(1,24,15)
  const p=rubble.attributes.position
  for(let i=0;i<p.count;i++){
   const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
-  const r=1+.12*Math.sin(x*4+y*6)*Math.cos(z*4)+.05*Math.cos(x*12-z*9)
-  p.setXYZ(i,x*r,Math.sign(y)*Math.pow(Math.abs(y),.76)*r,z*r)
+  const r=1+.105*Math.sin(x*4+y*5)*Math.cos(z*4)+.042*Math.cos(x*9-z*8)+.03*Math.sin(y*12+x*4)
+  p.setXYZ(i,x*r,Math.sign(y)*Math.pow(Math.abs(y),.89)*r,z*r)
  }
  rubble.computeVertexNormals()
  const dummy=new T.Object3D(),boulders=[]
@@ -87,8 +88,10 @@ export function createCourt(world, high, steps) {
    }
   }
  }
- for(let i=0;i<160;i++){
-  const x=4+rand()*13,z=rand()*11,s=.018+rand()*.066
+ // Low plants and stones continue onto the outer shelves so a wider camera
+ // reveals a real basin instead of a decorative border around the core.
+ for(let i=0;i<155;i++){
+  const x=.6+rand()*20.8,z=-2.4+rand()*16.8,s=.018+rand()*.066
   boulders.push([x,0,z,s,s*.41,s*.72])
   leaf([x,.02,z],[x+.06,.024,z+.08],[x+.16,.03,z+.1],[x+.1,.026,z+.02],i%2?0xcc842f:0xc1a144)
  }
@@ -96,6 +99,12 @@ export function createCourt(world, high, steps) {
   const z=rand()*3+5,x=rand()*3+11.75,r=.055+rand()**3*.24
   boulders.push([x,-.008,z,r,r*.62,r*.75])
  }
+ // A second ring of broken bank stones gives the enlarged basin a readable
+ // edge and makes the playable boundary feel like a natural shelf.
+ for(const [x,z,s] of [[.6,-2.2,1.2],[3.2,-2.4,.8],[7.1,-2.5,1.1],[14.8,-2.3,.9],[19.2,-2.4,1.15],[21.4,-1.2,.75],[21.6,3.2,1.1],[21.4,8.1,.9],[21.2,12.6,1.25],[18.4,13.6,.75],[12.7,13.5,1.05],[6.2,13.3,.9],[1.2,12.8,1.2],[.5,8.4,.8],[.4,3.6,1.05]]){
+  const o=mesh(rubble,rock,x,-.18,z);o.scale.setScalar(s);o.castShadow=o.receiveShadow=true
+ }
+
  const stones=new T.InstancedMesh(rubble,rock,boulders.length)
  boulders.forEach(([x,y,z,w,h,d],i)=>{
   dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.y=rand()*6;dummy.updateMatrix();stones.setMatrixAt(i,dummy.matrix)
@@ -115,7 +124,7 @@ export function createCourt(world, high, steps) {
   fragmentShader:`varying vec2 q; void main(){
    float x=q.x-.42*q.y-.23;
    float light=exp(-x*x*26.)*(.7+.14*sin(x*117.)+.2*sin(x*48.)+.09*cos(x*366.));
-   gl_FragColor=vec4(1.,.71,.32,light*.28*sin(3.14159*q.y));
+   gl_FragColor=vec4(1.,.71,.32,light*.43*sin(3.14159*q.y));
   }`})
  mesh(new T.PlaneGeometry(9,7),rays,15,3.51,.25)
  const dust=[]

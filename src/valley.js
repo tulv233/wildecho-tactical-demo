@@ -31,7 +31,7 @@ export function createValley(parent,moss){
  // Local -Z points upriver. All banks and landmarks are fixed in world space.
  const valley=new T.Group()
  valley.position.set(11,0,5);valley.rotation.y=.62;parent.add(valley)
- const time={value:0}
+ const time={value:0},ivy=[]
  let seed=679
  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
  function add(geometry,material,x=0,y=0,z=0){
@@ -39,7 +39,7 @@ export function createValley(parent,moss){
   o.position.set(x,y,z);valley.add(o);return o
  }
  const stone=new T.MeshStandardMaterial({map:moss,bumpMap:moss,bumpScale:.15,vertexColors:true,roughness:.87,side:T.DoubleSide})
- const shale=color('#7297ce'),lichen=color('#91bb7e')
+ const shale=color('#6f97de'),lichen=color('#88ae83')
  // A continuous basin surrounds the combat area, including reverse views.
  // Fold the top of each cliff away from the court to make a rounded ridge.
  function ridge(radius,height,width,segments){
@@ -55,7 +55,7 @@ export function createValley(parent,moss){
    const r=radius+width*(v*v*1.45+.085*folds+.036*strata+.019*sin(193*a+v*28))
    const c=shale.clone().lerp(lichen,sat((v-.33)*5+strata*.29+folds*.3))
    c.multiplyScalar((.57+.12*folds+.085*strata+.48*v)*(distant?.73:1))
-   return [r*sin(a),y,-r*cos(a),p*.2,y*.24+v*.5,c]
+   return [r*sin(a),y,-r*cos(a),p*.255+.064*folds,y*.33+v*.5+.068*strata,c]
   })
   add(g,stone)
  }
@@ -82,7 +82,7 @@ export function createValley(parent,moss){
   twig(x,96,u,v,4,175)
   for(let k=0;k<24;k++){
    const t=k/24,bx=x+(u-x)*t,by=96+(v-96)*t
-   twig(bx,by,bx+rand()*19+3,by+side*(rand()*25-9),2+rand()*3,140+rand()*115)
+   twig(bx,by,bx+rand()*15+6,by+side*(rand()*22-6),1.4+rand()*1.6,128+rand()*127)
   }
  }
  const bough=new T.CanvasTexture(canvas)
@@ -96,8 +96,8 @@ export function createValley(parent,moss){
     const c=color(j%3?'#234e43':'#3e6048').multiplyScalar(.55+rand()*.8)
     const base=pos.length/3
     for(const f of [0,1])for(const edge of [-1,1]){
-     const d=l*f,w=edge*l*.33
-     pos.push(d*cos(a)-w*sin(a),y-f*drop+edge*l*(.33+.15*sin(k*3+j))+.022*sin(k*2+j*3),d*sin(a)+w*cos(a))
+     const d=l*f,w=edge*l*.39
+     pos.push(d*cos(a)-w*sin(a),y-f*drop+edge*l*(.15+.18*sin(k*3+j))+.022*sin(k*2+j*3),d*sin(a)+w*cos(a))
      uv.push(f,(edge+1)*.5)
      colors.push(c.r*(.4+f),c.g*(.4+f),c.b*(.4+f))
     }
@@ -144,7 +144,7 @@ export function createValley(parent,moss){
   const structure=add(geo,masonry,x,0,z);structure.rotation.y=angle
   return structure
  }
- const viaduct=arcade(6,3.4,7.81,-15,-21,.26)
+ const viaduct=arcade(6,3.4,7.81,-15,-28,-.36)
  // Interrupted cornices and buttresses pick up light above the spray.
  const ledge=new T.BoxGeometry(1,1,1)
  function coping(parent,x,y,z,w,h,d){
@@ -174,11 +174,16 @@ export function createValley(parent,moss){
     float line=texture2D(grain,vec2(x*3.3,y*.57-t*1.2)).g;
     float edge=smoothstep(.0,.085,min(x,1.-x)+.035*(n-.17));
     float foam=pow(q.y,4.)+.45*exp(-q.y*17.);
-    float groove=sin(x*38.+1.4*sin(x*17.)+.24*sin(y*5.));
-    float strand=smoothstep(-.65,.45,groove+1.3*n);
-    float white=clamp(.02+n*1.26+jet*.92+line*.85+foam*.62+.16*strand,0.,1.);
-    vec3 col=mix(vec3(.036,.16,.25),vec3(.84,.96,1.),white*white);
+    float groove=sin(x*46.+1.7*sin(x*17.)+.38*sin(y*5.));
+    float channel=sin(x*22.+.83*sin(53.*x)+.34*y);
+    float strand=smoothstep(-.43,.7,groove+1.2*n);
+    float sheet=smoothstep(-.92,.05,channel+line*1.2);
+    float white=clamp(.05+n*1.27+jet*.94+line*.79+foam*.63+.14*strand,0.,1.);
+    vec3 col=mix(vec3(.031,.125,.235),vec3(.76,.92,1.),white*white);
     float opacity=edge*clamp((.06+n*1.5+jet*.93+line*.94)*(.24+.81*strand)+foam,.0,.97);
+    float streak=smoothstep(.73,1.,sin(x*187.+n*5.+y*3.));
+    col+=vec3(.42,.48,.57)*streak*strand;
+    opacity*=min(1.,.31+.69*sheet+foam*.62);
     gl_FragColor=vec4(col,opacity);
     #include <colorspace_fragment>
    }`
@@ -190,14 +195,15 @@ export function createValley(parent,moss){
   fragmentShader:`varying vec2 q;uniform sampler2D grain;uniform float time;
    void main(){
     vec2 p=q*2.-1.;
-    float n=texture2D(grain,q*.42-vec2(.016,.094)*time).r;
-    gl_FragColor=vec4(.78,.9,1.,(.42+n)*pow(max(0.,1.-dot(p,p)),2.));
+    float n=texture2D(grain,q*.68-vec2(.016,.074)*time).r;
+    gl_FragColor=vec4(.64,.83,1.,(.24+n*1.21)*pow(max(0.,1.-dot(p,p)+n*.39),2.));
    }`
  })
  function cascade(x,z,w,h,base){
-  const lip=u=>.26*u+.11*sin(u*8)+.05*cos(u*15)+.036*sin(u*37)
+  const lip=u=>-.46*u+.19*sin(u*2)+.13*sin(u*6)+.04*cos(u*15)+.026*sin(u*37)
+  const crest=u=>h-.15*u+.047*sin(u*3)+.037*cos(u*8)
   const bank=surface(136,38,(s,v)=>{
-   const u=(s-.5)*w*2.35,y=v*(h+.6)-.6
+   const u=(s-.5)*w*2.35,y=v*(crest(u)+.6)-.6
    const shoulder=sat((Math.abs(u)/w-.4)*4)
    const ridgeEdge=peak((u/w-.74)*4)+peak((u/w+.63)*4)
    const folds=sin(u*4+y*.56)+.42*sin(9*u-y)+.32*cos(15*u+2*y)
@@ -205,47 +211,71 @@ export function createValley(parent,moss){
    const zFace=lip(u)+(.06*folds+.052*crack)*(1-v)+shoulder*(.72+.26*folds)
    const c=shale.clone().lerp(lichen,sat(v*5-4+.45*crack+shoulder*.38))
    c.multiplyScalar(.62+.25*folds+.13*crack+.34*shoulder)
-   const edge=1.47*ridgeEdge+.13*folds-1.1*sat((Math.abs(u)/w-.86)*5)*h
-   return [x+u,y+v*shoulder*edge+.046*sin(u*3)*v,z+zFace,u*.26,y*.26,c]
+   const edge=1.16*ridgeEdge+.32*folds+.16*crack-1.1*sat((Math.abs(u)/w-.86)*5)*h
+   return [x+u,y+v*shoulder*edge+.046*sin(u*3)*v,z+zFace,u*.34+folds*.056,y*.33+crack*.045,c]
   })
   add(bank,stone)
+  const lipEdge=bank.attributes.position
+  for(let i=5;i<132;i+=2){
+   const k=38*137+i
+   if(Math.abs(i-68)>31&&lipEdge.getY(k)>.35)
+    ivy.push([lipEdge.getX(k),lipEdge.getY(k),lipEdge.getZ(k)+.05])
+  }
   // The upper pool feeds the bend even when viewed from above.
   add(surface(52,10,(s,v)=>{
    const u=(s-.5)*w
-   return [x+u,h+.045+.036*sin(u*3),z+lip(u)-v*3.5,s,.76-v*.15]
+   return [x+u,crest(u)+.045,z+lip(u)-v*3.5,s,.07+v*.03]
   }),flow)
-  for(const [dx,scale,offset] of [[0,1,0],[-.22,.34,.16],[.16,.18,.24],[.46,.1,.05]]){
+  for(const [dx,scale,offset] of [[0,1,0],[-.32,.16,.19],[.12,.09,.24],[.435,.059,.082],[-.099,.05,.05]]){
    add(surface(58,28,(s,v)=>{
     const u=w*((s-.5)*scale*(1+v*.10)+dx)
     const d=v*v
-    return [x+u+.024*sin(u*6+v*4),h+.08+.04*sin(u*3)-(h-base+.15)*d,
+    return [x+u+.024*sin(u*6+v*4),crest(u)+.07-(crest(u)-base+.18)*d,
      z+lip(u)+offset+.15+.78*v-.16*exp(-v*16)+.05*sin(u*22),s,d]
    }),flow)
   }
   add(new T.PlaneGeometry(w*1.8,2.45),mist,x,base+.36,z+1.07)
   add(new T.PlaneGeometry(w*1.36,1.8),mist,x-.38,base+.42,z+1.56)
  }
- cascade(-7.05,-17.6,6.6,5.36,2.75)
- cascade(-5.1,-14.8,5.8,2.85,.19)
+ cascade(-7.95,-18.5,6.45,5.28,2.72)
+ cascade(-5.24,-14.9,5.48,2.79,.19)
 
  // A twisted, fluted cross section follows a parallel-transport frame.
  // Moss grows on upward facing bark, not as a separate tube.
  const bark=new T.MeshStandardMaterial({vertexColors:true,map:moss,bumpMap:moss,bumpScale:.18,roughness:.79,side:T.DoubleSide})
+ const sunTint=color('#ffb637').multiplyScalar(2.2)
  function root(points,r,start=1,end=.08){
   const path=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)))
   const n=r>.25?72:32,frames=path.computeFrenetFrames(n,false)
-  const len=path.getLength(),wood=color('#b68873'),green=color('#a7cb69')
-  const geo=surface(r>.25?40:14,n,(s,t)=>{
+  const len=path.getLength(),wood=color('#947572'),green=color('#98b266')
+  const geo=surface(r>.25?64:14,n,(s,t)=>{
    const i=Math.round(t*n),a=s*tau+t*3+.47*sin(t*9)
    const dir=frames.normals[i].clone().multiplyScalar(cos(a)).addScaledVector(frames.binormals[i],sin(a))
-   const flute=cos(a*7-t*22+sin(3*a))+.52*cos(a*13-t*33)
+   const grain=a-t*3.1+.14*sin(a*3+t*7)+.095*cos(t*13+a*2)
+   const flute=cos(grain*7)+.56*cos(grain*13)+.22*cos(grain*23)
    const radius=r*(start*(1-t)+end*t+.25*sin(PI*t))*(1+.11*flute+.08*cos(t*24+a*2))
    const p=path.getPointAt(t).addScaledVector(dir,radius)
    const c=wood.clone().lerp(green,sat((dir.y-.38)*2.6+.38*sin(t*35)+.24*flute))
-   c.multiplyScalar(.82+.24*flute+.22*dir.y)
-   return [p.x,p.y,p.z,s*2.35,t*len*.078,c]
+   const rim=peak((p.x-7.55)*.44)*sat((p.y-4)*.88)
+   c.multiplyScalar(.87+.34*flute+.32*dir.y)
+   c.add(sunTint.clone().multiplyScalar(rim*sat(.31+flute*.41+dir.y*.67)))
+   return [p.x,p.y,p.z,grain*1.13,t*len*.148,c]
   })
   add(geo,bark)
+  // Anchor moss curtains to the actual silhouette of the fluted wood.
+  if(r>.4){
+   const p=geo.attributes.position
+   for(let j=4;j<n-2;j+=2){
+    const axis=path.getPointAt(j/n)
+    let best=-Infinity,k=0
+    for(let i=0;i<64;i++){
+     const id=j*65+i,score=p.getZ(id)+p.getY(id)*(.42+.36*sin(j*.37))
+     if(score>best){best=score;k=id}
+    }
+    if(p.getY(k)>1&&p.getZ(k)>axis.z&&sin(j*.31+r*17)>.04)
+     ivy.push([p.getX(k),p.getY(k),p.getZ(k)+.04])
+   }
+  }
  }
  root([[14,-.45,-7],[11,3.9,-9],[8,5.4,-10],[4,4.1,-11],[1,2.6,-11],[-2,-.4,-10]],1.04,1.55,.53)
  root([[12,-.5,-7],[10,4,-9],[7,5.3,-10],[5,3.95,-10.2],[3,3.1,-9.7],[1,-.4,-9.1]],.65,1.5,.29)
@@ -268,25 +298,37 @@ export function createValley(parent,moss){
    for(let j=0;j<8;j++){
     const t=j/8,side=j%2?1:-1
     fronds.push([u+.074*sin(4*t+a)+.047*side,y-t*length,v+.07*t,
-     .106*(1-.59*t)*(.56+rand()),a+j*.4,side*(.33+rand()*.8),rand()])
+     .139*(1-.59*t)*(.56+rand()),a+j*.4,side*(.33+rand()*.8),rand()])
    }
   }
  }
  for(const p of [[2.41,3.93,-10.09],[3.4,4.34,-10.44],[5.31,4.85,-9.38],[7.36,5.83,-8.46],
    [8.08,5.93,-8.43],[9.56,4.56,-8.12],[-11.5,3.03,-7.21],[-10.6,2.48,-7.14],[-9.9,1.96,-7.22]])trailing(...p,16)
+ for(const p of ivy)trailing(...p,8)
  const leafGeo=new T.OctahedronGeometry(1,0)
  const leaves=new T.InstancedMesh(leafGeo,new T.MeshLambertMaterial({emissive:'#122315'}),fronds.length)
  fronds.forEach(([x,y,z,s,a,tilt,k],i)=>{
   dummy.position.set(x,y,z);dummy.rotation.set(.45,a,tilt)
-  dummy.scale.set(s*.34,s,s*.14);dummy.updateMatrix()
+  dummy.scale.set(s*.46,s,s*.16);dummy.updateMatrix()
   leaves.setMatrixAt(i,dummy.matrix)
-  leaves.setColorAt(i,color('#1c3934').lerp(color('#baca64'),k*k))
+  leaves.setColorAt(i,color('#24483a').lerp(color('#c3c957'),k**1.53))
  })
  valley.add(leaves)
+ // Broken retaining walls tie the gate into the hillside.
+ for(const side of [-1,1]){
+  const wall=new T.Group()
+  valley.add(wall);wall.position.set(6.35+side*2.22,0,-9);wall.rotation.y=side*.44-.13
+  for(let j=0;j<5;j++){
+   const h=3.77-j*.66+.18*cos(j*3),x=side*(j*.85+.425)
+   coping(wall,x,h*.5,0,.875,h,.84)
+   coping(wall,x,h,0,.89,.17,.98)
+   if(j%2===0)coping(wall,x,h*.5,.36,.35,h+.68,.57)
+  }
+ }
  const gate=arcade(1,4.8,4.35,4.05,-9.8,-.13)
  for(let i=0;i<13;i++){
   const a=(i+.5)*PI/13
-  const stone=add(ledge,masonry,6.35+1.72*cos(a),2.2+1.72*sin(a),-8.76+.216*cos(a))
+  const stone=add(ledge,masonry,6.35+1.72*cos(a),2.2+1.72*sin(a),-8.59+.216*cos(a))
   stone.rotation.order='YXZ';stone.rotation.set(0,-.13,a)
   stone.scale.set(.36,.392,.25)
  }
@@ -303,11 +345,13 @@ export function createValley(parent,moss){
  const rune=new T.MeshStandardMaterial({color:'#7effdf',emissive:'#279983',emissiveIntensity:1})
  for(const side of [-1,1]){
   const x=6.35+side*2.02,z=-8.55+side*.27
-  const pilaster=add(new T.BoxGeometry(.98,4.1,1.1),masonry,x,2,z)
+  const pilaster=add(new T.BoxGeometry(.91,4.1,.96),masonry,x,2,z-.09)
   pilaster.rotation.y=-.13
+  const plaque=add(new T.CylinderGeometry(.46,.48,.13,32),dark,x,2.85,z+.68)
+  plaque.rotation.x=PI/2
   const spiral=Array.from({length:51},(_,i)=>{
    const a=i*.26,r=.37*(1-i/54)
-   return new T.Vector3(x+r*cos(a),2.85+r*sin(a),z+.71)
+   return new T.Vector3(x+r*cos(a),2.85+r*sin(a),z+.773)
   })
   add(new T.TubeGeometry(new T.CatmullRomCurve3(spiral),60,.025,6),rune)
   root([[x,4.9,-10],[x+.32,3.8,z+.38],[x+side*.52,2.6,z+.4],[x+.23,.8,z+.75],[x-side*1.45,-.06,z+1.2]],.3,1.15)
@@ -324,12 +368,16 @@ export function createValley(parent,moss){
     gl_FragColor=vec4(1.,.67,.28,1.24*falloff*(1.-smoothstep(.36,.5,r)));
    }`
  })
- add(new T.PlaneGeometry(9,9),glow,7.3,6.12,-8)
+ add(new T.PlaneGeometry(8,8),glow,7.34,5.82,-7.7)
+ add(new T.PlaneGeometry(2.4,2.4),glow,7.34,5.82,-7.68)
  add(new T.PlaneGeometry(10,3.9),mist,-4.4,1.15,-12.4)
+ add(new T.PlaneGeometry(8,3.5),mist,-.58,2.69,-18.55)
+ add(new T.PlaneGeometry(8,4.6),mist,-9,3.34,-21)
+ add(new T.PlaneGeometry(7,5),mist,4.2,3.43,-15.3)
  // Clip only the scenic layer if the player orbits into a root or hillside.
  // Perspective depth stays relative to the focus as the player zooms.
  const clearance={value:0}
- for(const material of new Set(valley.children.map(o=>o.material))){
+ for(const material of new Set(valley.children.map(o=>o.material).filter(Boolean))){
   material.onBeforeCompile=shader=>{
    shader.uniforms.valleyNear=clearance
    shader.fragmentShader='uniform float valleyNear;\n'+shader.fragmentShader.replace(

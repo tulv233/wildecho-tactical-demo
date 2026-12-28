@@ -1,5 +1,8 @@
 import {seedRuins} from './fieldAbilities.js'
-export const courtBounds=(x,z)=>x>=3&&x<=19&&z>=-1&&z<=11
+// The watercourt is a broad playable basin. The inner ruin remains the tactical
+// focus, while the outer shelves give the player room to circle, scout and
+// approach the same encounter from a different direction.
+export const courtBounds=(x,z)=>x>=0&&x<=22&&z>=-3&&z<=14
 export const guards=[{x:11,z:3},{x:14,z:3},{x:9,z:2}]
 export const captive={x:12,z:1}
 export const spring={x:6,z:9}
@@ -25,7 +28,7 @@ export function springApproach(field,from){
 const bridge=[[13,1],[14,1],[14,2],[15,2],[15,3],[15,4]]
 export function prepareCourt(field,route){
  field.waterCourt=true
- for(let x=3;x<=19;x++){
+ for(let x=0;x<=22;x++){
   if(x<8)field.set(x,4,'river')
   if(x>=9&&x<=11)field.set(x,4,'water')
   if(x>13)field.set(x,4,'gap')

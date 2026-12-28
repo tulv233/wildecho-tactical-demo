@@ -1615,10 +1615,10 @@ function useCourt(enabled){
  sun.target.position.set(...(enabled?[10,0,6]:[0,0,0]));sun.target.updateMatrixWorld()
  const hemi=scene.children.find(o=>o.isHemisphereLight)
  hemi.color.set(enabled?'#c9e1ff':'#95c8c2');hemi.intensity=enabled?1.65:1.02
- controls.minDistance=enabled?3.3:8
- controls.maxDistance=enabled?23:48
+ controls.minDistance=enabled?4.5:8
+ controls.maxDistance=enabled?34:48
  controls.maxPolarAngle=enabled?1.455:Math.PI*.44
- if(enabled){controls.target.set(11,0,5);camera.position.set(14.5,10.5,17.5)}
+ if(enabled){controls.target.set(11,1.5,5.5);camera.position.set(18.5,13.5,25.5)}
 }
 sun.shadow.camera.left=-22;sun.shadow.camera.right=22;sun.shadow.camera.top=22;sun.shadow.camera.bottom=-22;sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.04
 const palette={water:'#3b96a2',ice:'#9ed9dc',fire:'#c84f2e',rock:'#78685d',vegetation:'#738f58',plank:'#80543b',vine:'#4f743f',river:'#246f78',gap:'#122327'}
