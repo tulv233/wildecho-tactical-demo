@@ -13,7 +13,7 @@ export function createPortraits(T, renderer) {
   const viewport=new T.Vector4(), scissor=new T.Vector4()
   let live=null, last=0
   function draw(c, canvas, animated, dt=0) {
-    const key=c.id+'-'+Math.min(5,c.level||1)
+    const key=c.id+'-'+Math.min(5,c.level||1)+(c.mark||'')
     if(!models.has(key)){
       const a=createCreatureAvatar(T,c,{scale:.98})
       for(const o of [a.userData.ring,a.userData.aura,a.userData.profileBadge])o.visible=false
@@ -48,7 +48,7 @@ export function createPortraits(T, renderer) {
     scene.remove(a)
   }
   function portrait(c) {
-    const key=c.id+'-'+Math.min(5,c.level||1)
+    const key=c.id+'-'+Math.min(5,c.level||1)+(c.mark||'')
     if(!pictures.has(key)){
       const canvas=document.createElement('canvas')
       canvas.width=canvas.height=112

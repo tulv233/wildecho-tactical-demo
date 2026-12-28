@@ -673,7 +673,7 @@ export function createTacticalBattle({
       heightAt,
       allowFall:s.element==='风' && (s.id==='cast' || s.id==='gustpull' || s.key==='gustpull')};
     const reaction=field.react(s.element,at(u),p,bridgeOnly?[]:living('enemy').map(point),previewOnly,options);
-    if(levelId==='final'&&reaction)connectDial(field,s.element,p,reaction,previewOnly);
+    if((levelId==='final'||field.waterCourt)&&reaction)connectDial(field,s.element,p,reaction,previewOnly);
     return reaction || {text:'',hits:[]};
   }
   // Resolve every potential hit against the same snapshot before modifying a

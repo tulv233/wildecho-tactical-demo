@@ -1,3 +1,4 @@
+import {habitats} from './habitats.js'
 import * as T from 'three'
 
 // Paint soil, trails and tree shade in a single world-space atlas. Detail is
@@ -32,6 +33,10 @@ export function createWoodland(parent,moss){
   ctx.save();ctx.translate(x,z);ctx.scale(rx,rz);ctx.globalAlpha=opacity
   wash(0,0,1.35,hex);ctx.restore()
  }
+ for(const h of habitats){
+  patch(h.x,h.z,10,9,'#294644',.88)
+  patch(h.x,h.z,5,5,h.hue,.58)
+ }
  const atlas=new T.CanvasTexture(map)
  atlas.colorSpace=T.SRGBColorSpace
  const ground=new T.MeshStandardMaterial({map:moss,roughness:.92,bumpMap:moss,bumpScale:.052})
@@ -53,7 +58,7 @@ export function createWoodland(parent,moss){
  }
 
  function populate(crown,foliage,wood,bark){
-  const clearings=[[-30,18],[43,-18],[-31,39],[-270,-208],[348,-208],[-275,302],[366,302],[-296,82],[414,120]]
+  const clearings=[...habitats.map(h=>[h.x,h.z]),[-30,18],[43,-18],[-31,39],[-270,-208],[348,-208],[-275,302],[366,302],[-296,82],[414,120]]
   const clusters=new Map(),dummy=new T.Object3D()
   const pixels=ctx.getImageData(0,0,map.width,map.height).data
   for(let i=0;i<1580;i++){

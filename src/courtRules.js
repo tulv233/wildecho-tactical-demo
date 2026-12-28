@@ -1,3 +1,4 @@
+import {seedHabitats,powerCrossing,habitats} from './habitats.js'
 import {seedRuins} from './fieldAbilities.js'
 // The watercourt is a broad playable basin. The inner ruin remains the tactical
 // focus, while the outer shelves give the player room to circle, scout and
@@ -86,6 +87,7 @@ export function prepareCourt(field,route){
  for(const [x,z] of [[-270,-208],[-250,-194],[-214,-169],[348,-208],[320,-190],[291,-169]])field.set(x,z,'gap')
  for(const [x,z] of [[-275,302],[-250,270],[-214,232]])field.set(x,z,'vine')
  for(const [x,z] of [[366,302],[334,272],[291,235],[214,174],[166,141]])field.set(x,z,'gap')
+ seedHabitats(field)
  seedRuins(field,route)
  if(route==='搬石架桥')field.set(8,4,'water')
 }
@@ -102,6 +104,7 @@ export function reconcileCourt(field,paths){
  for(let x=3;x<=19;x++)if(field.get(x,4)==='ford')paths.add('causeway')
 }
 export function connectDial(field,element,target,reaction,preview){
+ if(powerCrossing(field,element,target,reaction,preview))return true
  if(element!=='雷'||field.get(15,2)==='plank')return false
  if(![target,...(reaction.conduction||[])].some(p=>p.x===15&&p.z===2))return false
  reaction.cells??=[]
@@ -114,9 +117,9 @@ export function connectDial(field,element,target,reaction,preview){
 export function castInCourt(field,option,from,to,preview=false){
  const target={x:Math.round(to.x),z:Math.round(to.z)}
  if(!basinBounds(target.x,target.z)||Math.hypot(from.x-target.x,from.z-target.z)>7.5)return null
- const occupied=[...guards,captive]
+ const occupied=[...guards,captive,...habitats.filter(h=>!field.clearedNests?.has(h.id)).map(h=>field.nestPositions?.get(h.id)||h)]
  if(field.stray)occupied.push(field.stray)
- const reaction=field.react(option.type,from,target,[],preview,{occupied,inBounds:basinBounds,evolved:!!option.c.evolved,skillKey:option.move?.key})
+ const reaction=field.react(option.type,from,target,[],preview,{occupied,inBounds:basinBounds,push:option.c.bonuses?.push,coverCharges:option.c.bonuses?.coverCharges,evolved:!!option.c.evolved,skillKey:option.move?.key})
  // Aim a gust at the far bank to ride it. A gust carrying a flame
  // still resolves as a fire trail. Neither dry-ground steps nor occupied
  // landings may be used as free teleports.

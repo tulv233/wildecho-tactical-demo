@@ -77,6 +77,22 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   model.add(head);
   const body = hostile ? shapeSentry(THREE,creature,model,head,legs,eyes)
     : shapeCompanion(THREE,type,model,head,crown,{legs,eyes,ears,wings,tailParts});
+  // The local flower stays with the creature in portraits, the field and combat.
+  if(creature.markHue){
+    const petal=new THREE.SphereGeometry(1,9,6)
+    const pigment=new THREE.MeshStandardMaterial({color:creature.markHue,emissive:creature.markHue,emissiveIntensity:.46})
+    const blossom=new THREE.Group()
+    blossom.position.set(.38,.47,.38)
+    blossom.rotation.set(-.32,.39,.17)
+    for(let i=0;i<6;i++){
+      const a=i*Math.PI/3,part=new THREE.Mesh(petal,pigment)
+      part.scale.set(.074,.135,.043)
+      part.position.set(-.115*Math.sin(a),.115*Math.cos(a),0)
+      part.rotation.z=a;blossom.add(part)
+    }
+    const core=new THREE.Mesh(petal,new THREE.MeshBasicMaterial({color:'#fff6b5'}))
+    core.scale.setScalar(.081);core.position.z=.047;blossom.add(core);head.add(blossom)
+  }
   const glow = new THREE.MeshBasicMaterial({color:hostile?'#ff4255':profile.accent});
   const badge = new THREE.Mesh(new THREE.OctahedronGeometry(1),glow);
   badge.position.set(0,hostile?1.95:2.15,.27);

@@ -1,3 +1,4 @@
+import {plantGlades} from './bloom.js'
 import * as T from 'three'
 import { createWoodland } from './woodland.js'
 import { createValley } from './valley.js'
@@ -292,6 +293,7 @@ export function createCourt(world, high, steps) {
  route([[-214,232],[-243,260],[-275,302]],2.5)
  route([[291,-169],[321,-183],[348,-208]],2.4)
  route([[-214,-169],[-246,-186],[-270,-208]],2.5)
+ const updateBlooms=plantGlades(group)
  const updateValley=createValley(group,moss,woodland)
 
  // Three outer biomes are deliberately sparse, then framed by strong forms.
@@ -385,9 +387,13 @@ export function createCourt(world, high, steps) {
    vec2 p=wp.xz;
    float t=time*.7;
    float n=texture2D(moss,p*.43).r;
-  vec3 bank=texture2D(mask,(p+vec2(${(-COURT_MIN_X+.5).toFixed(1)},${(-COURT_MIN_Z+.5).toFixed(1)}))/vec2(${COURT_W.toFixed(1)},${COURT_H.toFixed(1)})).rgb;
+  vec4 bank=texture2D(mask,(p+vec2(${(-COURT_MIN_X+.5).toFixed(1)},${(-COURT_MIN_Z+.5).toFixed(1)}))/vec2(${COURT_W.toFixed(1)},${COURT_H.toFixed(1)}));
    float edge=max(bank.r,bank.g)+.22*min(bank.r,bank.g)+n*.45;
-   if(bank.b>.47){gl_FragColor=vec4(vec3(.011,.026,.034)*(.1+n*4.+(1.-bank.b)*3.),1.);}
+   if(bank.a>.41 && bank.a+n*.39>.50){
+    float coal=texture2D(moss,p*.62+vec2(.08,-.17)*t).r;
+    float glow=smoothstep(.12,.35,coal+n*.38)*bank.a;
+    gl_FragColor=vec4(mix(vec3(.045,.012,.007),vec3(.86,.13,.012),glow),1.);
+   }else if(bank.b>.47){gl_FragColor=vec4(vec3(.011,.026,.034)*(.1+n*4.+(1.-bank.b)*3.),1.);}
    else{
     if(edge<.51)discard;
     vec3 look=normalize(cameraPosition-wp);
@@ -443,16 +449,36 @@ export function createCourt(world, high, steps) {
  blades.setAttribute('position',new T.Float32BufferAttribute(grass,3));blades.setAttribute('color',new T.Float32BufferAttribute(bladeColors,3));blades.computeVertexNormals()
  const straw=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
  const patch=new T.Group();group.add(patch)
+ // Anchor each tuft at its own world-space base, then turn the plume
+ // towards the eye. Scorched soil still marks the live footprint from above.
  const flame=new T.ShaderMaterial({
-  uniforms:pool.uniforms,transparent:true,depthWrite:false,side:T.DoubleSide,
-  vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
-  fragmentShader:`varying vec2 v;uniform sampler2D moss;uniform float time;
+  uniforms:pool.uniforms,transparent:true,depthWrite:false,
+  vertexShader:`varying vec2 v;varying float phase;uniform float time;
    void main(){
-    float h=1.-v.y, n=texture2D(moss,v*vec2(.7,.5)-vec2(0.,time*.84)).r;
-    float a=h*.93+n*.95-abs(v.x-.5)*1.21;
-    gl_FragColor=vec4(1.,clamp(a*a,.12,.95),.09,smoothstep(.35,.65,a)*h*1.55);
+    vec4 base=instanceMatrix[3];
+    phase=fract(sin(dot(base.xz,vec2(54.73,13.15)))*187.27)*6.28;
+    v=uv;
+    vec4 eye=modelViewMatrix*base;
+    float rise=.83+.25*sin(phase)+.12*sin(phase*2.+time*5.);
+    eye.xy+=vec2((uv.x-.5)*1.14,(uv.y-.09)*rise*1.58);
+    gl_Position=projectionMatrix*eye;
+   }`,
+  fragmentShader:`varying vec2 v;varying float phase;uniform sampler2D moss;uniform float time;
+   void main(){
+    float y=v.y,t=time*3.9+phase;
+    float x=v.x-.5+.06*sin(t-y*9.)*y-.105*y*y;
+    vec2 uv=vec2(x*.64+phase,y*.51-time*.53);
+    float noise=texture2D(moss,uv).r+texture2D(moss,uv*1.81+time*.09).g*.49;
+    float heat=.68-y*.96-abs(x)*1.62+(noise-.23)*.89+.073*sin(x*24.+t-9.*y);
+    float alpha=smoothstep(-.09,.075,heat)*smoothstep(.0,.14,y);
+    vec3 col=mix(vec3(1.,.18,.04),vec3(1.,.74,.085),smoothstep(.01,.41,heat));
+    col=mix(col,vec3(1.,1.,.75),smoothstep(.38,.70,heat));
+    float spark=fract(time*.82+phase);
+    float ember=(1.-smoothstep(.004,.038,length(vec2(x+.14*sin(phase+spark*4.),(y-spark)*.72))))*(1.-spark);
+    float haze=.27*exp(-dot(vec2(x,y-.28),vec2(x,y-.28))*14.);
+    gl_FragColor=vec4(col+ember*vec3(.5,1.,.6),min(.97,alpha*.86+haze+ember)*smoothstep(.0,.07,y)*(1.-smoothstep(.83,1.,y)));
    }`})
- const fire=new T.PlaneGeometry(1.12,1.18)
+ const fire=new T.PlaneGeometry(1.2,2.6)
  let rolling=null
  const rollingStone=mesh(rubble,rock,0,0,0)
  rollingStone.castShadow=true
@@ -558,7 +584,13 @@ export function createCourt(world, high, steps) {
    if(t==='plank')for(let i=0;i<4;i++)boards.push([x,.105,z+(i-1.5)*.24,i*.008])
    if(t==='vine'){const o=vines.clone();o.position.set(x,y,z);patch.add(o)}
    if(t==='vegetation')mesh(blades,straw,x,y,z,patch)
-   if(t==='fire')for(let i=0;i<3;i++)flames.push([x,y+.57,z,i*1.047])
+   if(t==='fire'){
+    data[((z-COURT_MIN_Z)*COURT_W+x-COURT_MIN_X)*4+3]=255
+    for(let i=0;i<3;i++){
+     const a=i*2.094+x*7.28+z*3.41
+     flames.push([x+.31*Math.cos(a),y+.09,z+.31*Math.sin(a),0])
+    }
+   }
   }
   batch(plank,bark,boards);batch(fire,flame,flames)
   mask.needsUpdate=true
@@ -586,7 +618,7 @@ export function createCourt(world, high, steps) {
    group.visible=value;high.material=value?step:original
    steps.children.forEach((o,i)=>o.material=value?step:stepOriginal[i])
   },update(time,focusDistance=0){
-   pool.uniforms.time.value=time;updateValley(time,focusDistance);updateRoll(time)
+   pool.uniforms.time.value=time;updateBlooms(time);updateValley(time,focusDistance);updateRoll(time)
    pollen.position.set(.22*Math.sin(time*.28),.18*Math.cos(time*.43),.16*Math.sin(time*.57))
   }}
 }
