@@ -37,10 +37,10 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(
 import {abilities,spendAbility,hearths} from './src/fieldAbilities.js'
 import {createPortraits} from './src/portraits.js'
 const {portrait,animate:animatePortrait}=createPortraits(THREE,renderer)
-// The basin is deliberately readable as one place.  Let the exploration
-// camera pull back far enough to show the outer shelves without changing the
-// close tactical framing used during a fight.
-const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=78;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
+// The basin is deliberately readable as one place. Let the exploration
+// camera pull back far enough to show the outer shelves of the 112x100 basin
+// without changing the close tactical framing used during a fight.
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=112;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
 scene.add(new THREE.HemisphereLight('#95c8c2','#102b30',1.02));
 // A restrained green fill keeps the stone faces readable in the forest shade.
 // The PDF palette relies on cool reflected light, so this is a broad lift
@@ -642,7 +642,7 @@ $('survey').onclick=()=>{
 }
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.8 · 沉眠水庭</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.9 · 扩展水庭</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -1757,7 +1757,7 @@ function frameCamera(battle){
   // the pre-court origin bearing and guarantees the first view looks into the
   // river valley instead of at the dark outer fog.
   const angle=(!battle&&!fieldCast&&!surveying)?.62:Math.atan2(prior.x,prior.z)
-  const d=t?Math.max(surveying&&!battle&&!fieldCast?42:16.5,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(15.4,Math.max(11.2,7.2*innerHeight/innerWidth)):20.5
+  const d=t?Math.max(surveying&&!battle&&!fieldCast?64:18,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(20.5,Math.max(14.8,8.5*innerHeight/innerWidth)):32
   if(t){
    center.set(11,0,5)
    if(battle){
@@ -2274,7 +2274,7 @@ function animate(now=performance.now()){
   // Wildlife can roam the newly enlarged basin instead of snapping back to
   // the old core rectangle. The bounds intentionally leave a small rim so
   // the outer silhouettes remain a destination rather than a hard wall.
-  updateWildlife(wildActors,elapsed,dt,{minX:-28,maxX:55,minZ:-32,maxZ:43})
+  updateWildlife(wildActors,elapsed,dt,{minX:-42,maxX:69,minZ:-44,maxZ:55})
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){
    court.update(elapsed,camera.position.distanceTo(controls.target))

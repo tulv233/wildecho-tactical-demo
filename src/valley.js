@@ -59,9 +59,12 @@ export function createValley(parent,moss){
   })
   add(g,stone)
  }
- ridge(30,15,8,320)
- ridge(18,7.8,5.5,384)
- ridge(11.6,1.68,3.2,320)
+ // Keep the scenic basin in step with the enlarged 112x100 court. The old
+ // 30-unit ring made the playable floor feel like a tiny enclosed garden even
+ // after the collision bounds were expanded.
+ ridge(43,18,10,360)
+ ridge(26,9.2,6.5,384)
+ ridge(13.5,1.9,3.8,320)
 
  // Wind-torn boughs share one geometry across the whole forest.
  // Reuse a single forked needle silhouette on every branch. Alpha testing
@@ -111,8 +114,8 @@ export function createValley(parent,moss){
   return g
  }
  const trees=[]
- for(let i=0;i<205;i++){
-  const a=rand()*tau,r=15+rand()*15,x=r*sin(a),z=-r*cos(a)
+ for(let i=0;i<245;i++){
+  const a=rand()*tau,r=22+rand()*20,x=r*sin(a),z=-r*cos(a)
   if(z<0&&x>-11&&x<7&&r<23)continue
   trees.push([x,z,4+rand()*8,r>23?3:0])
  }

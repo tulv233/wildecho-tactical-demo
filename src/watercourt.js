@@ -7,7 +7,7 @@ export function createCourt(world, high, steps) {
  // The basin is intentionally wider than the ruin approach.  The core
  // encounter still lives around x=8..22 / z=-3..14, while these shelves give
  // the player a genuine scouting loop before committing to the fight.
- const COURT_MIN_X=-28, COURT_MIN_Z=-32, COURT_W=84, COURT_H=76
+ const COURT_MIN_X=-42, COURT_MIN_Z=-44, COURT_W=112, COURT_H=100
  const tex=name=>{
   const t=new T.TextureLoader().load(new URL('../assets/'+name+'.webp',import.meta.url).href)
   t.colorSpace=T.SRGBColorSpace;t.anisotropy=8
@@ -37,7 +37,7 @@ export function createCourt(world, high, steps) {
   return m
  }
  const rock=stone('#87a3c7',.32,true),ground=stone('#b2c7e8'),step=stone('#92adbd',.36)
- const floor=mesh(new T.PlaneGeometry(96,84,384,336),ground,14,-.02,6)
+ const floor=mesh(new T.PlaneGeometry(128,116,512,464),ground,14,-.02,6)
  const positions=floor.geometry.attributes.position
  for(let i=0;i<positions.count;i++)positions.setZ(i,(rand()-.5)*.037)
  floor.geometry.computeVertexNormals();floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
@@ -174,6 +174,17 @@ export function createCourt(world, high, steps) {
  ruinedPillar(1.5,40.1,1.18)
  reedFence(30.7,39.2,1.55)
  cairn(51.4,38.2,1.28)
+ // Far shelves stay sparse so the enlarged basin reads as a place with depth,
+ // instead of a wall of repeated low-poly props.
+ cairn(-38.2,-39.2,1.72)
+ ruinedPillar(64.2,-37.5,1.55)
+ reedFence(16.5,-40.2,1.8)
+ ruinedPillar(-38.5,8.5,1.38)
+ reedFence(66.1,16.6,1.75)
+ cairn(-37.8,49.1,1.58)
+ ruinedPillar(15.5,52.1,1.42)
+ reedFence(55.8,49.2,1.8)
+ cairn(65.2,49.5,1.42)
 
  // Distinct outer shelves keep the new space legible at the normal camera
  // height. Broad moss stains and taller fern clusters mark the water's three
@@ -190,6 +201,10 @@ export function createCourt(world, high, steps) {
  shelfPatch(46,-23,7.2,4.8,'#274f4b',.28)
  shelfPatch(-23,36,6.8,4.9,'#315647',.28)
  shelfPatch(45,35,7.1,5.2,'#3c5547',.24)
+ shelfPatch(-36,-37,8.4,5.8,'#254b4d',.22)
+ shelfPatch(61,-35,8.1,5.4,'#315647',.22)
+ shelfPatch(-36,47,8.8,6.6,'#315647',.22)
+ shelfPatch(58,47,9.4,6.7,'#3c5547',.2)
  for(const [x,z,s] of [
   [-18,8,1.35],[-15,6,1.1],[-9,12,1.22],[-6,8,.9],
   [25,-11,1.18],[29,-14,.9],[35,-9,1.28],[34,-4,.82],
@@ -243,7 +258,7 @@ export function createCourt(world, high, steps) {
    vec2 p=wp.xz;
    float t=time*.7;
    float n=texture2D(moss,p*.43).r;
-  vec3 bank=texture2D(mask,(p+vec2(28.5,32.5))/vec2(84.,76.)).rgb;
+  vec3 bank=texture2D(mask,(p+vec2(42.5,44.5))/vec2(112.,100.)).rgb;
    float edge=max(bank.r,bank.g)+.22*min(bank.r,bank.g)+n*.45;
    if(bank.b>.47){gl_FragColor=vec4(vec3(.011,.026,.034)*(.1+n*4.+(1.-bank.b)*3.),1.);}
    else{
@@ -273,7 +288,7 @@ export function createCourt(world, high, steps) {
    }
    #include <colorspace_fragment>
   }`})
- const water=mesh(new T.PlaneGeometry(84,76),pool,14,.045,6)
+ const water=mesh(new T.PlaneGeometry(112,100),pool,14,.045,6)
  water.rotation.x=-Math.PI/2
  const bark=stone('#a1715a',.5),thorn=new T.ConeGeometry(.046,.22,8)
  const vines=new T.Group()
