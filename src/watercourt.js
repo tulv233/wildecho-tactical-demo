@@ -138,10 +138,23 @@ export function createCourt(world, high, steps) {
  // cutouts when the player circles the clearing.
  const trunk=new T.CylinderGeometry(.34,.6,1,7)
  const crown=new T.ConeGeometry(1,1,7,2)
- for(const [x,z,s] of []){
+ // The trees are deliberately placed in two depth bands. The previous empty
+ // list left the painted-looking horizon without any vertical rhythm, while
+ // these low-poly silhouettes now frame the water court and make the root
+ // arches read as part of a living forest. They stay behind the playable
+ // clearing and never participate in collision or tactical terrain.
+ const farTrees=[
+  [-8,-9,1.28],[-3,-10,1.52],[2,-11,1.16],[7,-10,1.38],
+  [11,-12,1.72],[20,-10,1.42],[26,-9,1.76],[30,-12,1.22],
+  [-10,-5.8,.92],[30,-5.3,1.04]
+ ]
+ for(const [x,z,s] of farTrees){
   add(trunk,barkFar,x,1.65*s,z,s*.58,3.3*s,s*.58)
-  add(crown,leafFar,x,3.45*s,z,s*1.62,s*2.45,s*1.62)
-  add(crown,leafLight,x+.38*s,4.7*s,z+.22*s,s*1.08,s*1.7,s*1.08)
+  add(crown,leafFar,x,3.45*s,z,s*1.62,s*2.45,s*1.62,rand()*Math.PI)
+  add(crown,leafLight,x+.38*s,4.7*s,z+.22*s,s*1.08,s*1.7,s*1.08,rand()*Math.PI)
+  // A small third crown breaks the cone silhouette and catches the cool
+  // horizon light without becoming a detailed, distracting foreground prop.
+  add(crown,leafFar,x-.28*s,5.45*s,z+.08*s,s*.72,s*1.1,s*.72,rand()*Math.PI)
  }
  // A ruin gate with a real lintel and inset door replaces the old distant
  // painted arch. The opening is intentionally dark so the captive landmark

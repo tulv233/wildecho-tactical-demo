@@ -89,8 +89,9 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   ring.position.y=.04;
   root.add(ring);
   // Leave the face and silhouette unobstructed during evolution.
+  const auraColor=hostile?'#ff4255':(style.ring || TYPE_COLOR[type] || profile.accent || color);
   const aura = new THREE.Mesh(new THREE.RingGeometry(.72*scale,.91*scale,24),
-    new THREE.MeshBasicMaterial({color:'#5fd6cc',transparent:true,opacity:.10,depthWrite:false}));
+    new THREE.MeshBasicMaterial({color:auraColor,transparent:true,opacity:.10,depthWrite:false}));
   aura.rotation.x=-Math.PI/2;
   aura.position.y=.03;
   aura.visible=false;
@@ -120,7 +121,7 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
   }
   // A very soft ground bloom makes the feet sit in the scene's cool mist and
   // helps the warm elemental colours separate from the forest floor.
-  const groundGlow = new THREE.Mesh(new THREE.CircleGeometry(.82*scale,24),new THREE.MeshBasicMaterial({color:style.ring || color,transparent:true,opacity:.045,depthWrite:false,side:THREE.DoubleSide}));
+  const groundGlow = new THREE.Mesh(new THREE.CircleGeometry(.82*scale,24),new THREE.MeshBasicMaterial({color:auraColor,transparent:true,opacity:.045,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending}));
   groundGlow.rotation.x=-Math.PI/2;groundGlow.position.y=.035;root.add(groundGlow);
   const hp = creature.hp ?? creature.baseHp ?? 100;
   root.userData = {
@@ -258,18 +259,21 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   badge.position.y = badge.userData.baseY + (u.evolutionStage>1 ? .3 : 0) + wave*.055;
   badge.rotation.y += dt*1.5;
   if (aura.visible) {
-    aura.material.opacity = .08 + (u.evolutionStage===3 ? .05 : .025) * (wave+1);
+    aura.material.opacity = .055 + (u.evolutionStage===3 ? .06 : .03) * (wave+1) + cast*.15;
+    aura.scale.setScalar((u.evolutionStage===3?1.1:1) + cast*.24 + strike*.11);
   }
   if (fxMeshes?.length) {
     const fxPulse=.64+.36*Math.sin(u.bob*1.45);
     fxMeshes.forEach((m,i)=>{
       const phase=(m.userData.phase||0)+u.bob*.08;
-      const radius=.72+i*.045;
+      const element=u.type;
+      const radius=(element==='火'?.61:element==='水'?.68:element==='雷'?.74:element==='冰'?.72:.72)+i*.045;
       m.position.x=Math.cos(phase)*radius;
       m.position.z=Math.sin(phase)*radius;
-      m.position.y=m.userData.baseY+Math.sin(u.bob*1.9+phase)*.12;
+      m.position.y=m.userData.baseY+Math.sin(u.bob*1.9+phase)*.12 + cast*(.1+i*.025);
       m.rotation.x+=dt*(1.5+i*.25);m.rotation.y+=dt*(1.9+i*.18);
-      m.scale.setScalar(.72+fxPulse*.3);
+      const flare=cast*(element==='雷'?1.1:element==='火'?1.35:.82)+strike*.4;
+      m.scale.setScalar(.62+fxPulse*.28+flare);
       if (m.material?.emissiveIntensity!=null) m.material.emissiveIntensity=.56+fxPulse*.48;
     });
   }

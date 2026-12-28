@@ -36,6 +36,8 @@ export function dress(model){
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         roughnessFactor=mix(.84,.31,vCoat.y);
       `)
+      .replace('float metalnessFactor = metalness;',`float metalnessFactor = metalness;
+        metalnessFactor=max(metalnessFactor,smoothstep(.84,.99,vCoat.y)*.36);`)
       .replace('#include <opaque_fragment>',`
         // Vary the grain in joint space so it follows the body in motion.
         // Fade sub-pixel strands as the camera rises for the tactical view.
@@ -50,9 +52,11 @@ export function dress(model){
           outgoingLight*=1.+.33*facet;
         }
         float edge=1.-abs(dot(normal,normalize(vViewPosition)));
-        float rim=edge*edge*(.27+.73*smoothstep(-.75,.75,normal.y));
+        float rim=edge*edge*(.24+.76*smoothstep(-.75,.75,normal.y));
         vec3 shine=sqrt(max(diffuseColor.rgb,vec3(0.)));
-        outgoingLight+=rim*(shine*.32+vec3(.12,.095,.08))*(.64+vCoat.y);
+        outgoingLight+=rim*(shine*.36+vec3(.12,.095,.08))*(.58+vCoat.y);
+        float metalEdge=smoothstep(.78,.99,vCoat.y)*edge*edge;
+        outgoingLight+=metalEdge*vec3(.22,.13,.06)*(1.+.6*sin(beat+vHair.x*7.));
         float shimmer=.77+.21*sin(beat+vHair.z*6.+vHair.y*4.);
         outgoingLight+=vCoat.z*(diffuseColor.rgb+.09*shine)*(shimmer+charge*2.3);
         outgoingLight+=charge*rim*shine*.73+hit*vec3(1.55,.59,.28);
