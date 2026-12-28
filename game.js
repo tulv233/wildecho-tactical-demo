@@ -549,7 +549,7 @@ for(const a of [rootGateActor,runeDialActor,boulderActor,overlookActor])a.visibl
 // so scouting the perimeter changes the rescue approach without replacing the
 // core encounter.
 function outerLandmark(x,z,kind,label,color){
- const g=new THREE.Group();g.position.set(x,.04,z);g.userData={id:'outer-landmark',outerKind:kind,label};
+ const g=new THREE.Group();g.position.set(x,.04,z);g.userData={id:'outer-landmark',outerKind:kind,label,baseLabel:label};
  const base=new THREE.Mesh(new THREE.CylinderGeometry(.72,.9,.22,8),mat('#263f3c'));base.castShadow=true;base.receiveShadow=true;g.add(base);
  const stem=new THREE.Mesh(new THREE.CylinderGeometry(.12,.2,1.28,7),mat(kind==='wetland'?'#466e63':kind==='windcut'?'#597e72':'#6a6656'));stem.position.y=.72;stem.castShadow=true;g.add(stem);
  const ring=new THREE.Mesh(new THREE.TorusGeometry(.48,.045,6,20),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.55,roughness:.36}));ring.rotation.x=Math.PI/2;ring.position.y=1.28;g.add(ring);
@@ -810,7 +810,7 @@ function enter(index,continuous=false,party=null){
  }
  player.position.y=heightAt(player.position.x,player.position.z)
  rootGateActor.visible=index===5; runeDialActor.visible=index===5; boulderActor.visible=index===5; overlookActor.visible=index===5
- for(const a of outerLandmarks)a.visible=index===5
+ for(const a of outerLandmarks){a.visible=index===5;a.userData.label=a.userData.baseLabel;a.userData.halo.material.opacity=.18}
  if(index===5){
   // Keep the three landmarks in the same space as the rescue approach. Their
   // state is reset with the field so a replay is always readable and fair.
@@ -1060,7 +1060,8 @@ function useFlagshipLandmark(actor){
   if(!activateAbility(option))return
   state.levelPaths.add(spec[1]);state.routeResonance=option.c.id
   state.fieldMilestones??=new Set();state.fieldMilestones.add(spec[1]);
-  actor.userData.label='已回应 · '+actor.userData.label.split(' · ')[0]
+  actor.userData.label='已回应 · '+actor.userData.baseLabel.split(' · ')[0]
+  actor.userData.halo.material.opacity=.07
   spawnRecruitEffect(actor,option.c.color);syncTerrain();updateHUD();showToast(spec[2],true);sound(420,1120,.24)
   return
  }
@@ -2195,7 +2196,11 @@ function updateExplore(dt){
     const speed=state.currentLevel===5&&['water','fire'].includes(state.elementTerrain.get(player.position.x,player.position.z))?3.6:5
     let px=player.position.x+dx*speed*dt,pz=player.position.z+dz*speed*dt
     const terrain=state.elementTerrain
-    const canStep=(x,z)=>x>-32&&x<52&&z>-29&&z<40&&canTraverse(terrain,x,z)&&(state.currentLevel!==5||courtBounds(Math.round(x),Math.round(z)))
+    // The flagship basin uses the same perimeter as the court path and the
+    // wildlife roam.  Keeping a second, smaller rectangle here made the new
+    // shelves look reachable while silently stopping the ranger at the old
+    // edge.  Other chapters retain their compact legacy guard.
+    const canStep=(x,z)=>(state.currentLevel===5?courtBounds(Math.round(x),Math.round(z)):(x>-32&&x<52&&z>-29&&z<40))&&canTraverse(terrain,x,z)
     // Slide along a blocked bank. The camera follows only the actual displacement.
     if(!canStep(px,pz)){
      const xFree=canStep(px,player.position.z),zFree=canStep(player.position.x,pz)
