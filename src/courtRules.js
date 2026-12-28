@@ -2,9 +2,12 @@ import {seedRuins} from './fieldAbilities.js'
 // The watercourt is a broad playable basin. The inner ruin remains the tactical
 // focus, while the outer shelves give the player room to circle, scout and
 // approach the same encounter from a different direction. Keep this inside
-// the 64x56 world mask used by the water shader so every reachable cell still
+// the 84x76 world mask used by the water shader so every reachable cell still
 // has a visible terrain state.
-export const courtBounds=(x,z)=>x>=-20&&x<=43&&z>=-22&&z<=33
+// Exploration boundary for the broad watercourt. The central ruin approach
+// remains governed by approachBounds below, so this larger perimeter adds
+// scouting space without bypassing the sentry puzzle.
+export const courtBounds=(x,z)=>x>=-28&&x<=55&&z>=-32&&z<=43
 // Route hints around the captive deliberately stay inside the original ruin
 // approach. The expanded shelves remain fully walkable for manual exploration,
 // while a click-to-route cannot silently bypass the sentry line from beyond
