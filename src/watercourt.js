@@ -26,14 +26,17 @@ export function createCourt(world, high, steps) {
  const scenicMat=(color,roughness=1,emissive='#000000',emissiveIntensity=0)=>new T.MeshStandardMaterial({color,roughness,flatShading:false,emissive,emissiveIntensity,bumpMap:moss,bumpScale:.045})
  const cliffMat=scenicMat('#56736c',.96,'#1b302c',.12)
  const cliffMoss=scenicMat('#779b78',.98,'#1c3329',.08)
- const barkFar=scenicMat('#59634d',1,'#1d2a23',.14)
+ // Roots are a foreground landmark in the PDF composition. A slightly lifted
+ // olive bark and restrained green bounce keep them readable under the canopy
+ // without turning them into a glowing prop.
+ const barkFar=scenicMat('#6b765b',.98,'#2b3d2a',.24)
  const leafFar=scenicMat('#2d6654',.94,'#12352d',.2)
  const leafLight=scenicMat('#4d8967',.9,'#1a3d2b',.16)
  const waterFar=new T.MeshStandardMaterial({color:'#69c8c9',roughness:.16,metalness:.08,transparent:true,opacity:.64,depthWrite:false,emissive:'#0d4e58',emissiveIntensity:.18})
  const ruinFar=scenicMat('#778c80',.9,'#172822',.08)
  const ruinDark=scenicMat('#34463f',.98,'#10241f',.2)
- const rootKnotMat=scenicMat('#5d6047',.98,'#1a2a22',.16)
- const rootMossMat=scenicMat('#78936a',.94,'#1d3b2b',.1)
+ const rootKnotMat=scenicMat('#747653',.98,'#293822',.22)
+ const rootMossMat=scenicMat('#8aa477',.92,'#274b31',.16)
  const waterfallClock={value:0}
  const add=(g,m,x,y,z,sx=1,sy=1,sz=1,rot=0)=>{
   const o=new T.Mesh(g,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.y=rot;o.castShadow=true;o.receiveShadow=true;horizon.add(o);return o
