@@ -4,13 +4,28 @@ import * as T from '../vendor/three.module.js'
 import {createTacticalBattle} from '../src/battle3d.js'
 import {createField} from '../src/elements.js'
 import {openSpring,spring,springExit,springApproach,prepareCourt,castInCourt,reconcileCourt,courtPath,captive,guardedAt,guards,flankFormation,courtBounds} from '../src/courtRules.js'
+import {openFlagshipRoute,flagshipRoutes} from '../src/flagshipRoutes.js'
 const fresh=()=>{const field=createField();prepareCourt(field);return field}
 const cast=(field,type,x,z,preview=false,from={x:11,z:6})=>castInCourt(field,{type,c:{}},from,{x,z},preview)
 test('The watercourt perimeter leaves a full outer scouting basin',()=>{
- assert.equal(courtBounds(-126,-108),true)
- assert.equal(courtBounds(173,151),true)
- assert.equal(courtBounds(-127,-108),false)
- assert.equal(courtBounds(173,152),false)
+ assert.equal(courtBounds(-220,-180),true)
+ assert.equal(courtBounds(300,250),true)
+ assert.equal(courtBounds(-221,-180),false)
+ assert.equal(courtBounds(300,251),false)
+})
+test('Far landmark routes alter the shared exploration and battle field',()=>{
+ const f=createField()
+ f.set(-56,-55,'gap');f.set(88,-48,'gap');f.set(-68,96,'vine')
+ assert.equal(f.walk(-56,-55),false)
+ openFlagshipRoute(f,'moonwell')
+ assert.equal(f.get(-56,-55),'water');assert.equal(f.walk(-56,-55),true)
+ assert.ok(flagshipRoutes.moonwell.length>40)
+ openFlagshipRoute(f,'stormlens')
+ assert.equal(f.get(88,-48),'plank');assert.equal(f.walk(88,-48),true)
+ openFlagshipRoute(f,'rootarchive')
+ assert.equal(f.get(-68,96),'fire');assert.equal(f.walk(-68,96),true)
+ f.tick().tick().tick()
+ assert.equal(f.get(-68,96),'')
 })
 test('The unaltered court has no unguarded path to Moonhare',()=>{
  assert.equal(courtPath(fresh(),{x:11,z:9},captive,true,true),null)
