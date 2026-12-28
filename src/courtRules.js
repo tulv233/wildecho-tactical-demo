@@ -85,6 +85,7 @@ export function prepareCourt(field,route){
  // player without that partner can still choose a slower outer detour.
  for(const [x,z] of [[-270,-208],[-250,-194],[-214,-169],[348,-208],[320,-190],[291,-169]])field.set(x,z,'gap')
  for(const [x,z] of [[-275,302],[-250,270],[-214,232]])field.set(x,z,'vine')
+ for(const [x,z] of [[366,302],[334,272],[291,235],[214,174],[166,141]])field.set(x,z,'gap')
  seedRuins(field,route)
  if(route==='搬石架桥')field.set(8,4,'water')
 }
@@ -170,32 +171,54 @@ export function courtPath(field,from,to,guarded=true,near=false){
  const start={x:Math.round(from.x),z:Math.round(from.z)}
  const dest={x:Math.round(to.x),z:Math.round(to.z)}
  const protectedApproach=guarded===true && (dest.x===captive.x&&dest.z===captive.z || near&&Math.hypot(dest.x-captive.x,dest.z-captive.z)<=1.5)
- // A core rescue query should never flood the whole outer basin when a guard
- // line makes the destination unreachable. Keep enough slack for a genuine
- // detour, while preventing a failed near-core route from scanning hundreds
- // of thousands of empty horizon cells.
- const searchRadius=Math.abs(dest.x-start.x)+Math.abs(dest.z-start.z)+96
- // Keep one parent pointer per visited cell. The old implementation copied
- // the complete path into every queue entry, which became quadratic once the
- // basin grew to a true valley. Reconstruct only the winning route.
- const todo=[{...start,prev:-1}],seen=new Set([start.x+','+start.z])
- const pathAt=index=>{
-  const path=[]
-  for(let i=index;i>=0&&todo[i].prev!==-1;i=todo[i].prev)path.push({x:todo[i].x,z:todo[i].z})
-  return path.reverse()
+ if(!basinBounds(dest.x,dest.z)||(!near&&(!field.walk(dest.x,dest.z)||field.get(dest.x,dest.z)==='fire')))return null
+ const blocked=(x,z)=>!field.walk(x,z)||field.get(x,z)==='fire'||
+  (guarded==='retreat'?guards.some(g=>g.x===x&&g.z===z):guarded&&guardedAt(field,x,z))
+ const directions=[[0,-1],[-1,0],[1,0],[0,1]]
+ if(!near&&blocked(dest.x,dest.z))return null
+ if(Math.abs(start.x-dest.x)+Math.abs(start.z-dest.z)>1&&
+    directions.every(([u,v])=>blocked(dest.x+u,dest.z+v)))return null
+ // Manhattan A* with a straight-line tie break keeps a survey hover local
+ // even when the destination is on the opposite bank of the basin.
+ const dx=dest.x-start.x,dz=dest.z-start.z,radius=Math.abs(dx)+Math.abs(dz)+96
+ const heap=[],best=new Map()
+ const less=(a,b)=>a.f<b.f||a.f===b.f&&(a.cross<b.cross||a.cross===b.cross&&a.g>b.g)
+ function push(x,z,g,parent){
+  const node={x,z,g,parent,f:g+Math.abs(dest.x-x)+Math.abs(dest.z-z),cross:Math.abs((x-start.x)*dz-(z-start.z)*dx)}
+  let i=heap.length
+  while(i&&less(node,heap[(i-1)>>1])){heap[i]=heap[(i-1)>>1];i=(i-1)>>1}
+  heap[i]=node
+  best.set(x+','+z,g)
  }
- for(let cursor=0;cursor<todo.length;cursor++){
-  const {x,z}=todo[cursor]
-  if(Math.abs(dest.x-x)+Math.abs(dest.z-z)<=(near?1:0))return pathAt(cursor)
-  for(const [dx,dz] of [[0,-1],[-1,0],[1,0],[0,1]]){
-   const next={x:x+dx,z:z+dz},id=next.x+','+next.z
-   if(Math.abs(next.x-start.x)+Math.abs(next.z-start.z)>searchRadius||!basinBounds(next.x,next.z)||protectedApproach&&!approachBounds(next.x,next.z)||seen.has(id))continue
-   seen.add(id)
-   if(!field.walk(next.x,next.z)||field.get(next.x,next.z)==='fire')continue
-   if(guarded==='retreat'?guards.some(g=>g.x===next.x&&g.z===next.z):guarded&&guardedAt(field,next.x,next.z))continue
-   todo.push({...next,prev:cursor})
+ function pop(){
+  const first=heap[0],tail=heap.pop()
+  if(heap.length){
+   let i=0
+   while(i*2+1<heap.length){
+    let j=i*2+1
+    if(j+1<heap.length&&less(heap[j+1],heap[j]))j++
+    if(!less(heap[j],tail))break
+    heap[i]=heap[j];i=j
+   }
+   heap[i]=tail
+  }
+  return first
+ }
+ push(start.x,start.z,0,null)
+ while(heap.length){
+  const node=pop()
+  if(node.g>best.get(node.x+','+node.z))continue
+  if(node.f-node.g<=(near?1:0)){
+   const path=[]
+   for(let n=node;n.parent;n=n.parent)path.push({x:n.x,z:n.z})
+   return path.reverse()
+  }
+  for(const [u,v] of directions){
+   const x=node.x+u,z=node.z+v
+   if(!basinBounds(x,z)||protectedApproach&&!approachBounds(x,z)||Math.abs(x-start.x)+Math.abs(z-start.z)>radius)continue
+   if(best.get(x+','+z)<=node.g+1||blocked(x,z))continue
+   push(x,z,node.g+1,node)
   }
  }
  return null
 }
-

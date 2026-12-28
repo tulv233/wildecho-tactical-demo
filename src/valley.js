@@ -27,7 +27,7 @@ function surface(nx,ny,sample){
  return g
 }
 
-export function createValley(parent,moss){
+export function createValley(parent,moss,woodland){
  // Local -Z points upriver. All banks and landmarks are fixed in world space.
  const valley=new T.Group()
  valley.position.set(11,0,5);valley.rotation.y=.62;parent.add(valley)
@@ -40,31 +40,23 @@ export function createValley(parent,moss){
  }
  const stone=new T.MeshStandardMaterial({map:moss,bumpMap:moss,bumpScale:.15,vertexColors:true,roughness:.87,side:T.DoubleSide})
  const shale=color('#6f97de'),lichen=color('#88ae83')
- // A continuous basin surrounds the combat area, including reverse views.
- // Fold the top of each cliff away from the court to make a rounded ridge.
- function ridge(radius,height,width,segments){
-  const distant=radius>16
-  const g=surface(segments,36,(u,v)=>{
-   const a=tau*u,p=a*radius
-   const folds=sin(a*19+sin(a*6))+sin(a*41)*.5+cos(a*95+v)*.23
-   const h=height*(.88+.18*sin(a*7)+.17*cos(a*11)+.095*folds)
-   const crest=sin(v*PI*.8)
-   const pass=radius===18?1-.75*peak((sin(a)+.21)*2.45)*sat(cos(a)*2):1
-   const y=-1.4+(h*pass+1.4)*crest
-   const strata=sin(y*3.2+sin(a*15)+folds*.6)
-   const r=radius+width*(v*v*1.45+.085*folds+.036*strata+.019*sin(193*a+v*28))
-   const c=shale.clone().lerp(lichen,sat((v-.33)*5+strata*.29+folds*.3))
-   c.multiplyScalar((.57+.12*folds+.085*strata+.48*v)*(distant?.73:1))
-   return [r*sin(a),y,-r*cos(a),p*.255+.064*folds,y*.33+v*.5+.068*strata,c]
+ // The four sides share corner samples at every radius, even in survey view.
+ const corners=[[-320,-250],[420,-250],[420,370],[-320,370]]
+ corners.forEach(([x0,z0],i)=>{
+  const [x1,z1]=corners[(i+1)%4]
+  const g=surface(328,44,(u,v)=>{
+   const r=520*v*v
+   const x=50+(x0+(x1-x0)*u-50)*(1+r/370)
+   const z=60+(z0+(z1-z0)*u-60)*(1+r/310)
+   const spur=sin(x*.047+z*.02)+cos(z*.063-x*.013)
+   const folds=sin(x*.23+z*.16)+.6*cos(x*.12-z*.25)+.32*sin(z*.51-x*.42)
+   const rise=sat((r-3+Math.min(r,12)*spur*.29)/36)
+   const y=-.5+rise*(32+spur*9+folds*4+13*sin(r*.079+spur)+Math.min(78,r*.26))
+   const c=shale.clone().lerp(lichen,sat(.84+folds*.21-y*.019)).multiplyScalar(2.35+folds*.42)
+   return [x,y,z,(x+spur*3)*.035,(z+folds*1.4)*.035,c]
   })
-  add(g,stone)
- }
- // Keep the scenic basin in step with the enlarged court. The old
- // 30-unit ring made the playable floor feel like a tiny enclosed garden even
- // after the collision bounds were expanded.
- ridge(62,22,13,420)
- ridge(38,11.5,8.5,420)
- ridge(16.5,2.1,4.2,340)
+  parent.add(new T.Mesh(g,stone))
+ })
 
  // Wind-torn boughs share one geometry across the whole forest.
  // Reuse a single forked needle silhouette on every branch. Alpha testing
@@ -89,17 +81,18 @@ export function createValley(parent,moss){
   }
  }
  const bough=new T.CanvasTexture(canvas)
- function pine(){
+ function pine(layers=15,fans=9){
   const pos=[],colors=[],uv=[],idx=[]
-  for(let j=0;j<15;j++){
+  for(let layer=0;layer<layers;layer++){
+   const j=14*layer/(layers-1)
    const y=.22+.052*j,r=.21*(1-j/16)
-   for(let k=0;k<9;k++){
-    const a=k*tau/9+j*2.4+rand()*.32
+   for(let k=0;k<fans;k++){
+    const a=k*tau/fans+j*2.4+rand()*.32
     const l=r*(.55+rand()*.74),drop=l*(.14+rand()*.64)-.037*j/15
     const c=color(j%3?'#234e43':'#3e6048').multiplyScalar(.55+rand()*.8)
     const base=pos.length/3
     for(const f of [0,1])for(const edge of [-1,1]){
-     const d=l*f,w=edge*l*.39
+     const d=l*f,w=edge*l*(fans===9?.39:.74)
      pos.push(d*cos(a)-w*sin(a),y-f*drop+edge*l*(.15+.18*sin(k*3+j))+.022*sin(k*2+j*3),d*sin(a)+w*cos(a))
      uv.push(f,(edge+1)*.5)
      colors.push(c.r*(.4+f),c.g*(.4+f),c.b*(.4+f))
@@ -117,7 +110,7 @@ export function createValley(parent,moss){
  for(let i=0;i<245;i++){
   const a=rand()*tau,r=22+rand()*20,x=r*sin(a),z=-r*cos(a)
   if(z<0&&x>-11&&x<7&&r<23)continue
-  trees.push([x,z,4+rand()*8,r>23?3:0])
+  trees.push([x,z,4+rand()*8,-.08])
  }
  trees.push([-12,-9,12,0],[-10.8,-10,8,0],[2,-17,10,0],[11.8,-8,12,0],[12,-6,9,0])
  const needles=new T.InstancedMesh(pine(),new T.MeshLambertMaterial({map:bough,alphaTest:.38,vertexColors:true,side:T.DoubleSide}),trees.length)
@@ -128,6 +121,7 @@ export function createValley(parent,moss){
   dummy.updateMatrix();needles.setMatrixAt(i,dummy.matrix);trunks.setMatrixAt(i,dummy.matrix)
  })
  valley.add(needles,trunks)
+ woodland.populate(pine(7,6),needles.material,trunks.geometry,trunks.material)
 
  // A stone aqueduct has actual openings through which the far forest is visible.
  const masonry=new T.MeshStandardMaterial({map:moss,bumpMap:moss,bumpScale:.14,color:'#94b6ce',roughness:.91})
@@ -383,6 +377,16 @@ export function createValley(parent,moss){
  for(const material of new Set(valley.children.map(o=>o.material).filter(Boolean))){
   material.onBeforeCompile=shader=>{
    shader.uniforms.valleyNear=clearance
+   if(material===needles.material||material===trunks.material){
+    // Clear entire trees along the sightline, without slicing the crown.
+    shader.vertexShader='uniform float valleyNear;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+     vec3 base=(modelViewMatrix*instanceMatrix[3]).xyz;
+     float depth=-base.z;
+     float edge=smoothstep(3.6,6.5,abs(base.x));
+     float front=1.-smoothstep(valleyNear+3.7,valleyNear+6.1,depth);
+     transformed*=1.-front*(1.-edge)*smoothstep(.1,2.,valleyNear);`)
+    return
+   }
    shader.fragmentShader='uniform float valleyNear;\n'+shader.fragmentShader.replace(
     /void main\s*\(\s*\)\s*\{/,
     'void main(){ if(1.0/gl_FragCoord.w < valleyNear) discard;'
@@ -391,6 +395,6 @@ export function createValley(parent,moss){
  }
  return (elapsed,focusDistance)=>{
   time.value=elapsed
-  clearance.value=Math.max(0,focusDistance-3.1)
+  clearance.value=Math.max(0,focusDistance-4.6)*(1-sat((focusDistance-24)/16))
  }
 }

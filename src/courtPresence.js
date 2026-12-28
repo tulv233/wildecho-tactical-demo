@@ -1,3 +1,4 @@
+import {basinBounds} from './courtRules.js'
 import * as T from 'three'
 
 // The opening party spots points of interest. A moving ranger immediately
@@ -19,7 +20,7 @@ export function courtPlacement(field,player,clock) {
   }
   // Keep the companions on the near bank when a normal slot falls into
   // the chasm, a thorn wall or a fire. Flying partners may hover over water.
-  const legal=(x,z)=>x>=-19&&x<=42&&z>=-21&&z<=32&&
+  const legal=(x,z)=>basinBounds(x,z)&&
     (field.walk(x,z)||id==='galeowl'&&['river','gap'].includes(field.get(x,z)))&&field.get(x,z)!=='fire'
   for(const t of [1,.8,.6,.4,.2]){
    const x=p.x+(slot.x-p.x)*t,z=p.z+(slot.z-p.z)*t

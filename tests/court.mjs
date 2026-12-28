@@ -249,3 +249,37 @@ test('Cold spring crossings use the same frost, boulder and path rules as the gu
   assert.equal(f.stray,null)
  }
 })
+
+test('Four far shores are reachable and allow a safe return after activation',()=>{
+ for(const [kind,x,z] of [['moonwell',-270,-208],['stormlens',348,-208],['rootarchive',-275,302],['cairn',366,302]]){
+  const f=fresh(),home={x:10,z:10}
+  const steps=courtPath(f,home,{x,z},true,true)
+  assert.ok(steps?.length>400,kind)
+  const end=steps.at(-1)
+  assert.equal(Math.abs(end.x-x)+Math.abs(end.z-z),1)
+  openFlagshipRoute(f,kind)
+  assert.notEqual(f.get(end.x,end.z),'fire')
+  const back=courtPath(f,end,home,true,true)
+  assert.ok(back?.length>400)
+  for(const p of back)assert.ok(f.walk(p.x,p.z)&&f.get(p.x,p.z)!=='fire'&&!guardedAt(f,p.x,p.z))
+  if(kind==='moonwell')assert.equal(f.get(x,z),'water')
+  if(kind==='stormlens')assert.equal(f.get(15,4),'plank')
+  if(kind==='rootarchive'){
+   assert.equal(f.get(12,4),'fire')
+   f.tick().tick().tick()
+  }
+  if(kind==='cairn')assert.equal(f.get(8,4),'ford')
+  if(kind!=='moonwell')assert.ok(courtPath(f,home,captive,true,true)?.length,kind)
+ }
+})
+test('Survey paths detour around hazards and reject inaccessible destinations',()=>{
+ const f=fresh()
+ f.set(200,100,'rock');f.set(201,100,'fire')
+ const path=courtPath(f,{x:190,z:100},{x:210,z:100})
+ assert.equal(path.length,22)
+ assert.ok(!path.some(p=>p.z===100&&(p.x===200||p.x===201)))
+ for(const [x,z] of [[209,100],[211,100],[210,99],[210,101]])f.set(x,z,'rock')
+ assert.equal(courtPath(f,{x:10,z:10},{x:210,z:100},true,true),null)
+ f.set(15,4,'ice');openFlagshipRoute(f,'stormlens')
+ assert.equal(f.get(15,4),'ice')
+})

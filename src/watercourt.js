@@ -1,25 +1,11 @@
 import * as T from 'three'
+import { createWoodland } from './woodland.js'
 import { createValley } from './valley.js'
 
 export function createCourt(world, high, steps) {
  const group=new T.Group()
  world.add(group)
- // The basin is intentionally wider than the ruin approach.  The core
- // encounter still lives around x=8..22 / z=-3..14, while these shelves give
- // the player a genuine scouting loop before committing to the fight.  The
- // basin deliberately extends well beyond the ruin so the player can lose
- // sight of the gate, follow a river shelf, and return from another bearing.
- // The flagship basin is deliberately larger than the visible ruin garden.
- // The outer shelves are playable space, so the edge must leave enough room
- // for a real scouting loop and for the distant landmarks to feel distant.
- // The flagship basin should feel like a place with a horizon, not a large
- // courtyard.  Keep the ruin and the first route ring where they are, then
- // carry the same valley out into a second scouting ring.  The extra space is
- // real walkable ground and is shared with the collision bounds in courtRules.
- // The flagship basin is a real scouting valley. Keep the ruin at its old
- // coordinates, but carry the walkable floor far enough that the outer
- // landmarks require a journey and a return bearing.
- const COURT_MIN_X=-320, COURT_MIN_Z=-250, COURT_W=740, COURT_H=620
+ const COURT_MIN_X=-320, COURT_MIN_Z=-250, COURT_W=741, COURT_H=621
  const tex=name=>{
   const t=new T.TextureLoader().load(new URL('../assets/'+name+'.webp',import.meta.url).href)
   t.colorSpace=T.SRGBColorSpace;t.anisotropy=8
@@ -32,7 +18,7 @@ export function createCourt(world, high, steps) {
  function mesh(g,m,x,y,z,parent=group){
   const o=new T.Mesh(g,m);o.position.set(x,y,z);parent.add(o);return o
  }
- const updateValley=createValley(group,moss)
+ const woodland=createWoodland(group,moss)
  const stone=(color,scale=.23,rounded=false)=>{
   const m=new T.MeshStandardMaterial({map:moss,bumpMap:moss,bumpScale:.09,roughness:.84,color})
   m.onBeforeCompile=s=>{
@@ -48,8 +34,8 @@ export function createCourt(world, high, steps) {
   m.customProgramCacheKey=()=>String(scale)+rounded
   return m
  }
- const rock=stone('#87a3c7',.32,true),ground=stone('#b2c7e8'),step=stone('#92adbd',.36)
- const floor=mesh(new T.PlaneGeometry(COURT_W+20,COURT_H+20,720,640),ground,COURT_MIN_X+COURT_W/2,-.02,COURT_MIN_Z+COURT_H/2)
+ const rock=stone('#87a3c7',.32,true),ground=woodland.ground,step=stone('#92adbd',.36)
+ const floor=mesh(new T.PlaneGeometry(COURT_W+20,COURT_H+20,120,100),ground,COURT_MIN_X+(COURT_W-1)/2,-.02,COURT_MIN_Z+(COURT_H-1)/2)
  const positions=floor.geometry.attributes.position
  for(let i=0;i<positions.count;i++)positions.setZ(i,(rand()-.5)*.037)
  floor.geometry.computeVertexNormals();floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
@@ -66,7 +52,11 @@ export function createCourt(world, high, steps) {
  const dummy=new T.Object3D(),boulders=[]
  for(let i=0;i<260;i++){
   const a=rand()*6.283, r=10+rand()*2
-  boulders.push([11+Math.sin(a)*r,-.42,5+Math.cos(a)*r,1+rand()*1.4,.49+rand()**2*(Math.cos(a)<-.6?.5:1.5),1.5])
+  const x=11+Math.sin(a)*r,z=5+Math.cos(a)*r
+  const w=1+rand()*1.4,h=.49+rand()**2*(Math.cos(a)<-.6?.5:1.5)
+  // Leave an actual entrance between the banks at the meadow approach.
+  if(z>10&&x>2.2&&x<13.4||Math.abs(z-7)<2.4)continue
+  boulders.push([x,-.42,z,w,h,1.5])
  }
  const plants=[],colors=[],indices=[]
  function leaf(a,b,c,d,color){
@@ -129,11 +119,12 @@ export function createCourt(world, high, steps) {
   dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.y=rand()*6;dummy.updateMatrix();stones.setMatrixAt(i,dummy.matrix)
  })
  stones.castShadow=stones.receiveShadow=true;group.add(stones)
+ // Ferns and blooms along the mouth of the trail frame the clearing.
+ for(let i=0;i<98;i++){
+  const z=12+rand()*17,x=6-(z-13)*.45+(i%2?1:-1)*(3.8+rand()*5)
+  fern(x,0,z,.3+rand()*.93)
+ }
  const leaves=new T.BufferGeometry()
- leaves.setAttribute('position',new T.Float32BufferAttribute(plants,3))
- leaves.setAttribute('color',new T.Float32BufferAttribute(colors,3));leaves.setIndex(indices);leaves.computeVertexNormals()
- mesh(leaves,new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true,emissive:0x101805}),0,0,0).receiveShadow=true
-
  // Four distant silhouettes give the enlarged basin a sense of direction.
  // They are deliberately simple landmarks rather than UI markers, so players
  // can navigate by the shape of the valley and decide which bank to scout.
@@ -213,10 +204,7 @@ export function createCourt(world, high, steps) {
  // Distinct outer shelves keep the new space legible at the normal camera
  // height. Broad moss stains and taller fern clusters mark the water's three
  // tributaries without adding labels or a minimap.
- const shelfPatch=(x,z,rx,rz,color,opacity=.24)=>{
-  const m=new T.Mesh(new T.CircleGeometry(1,48),new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false}))
-  m.rotation.x=-Math.PI/2;m.position.set(x,.018,z);m.scale.set(rx,rz,1);group.add(m);return m
- }
+ const shelfPatch=woodland.patch
  shelfPatch(-12,9,6.2,3.2,'#214e4b',.34)
  shelfPatch(30,-9,5.6,4.4,'#254b4d',.31)
  shelfPatch(-14,26,5.5,4.6,'#315647',.32)
@@ -252,20 +240,14 @@ export function createCourt(world, high, steps) {
   [-274,286,1.55],[-250,321,1.38],[-288,347,1.58],[-196,359,1.12],[-110,344,1.42],
   [348,287,1.45],[378,321,1.35],[404,345,1.62],[292,353,1.2],[224,346,1.38]]) fern(x,0,z,s)
 
+ leaves.setAttribute('position',new T.Float32BufferAttribute(plants,3))
+ leaves.setAttribute('color',new T.Float32BufferAttribute(colors,3));leaves.setIndex(indices);leaves.computeVertexNormals()
+ mesh(leaves,new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true,emissive:0x101805}),0,0,0).receiveShadow=true
+
  // Four quiet approach routes give the enlarged basin a readable structure.
  // They are visual trails rather than rails, so players can leave them and
  // discover the shelves between the landmarks.
- const routeMat=new T.MeshStandardMaterial({color:'#687b65',roughness:.98,transparent:true,opacity:.76})
- const routeEdgeMat=new T.MeshStandardMaterial({color:'#3f6256',roughness:1,transparent:true,opacity:.52})
- function route(points,width=2.15){
-  for(let i=0;i<points.length-1;i++){
-   const [x0,z0]=points[i],[x1,z1]=points[i+1],dx=x1-x0,dz=z1-z0
-   const len=Math.hypot(dx,dz),midX=(x0+x1)/2,midZ=(z0+z1)/2,angle=-Math.atan2(dz,dx)
-   const path=mesh(new T.BoxGeometry(len,.028,width),routeMat,midX,.028,midZ);path.rotation.y=angle;path.receiveShadow=true
-   const edge=mesh(new T.BoxGeometry(len,.016,width*.16),routeEdgeMat,midX,.045,midZ);edge.rotation.y=angle
-   edge.position.x+=Math.sin(Math.atan2(dz,dx))*width*.3;edge.position.z-=Math.cos(Math.atan2(dz,dx))*width*.3
-  }
- }
+ const route=woodland.trail
  route([[11,5],[3,-3],[-7,-11],[-18,-20],[-33,-31],[-48,-46]],2.65)
  route([[11,5],[20,-2],[31,-8],[43,-17],[60,-28],[75,-43]],2.25)
  route([[11,5],[4,13],[-5,21],[-16,29],[-31,38],[-47,51]],2.45)
@@ -305,27 +287,12 @@ export function createCourt(world, high, steps) {
  route([[291,73],[338,80],[380,101],[414,120]],2.0)
  route([[-314,-240],[-236,-247],[-136,-249],[-35,-245],[72,-248],[180,-247],[286,-244],[412,-239]],2.1)
  route([[-314,351],[-235,360],[-130,365],[-24,360],[84,366],[190,363],[300,356],[412,350]],2.1)
- // Sparse tall trees mark the turns in the outer ring. Their silhouettes
- // create depth and direction without closing the tactical sight lines.
- const trunkMat=new T.MeshStandardMaterial({color:'#4b4137',roughness:1})
- const crownMats=['#1d5147','#286653','#36785b'].map(c=>new T.MeshStandardMaterial({color:c,roughness:.94}))
- function outerTree(x,z,s=1){
-  const g=new T.Group();g.position.set(x,.02,z);group.add(g)
-  const trunk=new T.Mesh(new T.CylinderGeometry(.26*s,.44*s,3.7*s,7),trunkMat);trunk.position.y=1.85*s;trunk.castShadow=true;g.add(trunk)
-  for(const [y,r,h,m] of [[3.0,1.9,2.9,0],[4.2,1.55,2.6,1],[5.3,1.05,2.0,2]]){
-   const crown=new T.Mesh(new T.ConeGeometry(r*s,h*s,7),crownMats[m]);crown.position.y=y*s;crown.rotation.y=.2;crown.castShadow=true;g.add(crown)
-  }
- }
- for(const t of [[-34,-31,1.2],[-48,-46,1.45],[43,-17,1.22],[75,-43,1.55],[-31,38,1.28],[-47,51,1.48],[45,32,1.2],[78,59,1.58],[-51,-4,1.15],[82,17,1.35],[-66,-58,1.7],[105,-58,1.85],[-62,87,1.7],[104,90,1.9],[-78,18,1.45],[117,35,1.55]])outerTree(...t)
- // Far shore silhouettes keep the expanded space legible from the ground.
- for(const t of [[-101,-83,2.05],[-116,-96,2.35],[145,-78,2.1],[167,-94,2.45],[-98,118,2.15],[-116,138,2.4],[139,118,2.05],[166,141,2.5],[-112,28,1.9],[171,41,2.15],[-72,-104,2.1],[61,-104,2.25],[70,151,2.3]])outerTree(...t)
- // Far-shore silhouettes are sparse and oversized.  They establish a second
- // horizon without turning the playable basin into a hedge maze.
- for(const t of [[-157,-126,2.65],[-205,-165,3.05],[213,-121,2.7],[291,-169,3.2],[-158,171,2.8],[-214,232,3.2],[214,174,2.75],[291,235,3.3],[-194,54,2.45],[291,73,2.55],[-72,-170,2.7],[63,-176,2.85],[-58,242,2.75],[92,246,3.0]])outerTree(...t)
- // A last line of tall silhouettes gives the expanded floor a readable
- // horizon from ground level. They are sparse enough to keep routes and
- // tactical sightlines open.
- for(const t of [[-258,-194,3.35],[-314,-240,3.75],[338,-192,3.4],[412,-239,3.85],[-259,263,3.45],[-314,351,3.9],[337,266,3.45],[412,350,3.9],[-296,82,3.1],[414,120,3.2],[-136,-249,3.25],[180,-247,3.35],[-130,365,3.4],[190,363,3.5]])outerTree(...t)
+ route([[2,22],[-12,19],[-30,18],[-38,23],[-31,39],[-20,49],[-19,65]],2.4)
+ route([[291,235],[334,272],[366,302]],2.6)
+ route([[-214,232],[-243,260],[-275,302]],2.5)
+ route([[291,-169],[321,-183],[348,-208]],2.4)
+ route([[-214,-169],[-246,-186],[-270,-208]],2.5)
+ const updateValley=createValley(group,moss,woodland)
 
  // Three outer biomes are deliberately sparse, then framed by strong forms.
  // They read as places a player can walk to without turning the basin into a
@@ -362,13 +329,13 @@ export function createCourt(world, high, steps) {
  reedCove(-101,30,1.4);reedCove(150,27,1.35);reedCove(-69,117,1.55)
  reedCove(-182,63,2.15);reedCove(250,67,2.1);reedCove(-55,207,2.2)
  reedCove(-277,86,2.8);reedCove(368,101,2.8);reedCove(-126,328,3.0);reedCove(166,-222,2.8)
- const rootFarMat=new T.MeshStandardMaterial({color:'#53644a',roughness:.97,emissive:'#172d20',emissiveIntensity:.1})
+ const rootFarMat=stone('#89a37e',.22)
  function farRootArch(x,z,s,flip=1){
   const curve=new T.CatmullRomCurve3([
    new T.Vector3(x-7*s,0,z+2*s),new T.Vector3(x-4*s,4.5*s,z+1.4*s),
    new T.Vector3(x,7.2*s,z),new T.Vector3(x+4*s,4.4*s,z-1.2*s),new T.Vector3(x+7*s,0,z-2*s)
   ])
-  const root=new T.Mesh(new T.TubeGeometry(curve,28,.66*s,8,false),rootFarMat);root.rotation.y=flip<0?.12:0;root.castShadow=true;root.receiveShadow=true;group.add(root)
+  const root=new T.Mesh(new T.TubeGeometry(curve,28,.66*s,8,false),rootFarMat);root.castShadow=true;root.receiveShadow=true;group.add(root)
   for(const t of [.22,.5,.78]){const p=curve.getPointAt(t);const twig=new T.Mesh(new T.CylinderGeometry(.12*s,.22*s,2.4*s,6),rootFarMat);twig.position.copy(p);twig.rotation.z=(t-.5)*1.3;twig.rotation.x=.18*flip;twig.castShadow=true;group.add(twig)}
  }
  farRootArch(-78,121,1.25,1);farRootArch(113,118,1.05,-1)
@@ -448,7 +415,7 @@ export function createCourt(world, high, steps) {
    }
    #include <colorspace_fragment>
   }`})
- const water=mesh(new T.PlaneGeometry(COURT_W,COURT_H),pool,COURT_MIN_X+COURT_W/2,.045,COURT_MIN_Z+COURT_H/2)
+ const water=mesh(new T.PlaneGeometry(COURT_W,COURT_H),pool,COURT_MIN_X+(COURT_W-1)/2,.045,COURT_MIN_Z+(COURT_H-1)/2)
  water.rotation.x=-Math.PI/2
  const bark=stone('#a1715a',.5),thorn=new T.ConeGeometry(.046,.22,8)
  const vines=new T.Group()
@@ -478,7 +445,7 @@ export function createCourt(world, high, steps) {
  const patch=new T.Group();group.add(patch)
  const flame=new T.ShaderMaterial({
   uniforms:pool.uniforms,transparent:true,depthWrite:false,side:T.DoubleSide,
-  vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
   fragmentShader:`varying vec2 v;uniform sampler2D moss;uniform float time;
    void main(){
     float h=1.-v.y, n=texture2D(moss,v*vec2(.7,.5)-vec2(0.,time*.84)).r;
@@ -514,6 +481,26 @@ export function createCourt(world, high, steps) {
  }
  // Two staggered, view-facing layers let the vapour read both from the
  // shoreline and overhead. Use a single batch even when clouds overlap.
+ // A remote route can change thousands of cells in one action.
+ // Batch the planks and flames instead of creating an object per board.
+ const batches=new Map()
+ function batch(geometry,material,points){
+  let obj=batches.get(geometry)
+  if(!obj&&points.length===0)return
+  if(!obj||obj.instanceMatrix.count<points.length){
+   if(obj){obj.removeFromParent();obj.dispose()}
+   obj=new T.InstancedMesh(geometry,material,Math.max(32,points.length))
+   batches.set(geometry,obj);group.add(obj)
+  }
+  obj.count=points.length;obj.visible=!!points.length
+  dummy.scale.setScalar(1)
+  points.forEach(([x,y,z,a],i)=>{
+   dummy.position.set(x,y,z);dummy.rotation.set(0,a,0);dummy.updateMatrix()
+   obj.setMatrixAt(i,dummy.matrix)
+  })
+  obj.instanceMatrix.needsUpdate=true
+  obj.computeBoundingSphere()
+ }
  const steam=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
   uniforms:pool.uniforms,transparent:true,depthWrite:false,
   vertexShader:`varying vec2 v;varying float seed,opacity;uniform float time;
@@ -539,6 +526,7 @@ export function createCourt(world, high, steps) {
  }),17*13*2)
  steam.frustumCulled=false;steam.count=0;group.add(steam)
  function sync(f,heightAt){
+  const boards=[],flames=[]
   data.fill(0);patch.clear()
   steam.count=0
   for(const [key,turns] of f.mistTurns){
@@ -567,11 +555,12 @@ export function createCourt(world, high, steps) {
      mesh(rubble,rock,x+.48*Math.cos(a),.064,z+.48*Math.sin(a),patch).scale.set(.2,.114,.16)
     }
    }
-   if(t==='plank')for(let i=0;i<4;i++)mesh(plank,bark,x,.105,z+(i-1.5)*.24,patch).rotation.y=i*.008
+   if(t==='plank')for(let i=0;i<4;i++)boards.push([x,.105,z+(i-1.5)*.24,i*.008])
    if(t==='vine'){const o=vines.clone();o.position.set(x,y,z);patch.add(o)}
    if(t==='vegetation')mesh(blades,straw,x,y,z,patch)
-   if(t==='fire')for(let i=0;i<3;i++)mesh(fire,flame,x,y+.57,z,patch).rotation.y=i*1.047
+   if(t==='fire')for(let i=0;i<3;i++)flames.push([x,y+.57,z,i*1.047])
   }
+  batch(plank,bark,boards);batch(fire,flame,flames)
   mask.needsUpdate=true
  }
  // Inlaid bronze and a luminous helix echo the carved gate across the pool.
