@@ -37,7 +37,10 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(
 import {abilities,spendAbility,hearths} from './src/fieldAbilities.js'
 import {createPortraits} from './src/portraits.js'
 const {portrait,animate:animatePortrait}=createPortraits(THREE,renderer)
-const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=48;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
+// The basin is deliberately readable as one place.  Let the exploration
+// camera pull back far enough to show the outer shelves without changing the
+// close tactical framing used during a fight.
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=78;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
 scene.add(new THREE.HemisphereLight('#95c8c2','#102b30',1.02));
 // A restrained green fill keeps the stone faces readable in the forest shade.
 // The PDF palette relies on cool reflected light, so this is a broad lift
@@ -540,6 +543,27 @@ function overlook(){
 const rootGateActor=rootGate(),runeDialActor=runeDial(),boulderActor=moveBoulder(),overlookActor=overlook();
 for(const a of [rootGateActor,runeDialActor,boulderActor,overlookActor])a.visible=false
 
+// Outer shelves are small, physical discoveries rather than map pins.  Each
+// one gives the expanded basin a reason to be visited and can be solved by a
+// matching partner ability.  The reward is a route flag and a little growth,
+// so scouting the perimeter changes the rescue approach without replacing the
+// core encounter.
+function outerLandmark(x,z,kind,label,color){
+ const g=new THREE.Group();g.position.set(x,.04,z);g.userData={id:'outer-landmark',outerKind:kind,label};
+ const base=new THREE.Mesh(new THREE.CylinderGeometry(.72,.9,.22,8),mat('#263f3c'));base.castShadow=true;base.receiveShadow=true;g.add(base);
+ const stem=new THREE.Mesh(new THREE.CylinderGeometry(.12,.2,1.28,7),mat(kind==='wetland'?'#466e63':kind==='windcut'?'#597e72':'#6a6656'));stem.position.y=.72;stem.castShadow=true;g.add(stem);
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(.48,.045,6,20),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.55,roughness:.36}));ring.rotation.x=Math.PI/2;ring.position.y=1.28;g.add(ring);
+ const shard=new THREE.Mesh(new THREE.OctahedronGeometry(.18,0),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.82,roughness:.28}));shard.position.y=1.62;shard.castShadow=true;g.add(shard);
+ const halo=new THREE.Mesh(new THREE.RingGeometry(1.02,1.1,32),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.18,depthWrite:false,side:THREE.DoubleSide}));halo.rotation.x=-Math.PI/2;halo.position.y=.025;g.add(halo);
+ g.userData.halo=halo;world.add(g);interactables.push(g);return g
+}
+const outerLandmarks=[
+ outerLandmark(-16.2,9.6,'wetland','西侧潮痕 · 水能让它苏醒','#63c9ff'),
+ outerLandmark(31.4,-8.8,'windcut','东北风蚀台 · 风会回应回声','#b5f4df'),
+ outerLandmark(-15.3,26.2,'stoneway','西南残柱 · 岩能移开封石','#c5a477')
+];
+outerLandmarks.forEach(a=>a.visible=false)
+
 
 
 
@@ -786,12 +810,15 @@ function enter(index,continuous=false,party=null){
  }
  player.position.y=heightAt(player.position.x,player.position.z)
  rootGateActor.visible=index===5; runeDialActor.visible=index===5; boulderActor.visible=index===5; overlookActor.visible=index===5
+ for(const a of outerLandmarks)a.visible=index===5
  if(index===5){
   // Keep the three landmarks in the same space as the rescue approach. Their
   // state is reset with the field so a replay is always readable and fair.
   rootGateActor.userData.label='缠根石门';runeDialActor.userData.label='残缺符柱';boulderActor.userData.label='压住裂隙的巨石';overlookActor.userData.label=state.levelPaths.has('highwatch')?'已回应的风蚀瞭望台':'风蚀瞭望台'
  }
- for(const a of wildActors)a.visible=index===1
+ // The flagship is a living basin too. Keep the six existing wildlife actors
+ // in-world so the outer shelves have creatures to watch and approach.
+ for(const a of wildActors)a.visible=index===1||index===5
  for(const [k,v] of Object.entries(nodes))v.visible=index===4?['camp','wild','river','cave','cliff'].includes(k):index===1?k==='camp':index===5&&k==='ruin'
  if(index===4){
   // Re-open a quiet camp at the valley entrance so the inherited party can
@@ -1024,6 +1051,19 @@ function useFieldOption(option,target){
  return true
 }
 function useFlagshipLandmark(actor){
+ if(actor?.userData?.id==='outer-landmark'){
+  const spec={wetland:['水','west-wetland','西侧潮痕被溪角的水晶点亮了 · 外圈水路显现'],windcut:['风','north-east-wind','风蚀台回应了风鸮 · 看见遗迹外墙的缺口'],stoneway:['岩','south-west-stone','残柱下的封石被苔背移开 · 找到一处安全落脚点']}[actor.userData.outerKind]
+  if(!spec)return
+  if(state.fieldMilestones?.has(spec[1]))return showToast('这里的回响已经安静下来。')
+  const option=fieldOptions([spec[0]])[0]
+  if(!option)return showToast('需要一位'+spec[0]+'系伙伴。')
+  if(!activateAbility(option))return
+  state.levelPaths.add(spec[1]);state.routeResonance=option.c.id
+  state.fieldMilestones??=new Set();state.fieldMilestones.add(spec[1]);
+  actor.userData.label='已回应 · '+actor.userData.label.split(' · ')[0]
+  spawnRecruitEffect(actor,option.c.color);syncTerrain();updateHUD();showToast(spec[2],true);sound(420,1120,.24)
+  return
+ }
  const [type,x,z,hint]=actor===rootGateActor?['火',12,4,'藤蔓深深扎进了石缝。']:
  actor===runeDialActor?['雷',15,2,'符文间跳过一丝电光。']:
  actor===boulderActor?['岩',8,4,'石下传来流水声。']:['风',9,7,'风从台阶下涌起。']
@@ -1716,7 +1756,7 @@ function frameCamera(battle){
   // the pre-court origin bearing and guarantees the first view looks into the
   // river valley instead of at the dark outer fog.
   const angle=(!battle&&!fieldCast&&!surveying)?.62:Math.atan2(prior.x,prior.z)
-   const d=t?Math.max(surveying&&!battle&&!fieldCast?42:16.5,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(16.2,Math.max(10.5,7.2*innerHeight/innerWidth)):12.2
+  const d=t?Math.max(surveying&&!battle&&!fieldCast?42:16.5,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(15.4,Math.max(11.2,7.2*innerHeight/innerWidth)):20.5
   if(t){
    center.set(11,0,5)
    if(battle){
@@ -1778,7 +1818,7 @@ function near(){
   if(state.released)return moon
   if(state.truce&&!fireSites.some(v=>v.visible)&&p.distanceTo(nodes.ruin.position)<7.5)return nodes.ruin
   if(p.distanceTo(moon.position)<1.98&&p.z<2.5)return moon
-  const choices=interactablesNow().filter(a=>!sentries.includes(a)&&p.distanceTo(a.position)<(a===moon?1.95:a===nodes.ruin?3:2.2))
+  const choices=interactablesNow().filter(a=>!sentries.includes(a)&&p.distanceTo(a.position)<(a===moon?1.95:a===nodes.ruin?3:a.userData.id==='outer-landmark'?2.8:2.2))
   return choices.sort((a,b)=>p.distanceTo(a.position)-p.distanceTo(b.position))[0]
  }
  return interactablesNow().filter(a=>p.distanceTo(a.position)<5).sort((a,b)=>p.distanceTo(a.position)-p.distanceTo(b.position))[0]
@@ -1810,7 +1850,7 @@ function interact(a=near()){
   if(fireSites.some(v=>v.visible))return showFinalApproach()
   rescue('守林之约 · 扑灭火种，和平营救月茸')
  }
- else if(state.currentLevel===5&&(a===rootGateActor||a===runeDialActor||a===boulderActor||a===overlookActor))useFlagshipLandmark(a)
+ else if(state.currentLevel===5&&(a===rootGateActor||a===runeDialActor||a===boulderActor||a===overlookActor||a.userData.id==='outer-landmark'))useFlagshipLandmark(a)
  else if(state.currentLevel===5&&a===nodes.ruin)showFinalApproach()
 }
 function updateHUD(){
@@ -2226,7 +2266,10 @@ function animate(now=performance.now()){
   const placement=state.currentLevel===5?courtPlacement(state.elementTerrain,player,elapsed):null
   updateFollowers(followerActors,player,dt,{heightAt,spacing:placement?1.68:1.54,placement})
   for(const actor of followerActors)if(actor.visible)updateCreatureAvatar(actor,elapsed,dt)
-  updateWildlife(wildActors,elapsed,dt,{minX:-18,maxX:35,minZ:-21,maxZ:31})
+  // Wildlife can roam the newly enlarged basin instead of snapping back to
+  // the old core rectangle. The bounds intentionally leave a small rim so
+  // the outer silhouettes remain a destination rather than a hard wall.
+  updateWildlife(wildActors,elapsed,dt,{minX:-28,maxX:55,minZ:-32,maxZ:43})
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){
    court.update(elapsed,camera.position.distanceTo(controls.target))
