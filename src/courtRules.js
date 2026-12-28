@@ -1,8 +1,15 @@
 import {seedRuins} from './fieldAbilities.js'
 // The watercourt is a broad playable basin. The inner ruin remains the tactical
 // focus, while the outer shelves give the player room to circle, scout and
-// approach the same encounter from a different direction.
-export const courtBounds=(x,z)=>x>=0&&x<=22&&z>=-3&&z<=14
+// approach the same encounter from a different direction.  Keep this inside
+// the 32x32 world mask used by the water shader so every reachable cell still
+// has a visible terrain state.
+export const courtBounds=(x,z)=>x>=-4&&x<=27&&z>=-10&&z<=21
+// Route hints around the captive deliberately stay inside the original ruin
+// approach. The expanded shelves remain fully walkable for manual exploration,
+// while a click-to-route cannot silently bypass the sentry line from beyond
+// the encounter's intended tactical space.
+const approachBounds=(x,z)=>x>=0&&x<=22&&z>=-3&&z<=14
 export const guards=[{x:11,z:3},{x:14,z:3},{x:9,z:2}]
 export const captive={x:12,z:1}
 export const spring={x:6,z:9}
@@ -96,7 +103,7 @@ export function flankFormation(field,from){
   const {x,z}=p,k=x+','+z
   if(seen.has(k))continue
   seen.add(k)
-  if(!courtBounds(x,z)||!field.walk(x,z)||field.get(x,z)==='fire'||
+  if(!courtBounds(x,z)||!approachBounds(x,z)||!field.walk(x,z)||field.get(x,z)==='fire'||
     x===captive.x&&z===captive.z||guards.some(g=>g.x===x&&g.z===z))continue
   if(guardedAt(field,x,z)&&p!==queue[0])continue
   if(z<4&&Math.abs(x-11)<=5){
@@ -124,12 +131,13 @@ export function guardedAt(field,x,z,ignoreMist=false){
 export function courtPath(field,from,to,guarded=true,near=false){
  const start={x:Math.round(from.x),z:Math.round(from.z)}
  const dest={x:Math.round(to.x),z:Math.round(to.z)}
+ const protectedApproach=guarded===true && (dest.x===captive.x&&dest.z===captive.z || near&&Math.hypot(dest.x-captive.x,dest.z-captive.z)<=1.5)
  const todo=[{...start,steps:[]}],seen=new Set([start.x+','+start.z])
  for(const {x,z,steps} of todo){
   if(Math.abs(dest.x-x)+Math.abs(dest.z-z)<=(near?1:0))return steps
   for(const [dx,dz] of [[0,-1],[-1,0],[1,0],[0,1]]){
    const next={x:x+dx,z:z+dz},id=next.x+','+next.z
-   if(!courtBounds(next.x,next.z)||seen.has(id))continue
+   if(!courtBounds(next.x,next.z)||protectedApproach&&!approachBounds(next.x,next.z)||seen.has(id))continue
    seen.add(id)
    if(!field.walk(next.x,next.z)||field.get(next.x,next.z)==='fire')continue
    if(guarded==='retreat'?guards.some(g=>g.x===next.x&&g.z===next.z):guarded&&guardedAt(field,next.x,next.z))continue

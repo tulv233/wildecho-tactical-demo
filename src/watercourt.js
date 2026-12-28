@@ -90,18 +90,21 @@ export function createCourt(world, high, steps) {
  }
  // Low plants and stones continue onto the outer shelves so a wider camera
  // reveals a real basin instead of a decorative border around the core.
- for(let i=0;i<155;i++){
-  const x=.6+rand()*20.8,z=-2.4+rand()*16.8,s=.018+rand()*.066
+  for(let i=0;i<260;i++){
+   const x=-3.5+rand()*29.8,z=-9.4+rand()*29.8,s=.018+rand()*.066
   boulders.push([x,0,z,s,s*.41,s*.72])
   leaf([x,.02,z],[x+.06,.024,z+.08],[x+.16,.03,z+.1],[x+.1,.026,z+.02],i%2?0xcc842f:0xc1a144)
  }
- for(let i=0;i<55;i++){
-  const z=rand()*3+5,x=rand()*3+11.75,r=.055+rand()**3*.24
+  for(let i=0;i<92;i++){
+   const z=rand()*6+2,x=rand()*4+10.25,r=.055+rand()**3*.24
   boulders.push([x,-.008,z,r,r*.62,r*.75])
  }
  // A second ring of broken bank stones gives the enlarged basin a readable
  // edge and makes the playable boundary feel like a natural shelf.
- for(const [x,z,s] of [[.6,-2.2,1.2],[3.2,-2.4,.8],[7.1,-2.5,1.1],[14.8,-2.3,.9],[19.2,-2.4,1.15],[21.4,-1.2,.75],[21.6,3.2,1.1],[21.4,8.1,.9],[21.2,12.6,1.25],[18.4,13.6,.75],[12.7,13.5,1.05],[6.2,13.3,.9],[1.2,12.8,1.2],[.5,8.4,.8],[.4,3.6,1.05]]){
+ for(const [x,z,s] of [
+  [-3.5,-9.1,1.2],[1.2,-9.4,.8],[6.4,-9.5,1.1],[13.7,-9.35,.9],[20.8,-9.2,1.15],[26.6,-8.1,.9],
+  [27, -2.5,1.05],[27,4.2,.8],[27,11.3,1.15],[26.5,18.4,1.0],[22.5,20.5,.85],[16.5,20.8,1.05],[9.8,20.7,.8],[3.3,20.4,1.2],[-3.3,18.3,.9],[-3.7,11.5,1.05],[-3.8,4.5,.8],[-3.7,-2.2,1.1],
+  [.6,-2.2,1.2],[3.2,-2.4,.8],[7.1,-2.5,1.1],[14.8,-2.3,.9],[19.2,-2.4,1.15],[21.4,-1.2,.75],[21.6,3.2,1.1],[21.4,8.1,.9],[21.2,12.6,1.25],[18.4,13.6,.75],[12.7,13.5,1.05],[6.2,13.3,.9],[1.2,12.8,1.2],[.5,8.4,.8],[.4,3.6,1.05]]){
   const o=mesh(rubble,rock,x,-.18,z);o.scale.setScalar(s);o.castShadow=o.receiveShadow=true
  }
 
@@ -188,7 +191,7 @@ export function createCourt(world, high, steps) {
    }
    #include <colorspace_fragment>
   }`})
- const water=mesh(new T.PlaneGeometry(26,24),pool,11,.045,5)
+ const water=mesh(new T.PlaneGeometry(34,32),pool,11,.045,5)
  water.rotation.x=-Math.PI/2
  const bark=stone('#a1715a',.5),thorn=new T.ConeGeometry(.046,.22,8)
  const vines=new T.Group()
@@ -293,7 +296,7 @@ export function createCourt(world, high, steps) {
   steam.instanceMatrix.needsUpdate=true
   for(const [key,t] of f.cells){
    const [x,z]=key.split(',').map(Number)
-   if(x<2||x>20||z< -2||z>12)continue
+   if(x<-4||x>27||z< -10||z>21)continue
    const y=heightAt(x,z)
    if(['water','river','ice','gap'].includes(t))data[((z+10)*32+x+4)*4+(t==='ice'?1:t==='gap'?2:0)]=255
    if(t==='rock'){

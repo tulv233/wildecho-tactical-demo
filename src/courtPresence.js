@@ -19,7 +19,7 @@ export function courtPlacement(field,player,clock) {
   }
   // Keep the companions on the near bank when a normal slot falls into
   // the chasm, a thorn wall or a fire. Flying partners may hover over water.
-  const legal=(x,z)=>x>=3&&x<=19&&z>=-1&&z<=11&&
+  const legal=(x,z)=>x>=-3&&x<=26&&z>=-9&&z<=20&&
     (field.walk(x,z)||id==='galeowl'&&['river','gap'].includes(field.get(x,z)))&&field.get(x,z)!=='fire'
   for(const t of [1,.8,.6,.4,.2]){
    const x=p.x+(slot.x-p.x)*t,z=p.z+(slot.z-p.z)*t
