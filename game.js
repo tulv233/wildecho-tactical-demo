@@ -31,8 +31,8 @@ const LEVELS=[
 ];
 
 // 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
-const scene=new THREE.Scene();scene.background=new THREE.Color('#183f3d');scene.fog=new THREE.Fog('#183f3d',52,190);
-const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(20,23,25);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#183f3d');scene.fog=new THREE.Fog('#183f3d',68,340);
+const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,500);camera.position.set(20,23,25);
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.24;document.getElementById('app').prepend(renderer.domElement);
 import {abilities,spendAbility,hearths} from './src/fieldAbilities.js'
 import {createPortraits} from './src/portraits.js'
@@ -645,7 +645,7 @@ $('survey').onclick=()=>{
 }
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.13 · 远端回响</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.14 · 深林盆地</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -1690,15 +1690,15 @@ function useCourt(enabled){
  document.body.classList.toggle('court',enabled)
  // Fade the far ridges to sky blue while retaining local contrast in the court.
  scene.background.set(enabled?'#94b8cf':'#183f3d')
- scene.fog=enabled?new THREE.Fog('#84a5bf',34,208):new THREE.Fog('#183f3d',52,190)
+ scene.fog=enabled?new THREE.Fog('#84a5bf',58,360):new THREE.Fog('#183f3d',52,190)
  sun.position.set(...(enabled?[12,16,-7]:[-12,22,10]))
  sun.intensity=enabled?4.1:1.6
- sun.shadow.camera.left=sun.shadow.camera.bottom=enabled?-104:-22;sun.shadow.camera.top=sun.shadow.camera.right=enabled?104:22;sun.shadow.camera.updateProjectionMatrix()
+ sun.shadow.camera.left=sun.shadow.camera.bottom=enabled?-176:-22;sun.shadow.camera.top=sun.shadow.camera.right=enabled?176:22;sun.shadow.camera.updateProjectionMatrix()
  sun.target.position.set(...(enabled?[10,0,6]:[0,0,0]));sun.target.updateMatrixWorld()
  const hemi=scene.children.find(o=>o.isHemisphereLight)
  hemi.color.set(enabled?'#c9e1ff':'#95c8c2');hemi.intensity=enabled?1.65:1.02
  controls.minDistance=enabled?4.5:8
- controls.maxDistance=enabled?172:96
+ controls.maxDistance=enabled?258:96
  controls.maxPolarAngle=enabled?1.455:Math.PI*.44
  if(enabled){controls.target.set(11,1.5,5.5);camera.position.set(38,28,55)}
 }
@@ -2284,7 +2284,7 @@ function animate(now=performance.now()){
   // Wildlife can roam the newly enlarged basin instead of snapping back to
   // the old core rectangle. The bounds intentionally leave a small rim so
   // the outer silhouettes remain a destination rather than a hard wall.
-  updateWildlife(wildActors,elapsed,dt,{minX:-86,maxX:125,minZ:-78,maxZ:111})
+  updateWildlife(wildActors,elapsed,dt,{minX:-126,maxX:173,minZ:-108,maxZ:151})
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){
    court.update(elapsed,camera.position.distanceTo(controls.target))

@@ -9,7 +9,10 @@ export function createCourt(world, high, steps) {
  // the player a genuine scouting loop before committing to the fight.  The
  // basin deliberately extends well beyond the ruin so the player can lose
  // sight of the gate, follow a river shelf, and return from another bearing.
- const COURT_MIN_X=-86, COURT_MIN_Z=-78, COURT_W=212, COURT_H=190
+ // The flagship basin is deliberately larger than the visible ruin garden.
+ // The outer shelves are playable space, so the edge must leave enough room
+ // for a real scouting loop and for the distant landmarks to feel distant.
+ const COURT_MIN_X=-126, COURT_MIN_Z=-108, COURT_W=300, COURT_H=260
  const tex=name=>{
   const t=new T.TextureLoader().load(new URL('../assets/'+name+'.webp',import.meta.url).href)
   t.colorSpace=T.SRGBColorSpace;t.anisotropy=8
@@ -39,7 +42,7 @@ export function createCourt(world, high, steps) {
   return m
  }
  const rock=stone('#87a3c7',.32,true),ground=stone('#b2c7e8'),step=stone('#92adbd',.36)
- const floor=mesh(new T.PlaneGeometry(232,210,720,640),ground,20,-.02,17)
+ const floor=mesh(new T.PlaneGeometry(COURT_W+20,COURT_H+20,720,640),ground,COURT_MIN_X+COURT_W/2,-.02,COURT_MIN_Z+COURT_H/2)
  const positions=floor.geometry.attributes.position
  for(let i=0;i<positions.count;i++)positions.setZ(i,(rand()-.5)*.037)
  floor.geometry.computeVertexNormals();floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
@@ -255,6 +258,15 @@ export function createCourt(world, high, steps) {
  route([[11,5],[28,-4],[48,-17],[68,-33],[88,-48],[108,-61]],2.2)
  route([[11,5],[8,28],[-2,47],[-19,65],[-42,82],[-68,96]],2.45)
  route([[11,5],[31,24],[52,43],[72,61],[91,78],[112,98]],2.25)
+ // The new outer ring is still connected to the same basin. These long,
+ // broken trails make the scale readable from the overlook and give the
+ // player a reason to leave the ruin instead of circling a single courtyard.
+ route([[11,5],[-8,-17],[-34,-37],[-65,-61],[-96,-83],[-116,-97]],2.55)
+ route([[11,5],[42,-18],[76,-35],[109,-55],[142,-77],[166,-94]],2.35)
+ route([[11,5],[-13,34],[-39,63],[-68,92],[-96,119],[-116,138]],2.5)
+ route([[11,5],[43,33],[76,62],[108,91],[139,118],[166,141]],2.35)
+ route([[11,5],[-43,5],[-76,13],[-106,27],[-120,46]],2.15)
+ route([[11,5],[48,9],[83,13],[119,19],[151,28],[171,41]],2.15)
  // Sparse tall trees mark the turns in the outer ring. Their silhouettes
  // create depth and direction without closing the tactical sight lines.
  const trunkMat=new T.MeshStandardMaterial({color:'#4b4137',roughness:1})
@@ -267,6 +279,45 @@ export function createCourt(world, high, steps) {
   }
  }
  for(const t of [[-34,-31,1.2],[-48,-46,1.45],[43,-17,1.22],[75,-43,1.55],[-31,38,1.28],[-47,51,1.48],[45,32,1.2],[78,59,1.58],[-51,-4,1.15],[82,17,1.35],[-66,-58,1.7],[105,-58,1.85],[-62,87,1.7],[104,90,1.9],[-78,18,1.45],[117,35,1.55]])outerTree(...t)
+ // Far shore silhouettes keep the expanded space legible from the ground.
+ for(const t of [[-101,-83,2.05],[-116,-96,2.35],[145,-78,2.1],[167,-94,2.45],[-98,118,2.15],[-116,138,2.4],[139,118,2.05],[166,141,2.5],[-112,28,1.9],[171,41,2.15],[-72,-104,2.1],[61,-104,2.25],[70,151,2.3]])outerTree(...t)
+
+ // Three outer biomes are deliberately sparse, then framed by strong forms.
+ // They read as places a player can walk to without turning the basin into a
+ // wall of repeated props.
+ const cliffMat=new T.MeshStandardMaterial({color:'#4e6570',roughness:.96,emissive:'#182e3b',emissiveIntensity:.12})
+ const cliffMoss=new T.MeshStandardMaterial({color:'#71917c',roughness:.98,emissive:'#203c2d',emissiveIntensity:.08})
+ function cliffShelf(x,z,s,rot=0){
+  const g=new T.Group();g.position.set(x,-.02,z);g.rotation.y=rot;group.add(g)
+  for(let i=0;i<5;i++){
+   const b=new T.Mesh(new T.DodecahedronGeometry((1.25-.12*i)*s,1),cliffMat)
+   b.position.set((i-2)*1.15*s,.42*s+.1*Math.sin(i),Math.sin(i*1.6)*.48*s)
+   b.scale.set(1.35,.7+.12*(i%2),.82);b.rotation.y=i*.61;b.castShadow=b.receiveShadow=true;g.add(b)
+   const cap=new T.Mesh(new T.CylinderGeometry(.7*s,.9*s,.08*s,7),cliffMoss)
+   cap.position.set(b.position.x,b.position.y+.64*s,b.position.z-.04*s);cap.rotation.y=i*.47;g.add(cap)
+  }
+ }
+ cliffShelf(-103,-88,2.4,-.38);cliffShelf(144,-88,2.55,.42)
+ cliffShelf(-105,126,2.55,.3);cliffShelf(145,128,2.7,-.3)
+ const reedMat=new T.MeshStandardMaterial({color:'#91ad55',roughness:.96})
+ function reedCove(x,z,s=1){
+  for(let i=0;i<15;i++){
+   const a=rand()*Math.PI*2,r=(1.2+rand()*4.5)*s,h=(.65+rand()*1.15)*s
+   const reed=new T.Mesh(new T.CylinderGeometry(.032*s,.065*s,h,5),reedMat)
+   reed.position.set(x+Math.cos(a)*r,.5*h,z+Math.sin(a)*r);reed.rotation.z=(rand()-.5)*.18;reed.castShadow=true;group.add(reed)
+  }
+ }
+ reedCove(-101,30,1.4);reedCove(150,27,1.35);reedCove(-69,117,1.55)
+ const rootFarMat=new T.MeshStandardMaterial({color:'#53644a',roughness:.97,emissive:'#172d20',emissiveIntensity:.1})
+ function farRootArch(x,z,s,flip=1){
+  const curve=new T.CatmullRomCurve3([
+   new T.Vector3(x-7*s,0,z+2*s),new T.Vector3(x-4*s,4.5*s,z+1.4*s),
+   new T.Vector3(x,7.2*s,z),new T.Vector3(x+4*s,4.4*s,z-1.2*s),new T.Vector3(x+7*s,0,z-2*s)
+  ])
+  const root=new T.Mesh(new T.TubeGeometry(curve,28,.66*s,8,false),rootFarMat);root.rotation.y=flip<0?.12:0;root.castShadow=true;root.receiveShadow=true;group.add(root)
+  for(const t of [.22,.5,.78]){const p=curve.getPointAt(t);const twig=new T.Mesh(new T.CylinderGeometry(.12*s,.22*s,2.4*s,6),rootFarMat);twig.position.copy(p);twig.rotation.z=(t-.5)*1.3;twig.rotation.x=.18*flip;twig.castShadow=true;group.add(twig)}
+ }
+ farRootArch(-78,121,1.25,1);farRootArch(113,118,1.05,-1)
 
  // World-space water. The mask packs wet, frozen and chasm cells. Smooth the
  // shoreline only near a transition so adjoining tiles have no internal seams.
@@ -311,7 +362,7 @@ export function createCourt(world, high, steps) {
    vec2 p=wp.xz;
    float t=time*.7;
    float n=texture2D(moss,p*.43).r;
-  vec3 bank=texture2D(mask,(p+vec2(86.5,78.5))/vec2(212.,190.)).rgb;
+  vec3 bank=texture2D(mask,(p+vec2(${(-COURT_MIN_X+.5).toFixed(1)},${(-COURT_MIN_Z+.5).toFixed(1)}))/vec2(${COURT_W.toFixed(1)},${COURT_H.toFixed(1)})).rgb;
    float edge=max(bank.r,bank.g)+.22*min(bank.r,bank.g)+n*.45;
    if(bank.b>.47){gl_FragColor=vec4(vec3(.011,.026,.034)*(.1+n*4.+(1.-bank.b)*3.),1.);}
    else{
@@ -341,7 +392,7 @@ export function createCourt(world, high, steps) {
    }
    #include <colorspace_fragment>
   }`})
- const water=mesh(new T.PlaneGeometry(212,190),pool,20,.045,17)
+ const water=mesh(new T.PlaneGeometry(COURT_W,COURT_H),pool,COURT_MIN_X+COURT_W/2,.045,COURT_MIN_Z+COURT_H/2)
  water.rotation.x=-Math.PI/2
  const bark=stone('#a1715a',.5),thorn=new T.ConeGeometry(.046,.22,8)
  const vines=new T.Group()

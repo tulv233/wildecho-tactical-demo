@@ -5,7 +5,7 @@ import {seedRuins} from './fieldAbilities.js'
 // Exploration boundary for the broad watercourt. The central ruin approach
 // remains governed by approachBounds below, so this larger perimeter adds
 // scouting space without bypassing the sentry puzzle.
-export const courtBounds=(x,z)=>x>=-86&&x<=125&&z>=-78&&z<=111
+export const courtBounds=(x,z)=>x>=-126&&x<=173&&z>=-108&&z<=151
 // Route hints around the captive deliberately stay inside the original ruin
 // approach. The expanded shelves remain fully walkable for manual exploration,
 // while a click-to-route cannot silently bypass the sentry line from beyond

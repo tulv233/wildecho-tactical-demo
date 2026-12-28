@@ -3,9 +3,15 @@ import assert from 'node:assert/strict'
 import * as T from '../vendor/three.module.js'
 import {createTacticalBattle} from '../src/battle3d.js'
 import {createField} from '../src/elements.js'
-import {openSpring,spring,springExit,springApproach,prepareCourt,castInCourt,reconcileCourt,courtPath,captive,guardedAt,guards,flankFormation} from '../src/courtRules.js'
+import {openSpring,spring,springExit,springApproach,prepareCourt,castInCourt,reconcileCourt,courtPath,captive,guardedAt,guards,flankFormation,courtBounds} from '../src/courtRules.js'
 const fresh=()=>{const field=createField();prepareCourt(field);return field}
 const cast=(field,type,x,z,preview=false,from={x:11,z:6})=>castInCourt(field,{type,c:{}},from,{x,z},preview)
+test('The watercourt perimeter leaves a full outer scouting basin',()=>{
+ assert.equal(courtBounds(-126,-108),true)
+ assert.equal(courtBounds(173,151),true)
+ assert.equal(courtBounds(-127,-108),false)
+ assert.equal(courtBounds(173,152),false)
+})
 test('The unaltered court has no unguarded path to Moonhare',()=>{
  assert.equal(courtPath(fresh(),{x:11,z:9},captive,true,true),null)
 })
