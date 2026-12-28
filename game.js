@@ -1,5 +1,6 @@
 import {createCourt} from './src/watercourt.js'
-import {castInCourt,prepareCourt,reconcileCourt,guards,captive,courtBounds,courtPath,guardedAt,hasFlank} from './src/courtRules.js'
+import {courtPlacement,courtSpray,footprint,reactionOverlay} from './src/courtPresence.js'
+import {castInCourt,prepareCourt,reconcileCourt,guards,captive,courtBounds,courtPath,guardedAt,flankFormation} from './src/courtRules.js'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createTacticalBattle } from './src/battle3d.js';
@@ -26,7 +27,7 @@ const LEVELS=[
   {id:2,title:'以弱胜强',subtitle:'空间战术与伙伴分工',goal:'击败钢壳巨兽。',preset:['emberling','mossback','galeowl'],start:[0,1]},
   {id:3,title:'元素实验室',subtitle:'自由组合元素反应',goal:'完成三组实验挑战。',preset:['brookit','voltkit','frosthorn'],start:[0,0]},
   {id:4,title:'没有路的河谷',subtitle:'能力创造通路',goal:'抵达河谷对岸的晶洞。',preset:['brookit','mossback','galeowl'],start:[-3,7]},
-  {id:5,title:'沉眠水庭 · 遗迹营救',subtitle:'旗舰试玩 · 河谷路线与多解法',goal:'救出月茸。',preset:['emberling','brookit','galeowl'],start:[10.8,9]}
+  {id:5,title:'沉眠水庭 · 遗迹营救',subtitle:'旗舰试玩 · 河谷路线与多解法',goal:'救出月茸。',preset:['emberling','voltkit','brookit'],start:[10.8,9]}
 ];
 
 // 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
@@ -499,9 +500,21 @@ window.addEventListener('pointerdown',unlock,{once:true});window.addEventListene
 const menu=document.createElement('div');menu.id='level-select';menu.className='level-select hidden';$('app').appendChild(menu)
 $('hud').insertAdjacentHTML('beforeend',button('level-menu-button','旅程','level-menu-button'))
 $('level-menu-button').onclick=showLevelSelect
+$('hud').insertAdjacentHTML('beforeend',button('survey','俯瞰','level-menu-button'))
+$('survey').title='切换视角 (V)'
+let surveying=false,hoverRoute=null
+function survey(on){
+ surveying=on;hoverRoute=null
+ $('survey').textContent=on?'跟随':'俯瞰'
+ $('survey').setAttribute('aria-pressed',String(on))
+}
+$('survey').onclick=()=>{
+ if(paused()||state.battle||fieldCast||state.glide)return
+ survey(!surveying);frameCamera(false)
+}
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.7 · 沉眠水庭</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.8 · 沉眠水庭</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -621,9 +634,9 @@ function resetRun(ids){
 function enter(index,continuous=false,party=null){
  if(tacticalBattle){state.switching=true;tacticalBattle.finish(false);state.switching=false}
  close();menu.classList.add('hidden');resetInput();$('toast-layer').replaceChildren()
- clearCast(false);useCourt(index===5);state.released=''
+ clearCast(false);survey(false);useCourt(index===5);state.released=''
  const level=LEVELS[index-1]
- state.burnClock=0;state.glide=null;state.truce=false;fireSites.forEach(a=>a.visible=false)
+ state.burnClock=0;state.glide=null;state.truce=false;state.infiltration='';fireSites.forEach(a=>a.visible=false)
  state.campVisits=new Set();state.currentLevel=index;state.runMode=index?'story':'survival'
  const carryResonance=continuous&&index===5?state.routeResonance:null
  state.levelProgress=0;state.won=false;state.levelPaths=new Set();state.hiddenReward=false;state.routeResonance=carryResonance;state.route=null;state.crossing=null
@@ -640,7 +653,7 @@ function enter(index,continuous=false,party=null){
   if(index===3)for(let i=-3;i<=3;i++)f.set(x+i,z-1,'river')
  }
  if(index===5){
-  state.guardCooldown=0;state.scorchAt=0
+  state.guardCooldown=0;state.scorchAt=0;state.lastSafe={x:11,z:9}
   prepareCourt(f,state.previousRoute)
   nodes.ruin.userData.label='遗迹守卫'
   high.position.set(9,.22,7)
@@ -722,6 +735,12 @@ function rescuedMoon(route=records.moonRoute||records.routes.slice().reverse().f
  }else if(route.startsWith('双印共鸣')){
   moon.bond=3;moon.bondMethod='双印共鸣';moon.bondStory='火印和雷印同时亮起时，它第一次回应了你的呼唤。'
   moon.recruitTrait='共鸣倾向 · 元素威力 +5';moon.bonuses={...(moon.bonuses||{}),elementPower:5}
+ }else if(route.startsWith('雾中潜行')){
+  moon.bond=3;moon.bondMethod='雾中潜行';moon.bondStory='你们藏在白雾里，连水声都轻了下来。'
+  moon.recruitTrait='轻步倾向 · 移动 +1';moon.bonuses={...(moon.bonuses||{}),move:1}
+ }else if(route.startsWith('落石为桥')){
+  moon.bond=3;moon.bondMethod='落石为桥';moon.bondStory='石头落下时它吓了一跳，随后跟着你踏过裂谷。'
+  moon.recruitTrait='岩心倾向 · 护甲 +4';moon.bonuses={...(moon.bonuses||{}),armor:4}
  }else if(route.startsWith('侧门突袭')){
   moon.bond=3;moon.bondMethod='侧门救援';moon.bondStory='它记住了你从阴影里找到它。';
   moon.recruitTrait='回声倾向 · 技能射程 +1';moon.bonuses={...(moon.bonuses||{}),range:1}
@@ -750,7 +769,8 @@ const fieldOptions=types=>abilities(state.creatures,types,state.activeId)
 function activateAbility(option){
  if(!spendAbility(option))return false
  const {c,move}=option
- markCreatureAbility(followerActors.find(a=>a.userData.creatureId===c.id),1.2)
+ const actor=followerActors.find(a=>a.userData.creatureId===c.id)
+ markCreatureAbility(actor,1.2)
  if(state.currentLevel!==5)showToast(c.name+' 改变了周围环境',true)
  callCreature(c)
  return true
@@ -829,8 +849,11 @@ function beginCast(c,choice=0){
 function targetCast(target){
  const reaction=castInCourt(state.elementTerrain,fieldCast.option,player.position,target,true)
  Object.assign(fieldCast,{target,reaction})
- const count=reaction?.cells?.length||0
- $('castText').textContent=reaction?.landing?'乘风飞渡':!reaction?'距离过远':count?count+' 格'+(reaction.cells.some(c=>c.value==='plank')?' · 断桥升起':''):reaction.text
+ const count=reaction?.cells?.length||reaction?.mist?.length||0
+ $('castText').textContent=reaction?.landing?'乘风飞渡':!reaction?'距离过远':
+  reaction.roll?(reaction.roll.bridge?'落石为桥':'滚石移位'):
+  reaction.mist?.length?(fieldCast.option.type==='风'?'移雾':'蒸雾 · 遮蔽视线'):
+  count?count+' 格'+(reaction.cells.some(c=>c.value==='plank')?' · 断桥升起':''):reaction.text
  const {type}=fieldCast.option
  const enemies=guards.filter(g=>[target,...(reaction?.conduction||[])].some(p=>g.x===p.x&&g.z===p.z))
  // Offensive casts enter initiative with a real skill preview. Costs and
@@ -845,15 +868,18 @@ function targetCast(target){
 function useFieldOption(option,target){
  const f=state.elementTerrain
  const reaction=castInCourt(f,option,player.position,target,true)
- if(!reaction?.cells?.length||!activateAbility(option))return false
- if(option.type==='火')state.burnClock=0
+ if(!(reaction?.cells?.length||reaction?.mist?.length)||!activateAbility(option))return false
+ const actor=followerActors.find(a=>a.userData.creatureId===option.c.id)
+ if(actor)actor.userData.lookAtPoint={x:target.x,z:target.z}
+ if(option.type==='火'||(option.type==='水'&&reaction.mist?.length))state.burnClock=0
  if(reaction.landing){
   const {x,z}=reaction.landing
   state.glide={a:player.position.clone(),b:new THREE.Vector3(x,heightAt(x,z),z),t:0}
   player.rotation.y=Math.atan2(x-player.position.x,z-player.position.z)
  }else castInCourt(f,option,player.position,target)
  syncTerrain()
- spawnRecruitEffect({position:new THREE.Vector3(target.x,heightAt(target.x,target.z),target.z)},option.c.color)
+ if(reaction.roll)court.roll(reaction.roll,heightAt)
+ else if(!reaction.mist?.length)spawnRecruitEffect({position:new THREE.Vector3(target.x,heightAt(target.x,target.z),target.z)},option.c.color)
  return true
 }
 function useFlagshipLandmark(actor){
@@ -876,11 +902,21 @@ function showFinalApproach(){
  frameCamera(false)
  updateHUD()
  dialog('沉眠水庭','「别靠近它。」','<p>守卫横在月茸与河岸之间。</p>',
- button('leaveGate','退开','secondary')+button('edit','编队','secondary')+button('talkApproach','交涉')+(hasFlank(state.levelPaths)?button('sideApproach','侧翼突袭'):'')+button('frontApproach','迎战','gold'))
- $('leaveGate').onclick=()=>{close();state.guardCooldown=elapsed+1}
+ button('leaveGate','退开','secondary')+button('edit','编队','secondary')+button('talkApproach','交涉')+(flankFormation(state.elementTerrain,player.position)?button('sideApproach','侧翼突袭'):'')+button('frontApproach','迎战','gold'))
+ $('leaveGate').onclick=()=>{
+  close();state.guardCooldown=elapsed+1
+  // If cover expired inside the patrol, retrace a real path to safety.
+  // Stopping at the first guarded step would immediately reopen this dialog.
+  const field=state.elementTerrain
+  if(guardedAt(field,player.position.x,player.position.z)){
+   const steps=courtPath(field,player.position,state.lastSafe,'retreat')||
+    courtPath(field,player.position,{x:11,z:9},'retreat')
+   if(steps)state.walkOrder={steps,retreat:true}
+  }
+ }
  $('edit').onclick=()=>manage(showFinalApproach)
  $('frontApproach').onclick=()=>startBattle('final')
- if($('sideApproach'))$('sideApproach').onclick=()=>{state.levelPaths.add('hidden');startBattle('final')}
+ if($('sideApproach'))$('sideApproach').onclick=()=>startBattle('final',true)
  $('talkApproach').onclick=talk
  function talk(){
  const witness=state.creatures.find(c=>c.bondMethod==='救助'&&bondValue(c)>=4)
@@ -1079,10 +1115,16 @@ high.visible=false;ledgeSteps.visible=false
 // advantage and makes the route choice matter after the interaction ends.
 function heightAt(x,z){
  if(high.visible&&Math.abs(x-high.position.x)<1.5&&Math.abs(z-high.position.z)<1.5)return .44
- return state.elementTerrain?.get?.(Math.round(x),Math.round(z))==='plank'?.18:0
+ const tile=state.elementTerrain?.get?.(Math.round(x),Math.round(z))
+ return tile==='plank'?.18:tile==='ford'?.24:0
 }
-function startBattle(kind){
+function startBattle(kind,flanking=false){
  clearCast(false);close();resetInput();$('interaction').classList.add('hidden')
+ const flank=kind==='final'&&(flanking||player.position.z<3.5)?flankFormation(state.elementTerrain,player.position):null
+ if(kind==='final'){
+  if(flanking&&flank)state.levelPaths.add('hidden')
+  else state.levelPaths.delete('hidden')
+ }
  let {title,enemies}=encounter(kind,enemyCatalog,state.levelPaths.has('hidden'))
  if(kind==='level1-wild'){
   const species=creatureCatalog[state.wild.userData.creatureId]
@@ -1103,12 +1145,11 @@ function startBattle(kind){
  if(kind==='final'){
   positions.enemies=guards.slice(0,enemies.length)
   const used=[...positions.enemies,captive]
-  const flank=state.levelPaths.has('hidden')||state.previousRoute==='乘风飞渡'
-  const desired=flank?[[7,3],[8,2],[9,3]]:[[state.levelPaths.has('highwatch')?9:10,7],[11,6],[13,6]]
+  const desired=flank||[[state.levelPaths.has('highwatch')?9:10,7],[11,6],[13,6]]
   positions.party=party.map((c,i)=>{
    const [x,z]=desired[i]
-   for(let r=0;r<=8;r++)for(let u=x-r;u<=x+r;u++)for(let v=z-r;v<=z+r;v++){
-    if(!courtBounds(u,v)||!field.walk(u,v)||used.some(p=>p.x===u&&p.z===v))continue
+   for(let r=0;r<=16;r++)for(let u=x-r;u<=x+r;u++)for(let v=z-r;v<=z+r;v++){
+    if(!courtBounds(u,v)||!field.walk(u,v)||(r<16&&field.get(u,v)==='fire')||used.some(p=>p.x===u&&p.z===v))continue
     const pos={x:u,z:v};used.push(pos);return pos
    }
    throw Error('战场没有落点')
@@ -1118,7 +1159,7 @@ function startBattle(kind){
  if(kind==='final'){
   const guard=enemies[0]
   guard.armor=true
-  if(state.levelPaths.has('hidden')||state.previousRoute==='乘风飞渡'){
+  if(flank){
 
     title='侧翼切入 · 绕开正面重甲'
   }else if(state.levelPaths.has('highwatch')){
@@ -1196,7 +1237,7 @@ function finishTacticalBattle(won,bs){
    return showWildChoice(state.wild)
  }
  dialog('重新集结',b.retreat?'已撤退':'伙伴需要休息','<p>本场重试恢复全队生命。可以调整阵容再战。</p>',button('backLevels','关卡')+(state.currentLevel>1?button('edit','编队','secondary'):'')+button('retry','重新挑战','gold'))
- const retry=()=>{state.creatures.forEach(c=>c.hp=c.maxHp);startBattle(b.kind)}
+ const retry=()=>{state.creatures.forEach(c=>c.hp=c.maxHp);startBattle(b.kind,state.levelPaths.has('hidden'))}
  $('retry').onclick=retry;$('backLevels').onclick=showLevelSelect
  if($('edit'))$('edit').onclick=()=>manage(retry)
  return
@@ -1275,7 +1316,7 @@ function renderBattle(){
  const plan=b.pos?tacticalBattle.check(skill,b.pos):null
  const preview=plan?.ok&&plan.hits?.length?
   plan.hits.map(h=>name(h.id)+' −'+h.damage+(h.stun?' · 控制':'')+(h.moved?' · 位移':'')).join('　')+
-  (plan.reaction?.conduction?.length?'　⚡ 传导':'')+(plan.text.includes('正面减伤')?'　正面减伤':'')+(plan.seals?.length?'　印记共鸣':''):
+  (plan.reaction?.conduction?.length?'　⚡ 传导':'')+(plan.reaction?.mist?.length?'　蒸雾':'')+(plan.text.includes('正面减伤')?'　正面减伤':'')+(plan.seals?.length?'　印记共鸣':''):
   plan?.text||(!bs.ap?'行动点已用完':skill?'选择落点':'')
  const status=bs.ap+' / '+bs.maxAP+' AP'
  const helping=skill?.category==='支援'
@@ -1326,6 +1367,7 @@ function renderBattle(){
  if(!plan?.ok)return
  if(skill){callCreature(u);tacticalBattle.useSkill(skill,b.pos)}else tacticalBattle.moveTo(b.pos)
  if(tacticalBattle)resetAim()
+ if(plan.reaction?.roll&&state.currentLevel===5) court.roll(plan.reaction.roll,heightAt)
  }
  $('move').onclick=resetAim
  $('endTurn').onclick=()=>{tacticalBattle.endTurn();if(tacticalBattle)resetAim()}
@@ -1352,6 +1394,7 @@ const legacyStart=world.children.length
 const updateGrove=decorateGrove(THREE,world)
 legacyScenery.push(...world.children.slice(legacyStart))
 const court=createCourt(world,high,ledgeSteps)
+const spray=courtSpray(court.group)
 const goldRim=new THREE.DirectionalLight('#ffe0a4',1.55)
 goldRim.position.set(9,6,3);court.group.add(goldRim)
 const shadeTexture=document.createElement('canvas')
@@ -1458,9 +1501,9 @@ function frameCamera(battle){
  // Capture the current camera bearing before moving the target to the player.
  const prior=new THREE.Vector3().subVectors(camera.position,controls.target)
  if(state.currentLevel===5){
-  const t=!!battle||!!fieldCast
+  const t=!!battle||!!fieldCast||surveying
   const angle=Math.atan2(prior.x,prior.z)
-  const d=t?Math.max(14.5,10/Math.min(1,innerWidth/innerHeight)):portrait?8.5:5.85
+  const d=t?Math.max(surveying&&!battle&&!fieldCast?17:14.5,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(13.4,Math.max(8.5,5.95*innerHeight/innerWidth)):5.85
   if(t){
    center.set(11,0,5)
    if(battle){
@@ -1475,7 +1518,7 @@ function frameCamera(battle){
    center.z-=Math.sin(angle)*(portrait?.46:1.08)
    center.y+=1.22
   }
-  const pitch=t?.95:portrait?.32:.154
+  const pitch=t?(surveying&&!battle&&!fieldCast?1.12:.95):portrait?.27:.154
   controls.target.copy(center)
   camera.position.copy(center).add(new THREE.Vector3(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch)).multiplyScalar(d))
   controls.update();camera.updateMatrixWorld();return
@@ -1532,8 +1575,8 @@ function interact(a=near()){
  state.walkOrder=null
  if(sentries.includes(a))a=nodes.ruin
  if(a===moon){
-  if(player.position.distanceTo(a.position)>2||(!state.released&&player.position.z>=2.5&&hasFlank(state.levelPaths))){
-   if(state.released||hasFlank(state.levelPaths)){
+  if(player.position.distanceTo(a.position)>2||(!state.released&&player.position.z>=2.5)){
+   if(state.released||!state.truce){
     const steps=courtPath(state.elementTerrain,player.position,moon.position,!state.released,true)
     if(steps){state.walkOrder={steps,target:moon};return}
     return showToast('去路被挡住了。')
@@ -1541,7 +1584,7 @@ function interact(a=near()){
    return showToast('月茸向后缩了缩。')
   }
   if(state.released)return rescue(state.released)
-  if(!state.truce&&hasFlank(state.levelPaths)&&player.position.z<2.5)return rescue('侧门突袭 · 潜入后庭，营救月茸')
+  if(!state.truce&&player.position.z<2.5)return rescue((state.infiltration||'侧门突袭 · 潜入后庭')+'，营救月茸')
   return showFinalApproach()
  }
  if(!a||player.position.distanceTo(a.position)>(a===nodes.ruin?7.5:5))return showToast('向目标靠近一些')
@@ -1607,18 +1650,30 @@ function drawLabels(){
  el.style.transform=`translate(${Math.round(x-w/2)}px,${Math.round(y-20)}px)`
  }
  let svg=''
+ if(surveying&&!fieldCast&&!bs&&!paused()){
+  const danger=[],f=state.elementTerrain
+  if(!state.released&&!state.truce)for(let x=8;x<=15;x++)for(let z=1;z<=4;z++)
+   if(f.walk(x,z)&&guardedAt(f,x,z))danger.push({x,z})
+  svg+=footprint(danger,project,'#ff9271',.16)
+  const path=state.walkOrder?.steps||(hoverRoute?.version===f.version&&hoverRoute.steps)
+  if(path?.length){
+   const dots=[player.position,...path].map(p=>project(p,.13))
+   const end=dots.at(-1)
+   svg+='<polyline points="'+dots.map(p=>Math.round(p.x)+','+Math.round(p.y)).join(' ')+'" stroke="#ffecac" stroke-dasharray="5 6" stroke-linecap="round" stroke-width="3" fill="none"/><circle cx="'+end.x+'" cy="'+end.y+'" r="8" fill="none" stroke="#ffecac" stroke-width="2"/>'
+  }
+ }
  if(fieldCast&&!paused()){
   const {reaction,target}=fieldCast
-  const cells=[...(reaction?.cells||[]),...(reaction?.conduction||[])]
-  if(target)cells.push({...target,center:true})
-  for(const cell of cells){
-   const pts=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([dx,dz])=>{
-    const p=project({x:cell.x+.48*dx,y:heightAt(cell.x,cell.z),z:cell.z+.48*dz},.15)
-    return Math.round(p.x)+','+Math.round(p.y)
-   })
-   const col=cell.center?'#fffbd8':palette[cell.value]||'#fce773'
-   svg+='<polygon points="'+pts.join(' ')+'" stroke="'+col+'" fill="'+col+'" fill-opacity=".39"/>'
+  const groups=new Map()
+  for(const cell of reaction?.cells||[]){
+   if(!groups.has(cell.value))groups.set(cell.value,[])
+   groups.get(cell.value).push(cell)
   }
+  const tint={water:'#54dbf7',ice:'#b6f8ff',rock:'#e2c585',fire:'#ffa05b',landing:'#8efaca'}
+  for(const [type,cells] of groups)svg+=footprint(cells,project,tint[type]||'#ffe9a9',.27)
+  svg+=footprint(reaction?.conduction,project,'#ffe986',.24)
+  svg+=reactionOverlay(reaction,project)
+  if(target)svg+=footprint([target],project,groups.size||reaction?.mist?.length||fieldCast.initiate?'#fffbd8':'#ff9682',fieldCast.locked?.35:.15)
  }
  if(bs&&!paused())for(const seal of bs.seals){
   const p=project(seal,.18),color=seal.active?'#8ef0be':seal.element==='火'?'#ff9364':'#ffe272'
@@ -1630,6 +1685,7 @@ function drawLabels(){
  }
  if(bs&&b.pos&&!paused()){
  const plan=bs.preview.check
+ svg+=reactionOverlay(plan?.reaction,project)
  const line=(p,q,col)=>{const a=project(p,.2),v=project(q,.2)
  return `<line x1="${a.x}" y1="${a.y}" x2="${v.x}" y2="${v.y}" stroke="${col}" stroke-width="3" stroke-dasharray="6 4"/><circle cx="${v.x}" cy="${v.y}" r="11" fill="none" stroke="${col}" stroke-width="3"/>`}
  for(const tile of plan?.reaction?.cells||[]){
@@ -1643,7 +1699,14 @@ function drawLabels(){
  if(plan?.path){
   let from=bs.selected.mesh.position
   for(const step of plan.path){svg+=line(from,step,'#ffea89');from=step}
- }else svg+=line(bs.selected.mesh.position,b.pos,plan?.ok?'#ffea89':'#ff655b')
+ }else{
+  const from=locate(bs.selected)
+  const obstruction=!plan?.ok&&b.skill&&state.elementTerrain.blocker(from,b.pos)
+  if(obstruction){
+   const [x,z]=obstruction.split(',').map(Number)
+   svg+=line(from,{x,z},'#ff8070')+footprint([{x,z}],project,'#ff8070',.28)
+  }else svg+=line(bs.selected.mesh.position,b.pos,plan?.ok?'#ffea89':'#ff655b')
+ }
  for(const hit of plan?.hits||[])if(hit.moved)svg+=line(hit.from,hit,'white');else if(plan.hits.length>1&&!plan.reaction?.conduction?.length)svg+=line(b.pos,hit,'#9df5ff')
  }
  if(aimSvg._last!==svg){aimSvg.innerHTML=svg;aimSvg._last=svg}
@@ -1704,6 +1767,7 @@ window.addEventListener('keydown',e=>{
  return
  }
  if(paused())return
+ if(k==='v'&&state.currentLevel===5&&!state.battle){$('survey').click();return}
  keys[k]=true
  if(state.battle){
  if(['1','2','3'].includes(k))$('battle').querySelectorAll('[data-creature]')[+k-1]?.click()
@@ -1715,6 +1779,25 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false)
 window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);frameCamera(!!state.battle)})
 const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0)
+canvas.addEventListener('pointerleave',()=>hoverRoute=null)
+canvas.addEventListener('pointermove',e=>{
+ hoverRoute=null
+ if(e.pointerType!=='mouse'||e.buttons||paused()||state.battle||state.currentLevel!==5||(!fieldCast&&!surveying))return
+ if(fieldCast?.locked)return
+ ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera)
+ const p=ray.intersectObject(high)[0]?.point||ray.ray.intersectPlane(plane,new THREE.Vector3())
+ if(!p)return
+ const x=Math.round(p.x),z=Math.round(p.z)
+ if(fieldCast){
+  if(fieldCast.target?.x!==x||fieldCast.target?.z!==z){
+   targetCast({x,z})
+   $('applyCast').disabled=true
+  }
+ }else if(!state.walkOrder&&courtBounds(x,z)){
+  const f=state.elementTerrain
+  hoverRoute={version:f.version,steps:courtPath(f,player.position,{x,z},!state.released&&!state.truce)}
+ }
+})
 canvas.addEventListener('pointerdown',e=>{tap=e.button===0&&e.isPrimary?e:null})
 canvas.addEventListener('pointercancel',()=>tap=null)
 canvas.addEventListener('pointerup',e=>{
@@ -1724,7 +1807,7 @@ canvas.addEventListener('pointerup',e=>{
  ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera)
  if(fieldCast){
   const p=ray.intersectObject(high)[0]?.point||ray.ray.intersectPlane(plane,new THREE.Vector3())
-  if(p)targetCast({x:Math.round(p.x),z:Math.round(p.z)})
+  if(p){fieldCast.locked=true;targetCast({x:Math.round(p.x),z:Math.round(p.z)})}
   return
  }
  const units=tacticalBattle?.state.units.filter(u=>u.hp>0)
@@ -1799,6 +1882,18 @@ function updateExplore(dt){
   return
  }
  if(state.crossing){updateCrossing(dt);return}
+ if(state.currentLevel===5&&!state.truce&&!state.released){
+  const terrain=state.elementTerrain,x=Math.round(player.position.x),z=Math.round(player.position.z)
+  const watched=guardedAt(terrain,x,z,true)
+  if(!watched&&terrain.get(x,z)!=='fire')state.lastSafe={x,z}
+  if(terrain.get(x,z)==='ford')state.infiltration='落石为桥'
+  else if(terrain.mist(x,z)&&watched)state.infiltration='雾中潜行'
+  else if(z>=5)state.infiltration=''
+  // A timed screen can clear during a walk order or while standing still.
+  if(!state.walkOrder?.retreat&&guardedAt(terrain,x,z)&&!(state.guardCooldown>elapsed)){
+   state.walkOrder=null;showFinalApproach();return
+  }
+ }
  if(state.currentLevel===5&&state.elementTerrain.get(player.position.x,player.position.z)==='fire'&&!state.released){
   if((state.scorchAt||0)<elapsed){
    state.scorchAt=elapsed+1
@@ -1811,11 +1906,12 @@ function updateExplore(dt){
     const order=state.walkOrder,p=order.steps[0]
     if(!p){state.walkOrder=null;if(order.target)interact(order.target);return}
     if(!state.elementTerrain.walk(p.x,p.z)||state.elementTerrain.get(p.x,p.z)==='fire'){state.walkOrder=null;return}
+    if(!order.retreat&&state.currentLevel===5&&!state.truce&&!state.released&&guardedAt(state.elementTerrain,p.x,p.z)){state.walkOrder=null;return}
     const pos=player.position,x=p.x-pos.x,z=p.z-pos.z,d=Math.hypot(x,z)
     const k=Math.min(1,dt*(state.elementTerrain.get(pos.x,pos.z)==='water'?3.6:5)/Math.max(.001,d))
     if(d>.01)player.rotation.y=Math.atan2(x,z)
     pos.x+=x*k;pos.z+=z*k;pos.y=heightAt(pos.x,pos.z)
-    for(const v of [controls.target,camera.position]){v.x+=x*k;v.z+=z*k}
+    if(!surveying)for(const v of [controls.target,camera.position]){v.x+=x*k;v.z+=z*k}
     if(k===1)order.steps.shift()
     return
    }
@@ -1842,8 +1938,11 @@ function updateExplore(dt){
       // the same elevation without a separate collision model.
       player.position.y=heightAt(px,pz)
       player.rotation.y=Math.atan2(dx,dz)
-      controls.target.x+=dx*speed*dt;controls.target.z+=dz*speed*dt
-      camera.position.x+=dx*speed*dt;camera.position.z+=dz*speed*dt
+      hoverRoute=null
+      if(!surveying){
+       controls.target.x+=dx*speed*dt;controls.target.z+=dz*speed*dt
+       camera.position.x+=dx*speed*dt;camera.position.z+=dz*speed*dt
+      }
     }
   }
 }
@@ -1852,7 +1951,7 @@ function animate(now=performance.now()){
   const dt=Math.min(.05,Math.max(.001,(now-lastFrame)/1000));lastFrame=now;elapsed+=dt
   if(!paused()&&!state.battle&&!fieldCast){
    updateExplore(dt)
-   if(state.currentLevel===5&&!state.truce&&state.elementTerrain.fireTurns.size){
+   if(state.currentLevel===5&&!state.truce&&(state.elementTerrain.fireTurns.size||state.elementTerrain.mistTurns.size)){
     state.burnClock=(state.burnClock||0)+dt
     if(state.burnClock>4){state.burnClock=0;state.elementTerrain.tick({spread:true})}
    }
@@ -1883,13 +1982,15 @@ function animate(now=performance.now()){
   for(const cue of scenicLights){if(cue.light)cue.light.intensity=.52+.22*Math.sin(elapsed*1.8+cue.phase);if(cue.mat)cue.mat.emissiveIntensity=.22+.16*Math.sin(elapsed*1.5+cue.phase);if(cue.halo)cue.halo.material.opacity=.13+.08*(.5+.5*Math.sin(elapsed*1.45+cue.phase))}
   for(const frag of ruinFragments){const p=frag.mesh.position;const phase=frag.phase;frag.mesh.rotation.y+=dt*(.7+Math.sin(phase)*.12);p.y+=Math.sin(elapsed*1.5+phase)*dt*.035;}
   updateRecruitEffects(dt)
-  updateFollowers(followerActors,player,dt,{heightAt,spacing:state.currentLevel===5?1.68:1.54})
+  const placement=state.currentLevel===5?courtPlacement(state.elementTerrain,player,elapsed):null
+  updateFollowers(followerActors,player,dt,{heightAt,spacing:placement?1.68:1.54,placement})
   for(const actor of followerActors)if(actor.visible)updateCreatureAvatar(actor,elapsed,dt)
   updateWildlife(wildActors,elapsed,dt,{minX:-7,maxX:8,minZ:8,maxZ:15})
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){
    court.update(elapsed)
    const subjects=[player,moon,...followerActors,...sentries,...(tacticalBattle?.state.units.map(u=>u.mesh)||[])].filter(a=>a.visible)
+   spray(state.elementTerrain,subjects,dt)
    shades.forEach((m,i)=>{
     const a=subjects[i];m.visible=!!a
     if(a)m.position.set(a.position.x,heightAt(a.position.x,a.position.z)+.052,a.position.z)

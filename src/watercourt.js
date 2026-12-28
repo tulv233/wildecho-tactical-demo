@@ -54,7 +54,7 @@ export function createCourt(world, high, steps) {
   return m
  }
  const rock=stone('#c5d6c8',.32),ground=stone('#d1e4dd'),step=stone('#abd5bc',.36)
- const floor=mesh(new T.PlaneGeometry(28,28,140,140),ground,11,-.02,6)
+ const floor=mesh(new T.PlaneGeometry(32,32,140,140),ground,11,-.02,6)
  const positions=floor.geometry.attributes.position
  for(let i=0;i<positions.count;i++)positions.setZ(i,(rand()-.5)*.037)
  floor.geometry.computeVertexNormals();floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
@@ -168,7 +168,13 @@ export function createCourt(world, high, steps) {
     vec2 uv=vec2(.5-look.x*.6,look.y*.74)+ripple*.28+wave*.017;
     vec3 refl=texture2D(vista,clamp(uv,.01,.99)).rgb;
     vec3 water=mix(vec3(.008,.104,.136)+n*vec3(.24,.47,.42),refl,.23+.45*pow(1.-look.y,2.));
-    water+=vec3(.8,.93,1.0)*smoothstep(.85,1.,wave)*smoothstep(.14,.46,ripple.x);
+    // Broken streaks of sunlight under the open canopy on the eastern bank.
+    float stripe=p.x-13.25+.18*(p.y-6.)+ripple.y*1.4;
+    float sparkle=smoothstep(.62,.99,wave)*smoothstep(.015,.30,ripple.x);
+    float caustic=abs(sin(7.*p.x+2.*p.y+t+ripple.x*5.)+sin(4.2*p.y-2.*p.x-t));
+    water+=vec3(.44,.79,.83)*sparkle;
+    water+=vec3(1.,.72,.34)*exp(-stripe*stripe*.52)*(.06+1.55*sparkle);
+    water+=vec3(.08,.22,.21)*(1.-smoothstep(.02,.19,caustic));
     water+=vec3(.24,.52,.48)*(1.-smoothstep(.51,.64,edge));
     vec3 ice=vec3(.20,.66,.84)+.25*n+.34*(1.-smoothstep(.02,.046,n));
     gl_FragColor=vec4(mix(water,ice,smoothstep(.25,.7,bank.g)),1.);
@@ -210,8 +216,71 @@ export function createCourt(world, high, steps) {
     gl_FragColor=vec4(1.,clamp(a*a,.12,.95),.09,smoothstep(.35,.65,a)*h*1.55);
    }`})
  const fire=new T.PlaneGeometry(1.12,1.18)
+ let rolling=null
+ const rollingStone=mesh(rubble,rock,0,0,0)
+ rollingStone.castShadow=true
+ rollingStone.visible=false
+ function roll({from,to,bridge},heightAt){
+  const dx=to.x-from.x,dz=to.z-from.z
+  const dest=patch.children.find(m=>m.geometry===rubble&&m.position.x===to.x&&m.position.z===to.z)
+  if(!dest)return
+  dest.visible=false
+  rolling={dest,from,dx,dz,bridge,t:pool.uniforms.time.value,
+   axis:new T.Vector3(dz,0,-dx).normalize(),start:heightAt(from.x,from.z)+.32}
+  rollingStone.visible=true
+ }
+ function updateRoll(time){
+  if(!rolling)return
+  const {dest,from,dx,dz,axis,start,t,bridge}=rolling
+  const f=Math.min(1,(time-t)/.57)
+  if(f>=1||!dest.parent){
+   dest.visible=true;rollingStone.visible=false;rolling=null
+   return
+  }
+  const u=1-(1-f)**2,fall=bridge?Math.max(0,(f-.52)/.48):u
+  rollingStone.position.set(from.x+dx*u,start+(dest.position.y-start)*fall+.22*Math.sin(f*Math.PI),from.z+dz*u)
+  rollingStone.scale.set(.62,.73,.63).lerp(dest.scale,fall)
+  rollingStone.quaternion.setFromAxisAngle(axis,(u-1)*Math.hypot(dx,dz)*1.95)
+ }
+ // Two staggered, view-facing layers let the vapour read both from the
+ // shoreline and overhead. Use a single batch even when clouds overlap.
+ const steam=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
+  uniforms:pool.uniforms,transparent:true,depthWrite:false,
+  vertexShader:`varying vec2 v;varying float seed,opacity;uniform float time;
+   void main(){
+    v=uv;
+    vec3 center=instanceMatrix[3].xyz;
+    seed=dot(center,vec3(12.7,31.1,8.4));
+    opacity=instanceMatrix[2][2];
+    vec4 mv=modelViewMatrix*vec4(center,1.);
+    mv.xy+=position.xy*vec2(instanceMatrix[0][0],instanceMatrix[1][1]);
+    mv.xy+=vec2(.11*sin(time+seed),.074*sin(time*1.45+seed));
+    gl_Position=projectionMatrix*mv;
+   }`,
+  fragmentShader:`varying vec2 v;varying float seed,opacity;uniform float time;uniform sampler2D moss;
+   void main(){
+    vec2 d=(v-.5)*2.;
+    vec2 uv=v*.30+vec2(seed*.33-time*.04,seed*.17-time*.052);
+    float noise=texture2D(moss,uv).g;
+    float body=1.-smoothstep(.08,1.,dot(d,d)+.12*sin(d.x*6.+time)+.1*noise);
+    vec3 color=mix(vec3(.51,.84,.88),vec3(.98,.98,.91),v.y+noise*.24);
+    gl_FragColor=vec4(color,body*opacity*(.25+.25*noise));
+   }`
+ }),17*13*2)
+ steam.frustumCulled=false;steam.count=0;group.add(steam)
  function sync(f,heightAt){
   data.fill(0);patch.clear()
+  steam.count=0
+  for(const [key,turns] of f.mistTurns){
+   const [x,z]=key.split(',').map(Number),y=heightAt(x,z)
+   for(let j=0;j<2;j++){
+    dummy.position.set(x+.11*j,y+.29+.43*j,z-.13*j)
+    dummy.scale.set(1.94-.33*j,1.25-.12*j,turns===1?.55:1)
+    dummy.rotation.set(0,0,0);dummy.updateMatrix()
+    steam.setMatrixAt(steam.count++,dummy.matrix)
+   }
+  }
+  steam.instanceMatrix.needsUpdate=true
   for(const [key,t] of f.cells){
    const [x,z]=key.split(',').map(Number)
    if(x<2||x>20||z< -2||z>12)continue
@@ -219,6 +288,14 @@ export function createCourt(world, high, steps) {
    if(['water','river','ice','gap'].includes(t))data[((z+10)*32+x+4)*4+(t==='ice'?1:t==='gap'?2:0)]=255
    if(t==='rock'){
     const o=mesh(rubble,rock,x,y+.32,z,patch);o.scale.set(.62,.73,.63);o.castShadow=true
+   }
+   if(t==='ford'){
+    const o=mesh(rubble,step,x,y-.23,z,patch)
+    o.scale.set(.59,.23,.62);o.castShadow=o.receiveShadow=true
+    for(let i=0;i<3;i++){
+     const a=i*2.2+.39
+     mesh(rubble,rock,x+.48*Math.cos(a),.064,z+.48*Math.sin(a),patch).scale.set(.2,.114,.16)
+    }
    }
    if(t==='plank')for(let i=0;i<4;i++)mesh(plank,bark,x,.105,z+(i-1.5)*.24,patch).rotation.y=i*.008
    if(t==='vine'){const o=vines.clone();o.position.set(x,y,z);patch.add(o)}
@@ -246,8 +323,8 @@ export function createCourt(world, high, steps) {
   mesh(new T.TorusGeometry(.249,.023,8,24),metal,0,h*.58,.263,actor)
   actor.rotation.z=h>1?-.19:.18
  }
- return {sync,group,carve,enable(value){
+ return {sync,group,carve,roll,enable(value){
    group.visible=value;high.material=value?step:original
    steps.children.forEach((o,i)=>o.material=value?step:stepOriginal[i])
-  },update(time){pool.uniforms.time.value=time;pollen.position.set(.22*Math.sin(time*.28),.18*Math.cos(time*.43),.16*Math.sin(time*.57))}}
+  },update(time){pool.uniforms.time.value=time;updateRoll(time);pollen.position.set(.22*Math.sin(time*.28),.18*Math.cos(time*.43),.16*Math.sin(time*.57))}}
 }

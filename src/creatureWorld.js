@@ -1,4 +1,5 @@
 import { shapeCompanion, shapeSentry } from './rangerCompanions.js';
+import { dress } from './creatureCoat.js';
 import { EVOLUTION_RULES } from './progression.js';
 
 const TYPE_COLOR = {火:'#ff7b61',水:'#63c9ff',雷:'#ffe272',冰:'#9be7ff',岩:'#c5a477',风:'#b5f4df',稀有:'#e7b8ff',敌:'#ad5764'};
@@ -127,9 +128,9 @@ export function createCreatureAvatar(THREE, creature = {}, options = {}) {
     isCreatureActor:true, hostile, state:'idle', home:options.home?.clone?.() || root.position.clone(),
     hp, maxHp:creature.maxHp ?? creature.baseHp ?? hp, recruited:!!options.recruited,
     wild:!hostile && !!options.wild, trust:options.trust || 0, interactionCount:0,
-    bob:Math.random()*Math.PI*2, idleTime:0, hitTime:0, happyTime:0,
+    bob:Math.random()*Math.PI*2, idleTime:0, hitTime:0, happyTime:0, attackTime:0, abilityTime:0,
     profile, passive:profile.passive, passiveLabel:profile.passiveLabel, baseModelScale:scale,
-    speciesStyle:style,
+    speciesStyle:style,coat:dress(model),
     evolution:profile.evolution, evolutionLabel:profile.evolutionLabel, guide:profile.guide,
     ring, baseRingColor:ring.material.color.clone(), aura, groundGlow, profileBadge:badge, parts:{model,body,head,ears,wings,tailParts,legs,eyes,paws,badge,crown,aura,fxGroup,fxMeshes,groundGlow}
   };
@@ -174,9 +175,28 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   const happy = u.state === 'happy';
   const ability = u.state === 'ability';
   const behavior = u.profile.behavior;
+  const water=behavior==='curious', volt=behavior==='restless', fire=behavior==='warm';
+  const rock=behavior==='steady', hare=behavior==='dreamy';
   u.bob += dt * (moving ? 8 : ability ? 6.2 : behavior==='restless' ? 4.7 : behavior==='steady' ? 1.9 : 3);
   u.idleTime = u.state === 'idle' ? u.idleTime+dt : 0;
   const wave = Math.sin(u.bob);
+  // Express anticipation and impact on the visual joints only. The logical
+  // root, collision cells and facing rules are all owned by the controller.
+  const attack=u.state==='attack'?Math.min(1,(u.attackTime+dt)/.28):0;
+  const windup=attack<.28?Math.sin(attack/.28*Math.PI):0;
+  const strike=attack>.28?Math.sin((attack-.28)/.72*Math.PI):0;
+  const recoil=u.state==='hit'?Math.sin(Math.PI*Math.min(1,(u.hitTime+dt)/.25)):0;
+  const cast=ability?Math.sin(Math.PI*Math.min(1,(u.abilityTime+dt)/(u.abilityDuration||.9))):0;
+  const idle=Math.min(1,u.idleTime*.9);
+  const glance=idle*Math.pow(Math.max(0,Math.sin(u.bob*.41)),4);
+  const breathe=wave*(volt?.034:rock?.012:.018);
+  const stretch=breathe-.13*windup-.12*recoil+.086*cast+.08*strike;
+  const size=u.baseModelScale*(u.evolutionStage===3?1.16:u.evolutionStage===2?1.07:1);
+  model.scale.set(size*(1-.48*stretch),size*(1+stretch),size*(1-.17*stretch));
+  u.coat.beat.value=u.bob*(fire?2.65:volt?1.79:.92);
+  u.coat.hit.value=recoil*recoil;
+  u.coat.charge.value=cast+strike+glance*(volt?.24:.045);
+  u.finSpread=(u.finSpread||0)+((u.wading?1:0)-(u.finSpread||0))*(1-Math.exp(-6*dt));
   // A brief warm-white flash makes damage readable from the tactical camera.
   // The model still performs its existing recoil animation, so this is a
   // visual response layered on top of the same gameplay event.
@@ -192,20 +212,27 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
     if (u.aura && u.evolutionStage <= 1) u.aura.visible = false;
   }
   const stride = moving ? Math.sin(u.bob*1.5) : 0;
-  const blink = u.idleTime>0 && (u.idleTime % 4.8)>4.62;
-  model.position.y = wings.length ? .13+.088*wave : Math.abs(stride)*.07;
-  if (ability) model.position.y += Math.abs(Math.sin((u.abilityTime || 0) * 8)) * .12;
-  head.rotation.y = Math.sin(u.bob*.68)*.085;
-  head.rotation.x = (u.hostile ? 0 : -.18) + wave*(behavior==='steady' ? .1 : .045);
-  head.rotation.z = wave*(behavior==='curious' ? .18 : happy ? .13 : 0);
+  const blink = idle ? Math.max(0,1-Math.abs((u.idleTime+u.bob*.053)%4.8-4.61)/.116) : 0;
+  model.position.y = wings.length ? .13+.088*wave : Math.abs(stride)*(hare||behavior==='calm'?.178:.066);
+  model.position.y += cast*(rock?.035:.115)+strike*.09;
+  head.rotation.y = Math.sin(u.bob*.68)*.085+glance*(fire?.68:u.hostile?.21:.34);
+  head.rotation.x = (u.hostile ? .061 : -.133) + wave*(rock ? .1 : .045)+
+    glance*(rock?.32:volt?-.21:water?.19:-.065)+windup*.304-(rock||u.hostile?-.154:.216)*strike+
+    cast*(rock?.318:-.247)+recoil*.176;
+  head.rotation.z = wave*(water ? .099 : happy ? .13 : 0)+glance*(hare?.227:.044);
   legs.forEach((leg,i)=>{
     const diagonal=legs.length===4 ? i===0 || i===3 : i%2===0;
-    leg.rotation.x=(diagonal ? 1 : -1)*stride*.49;
+    const front=u.hostile?i%3===0:i%2===0;
+    leg.rotation.x=(diagonal ? 1 : -1)*stride*(u.hostile?.29:.49)+
+      (front?-1:1)*(strike*.44+cast*(rock?.14:volt?.54:.226))+recoil*(front?.41:-.16);
+    if(volt&&front)leg.rotation.z=(i?1:-1)*(strike*.32-recoil*.35);
   });
-  wings.forEach((wing,i) => wing.rotation.z = (i ? 1 : -1)*Math.sin(u.bob*2.6)*(happy ? .95 : .55));
+  wings.forEach((wing,i) => wing.rotation.z = (i ? 1 : -1)*(Math.sin(u.bob*2.6)*(happy ? .95 : .55)+cast*.47-strike*.52));
   ears.forEach((ear,i)=>{
-    const twitch = behavior==='restless' ? Math.sin(u.bob*3+i)*.12 : behavior==='dreamy' ? Math.sin(u.bob+i)*.19 : wave*.046;
-    ear.rotation.z = ear.userData.rest + (i ? 1 : -1)*(twitch+(happy ? .16 : 0));
+    const twitch = hare ? Math.sin(u.bob+i)*.19 : wave*.046;
+    ear.rotation.z = ear.userData.rest + (i ? 1 : -1)*(twitch+(happy ? .16 : 0)-recoil*.43);
+    ear.rotation.x = water ? .18*Math.sin(u.bob*1.4+i*.35)+.17*u.finSpread+.22*cast : -strike*.53+.17*glance;
+    ear.rotation.y = water ? (i?1:-1)*(.24-.418*u.finSpread-.29*cast) : 0;
   });
   paws.forEach((paw,i)=>{
     const lift = happy && i===1 ? .48 + wave*.1 : 0;
@@ -213,8 +240,12 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
     paw.rotation.z = (i ? 1 : -1)*(.42+lift*2);
     paw.rotation.x = (i ? 1 : -1)*stride*.62;
   });
-  eyes.forEach(eye => eye.scale.y = blink ? .015 : eye.userData.open);
-  tailParts.forEach((tail,i) => tail.rotation.z = Math.sin(u.bob*1.4+i)*.25);
+  eyes.forEach(eye => eye.scale.y = Math.max(.015,1-.99*blink-.85*recoil-.27*strike)*eye.userData.open);
+  tailParts.forEach(tail => {
+    tail.rotation.y=Math.sin(u.bob*1.36)*(water?.242+.219*u.finSpread:.146);
+    tail.rotation.z=Math.sin(u.bob*1.12)*(water?.29:.187);
+    tail.rotation.x=(fire?.087:.148)*Math.sin(u.bob*1.52)-.37*strike+.13*cast-.25*recoil;
+  });
   if (u.creatureId==='voltkit' || u.creatureId==='voltlynx') {
     const pulse=.5+.5*Math.sin(u.bob*3.4);
     u.ring.material.opacity=Math.min(1,(u.ringOpacity||.6)+pulse*.18);
@@ -259,14 +290,13 @@ export function updateCreatureAvatar(actor, elapsed, dt = .016) {
   } else if (u.state === 'hit') {
     u.hitTime += dt;
     model.rotation.z = Math.sin(u.hitTime*29)*.21;
-    model.position.z = -Math.sin(u.hitTime*14)*.13;
-    if (u.hitTime >= .22) { u.state='idle'; u.hitTime=0; }
+    model.position.z = -recoil*.266;
+    if (u.hitTime >= .25) { u.state='idle'; u.hitTime=0; }
   } else if (u.state === 'attack') {
     u.attackTime = (u.attackTime || 0)+dt;
-    const lunge = Math.sin(Math.min(1,u.attackTime/.18)*Math.PI);
-    model.rotation.x = lunge*.19;
-    model.position.z = lunge*.14;
-    if (u.attackTime >= .18) u.state='idle';
+    model.rotation.x = .165*strike-.09*windup;
+    model.position.z = strike*(u.hostile?.488:.368)-.113*windup;
+    if (u.attackTime >= .28) {u.state='idle';u.attackTime=0;}
   } else if (u.state === 'ability') {
     u.abilityTime = (u.abilityTime || 0) + dt;
     const pulse = .5 + .5 * Math.sin(u.abilityTime * 11);
@@ -309,8 +339,10 @@ export function updateFollowers(followers = [], player, dt = .016, options = {})
     const rank = [[1],[1,-1],[1,-1,-1.88]][followers.length-1];
     const side = spacing*(rank?.[i] ?? i);
     const behind = spacing * ([.39,.08,-1.08][i] ?? 1);
-    const dx = player.position.x + cs*side - sn*behind - actor.position.x;
-    const dz = player.position.z - sn*side - cs*behind - actor.position.z;
+    const slot={x:player.position.x+cs*side-sn*behind,z:player.position.z-sn*side-cs*behind};
+    const goal=options.placement?.(actor,i,slot) || slot;
+    const dx=goal.x-actor.position.x, dz=goal.z-actor.position.z;
+    const idleYaw=goal.yaw ?? player.rotation.y;
     const d = Math.hypot(dx,dz);
     const spawned = !actor.userData.formationReady;
     if(spawned){
@@ -319,19 +351,22 @@ export function updateFollowers(followers = [], player, dt = .016, options = {})
       actor.userData.groundGlow.visible=false;
       actor.userData.parts.fxGroup.visible=false;
     }
+    let desiredYaw=idleYaw;
     if (d > .1) {
       const step = spawned || d>10 ? 1 : Math.min(1,dt*6,(options.speed || 6.4)*dt/d);
       actor.position.x += dx*step;
       actor.position.z += dz*step;
-      const yaw = Math.atan2(dx,dz) - actor.rotation.y;
-      actor.rotation.y += Math.atan2(Math.sin(yaw),Math.cos(yaw))*(1-Math.exp(-17*dt));
-    } else {
-      const yaw = player.rotation.y-actor.rotation.y;
-      actor.rotation.y += Math.atan2(Math.sin(yaw),Math.cos(yaw))*Math.min(1,dt*5);
+      desiredYaw=Math.atan2(dx,dz);
     }
-    if(spawned || d>10)actor.rotation.y=player.rotation.y;
-    if (options.heightAt) actor.position.y = options.heightAt(actor.position.x,actor.position.z);
     const u = actor.userData;
+    if (u.state==='ability' && u.lookAtPoint){
+      const tx=u.lookAtPoint.x-actor.position.x,tz=u.lookAtPoint.z-actor.position.z;
+      if(Math.hypot(tx,tz)>.05)desiredYaw=Math.atan2(tx,tz);
+    } else u.lookAtPoint=null;
+    const yaw=desiredYaw-actor.rotation.y, speed=u.lookAtPoint?24:d>.1?17:5;
+    actor.rotation.y+=Math.atan2(Math.sin(yaw),Math.cos(yaw))*(1-Math.exp(-speed*dt));
+    if(spawned || d>10)actor.rotation.y=idleYaw;
+    if (options.heightAt) actor.position.y = options.heightAt(actor.position.x,actor.position.z);
     if (u.state==='idle' || u.state==='move') u.state=d>.1 ? 'move' : 'idle';
   });
 }

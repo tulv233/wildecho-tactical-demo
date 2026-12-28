@@ -4,6 +4,7 @@ export const guards=[{x:11,z:3},{x:14,z:3},{x:9,z:2}]
 export const captive={x:12,z:1}
 const bridge=[[13,1],[14,1],[14,2],[15,2],[15,3],[15,4]]
 export function prepareCourt(field,route){
+ field.waterCourt=true
  for(let x=3;x<=19;x++){
   if(x<8)field.set(x,4,'river')
   if(x>=9&&x<=11)field.set(x,4,'water')
@@ -29,6 +30,7 @@ export function reconcileCourt(field,paths){
  }
  if(field.get(15,2)==='plank')paths.add('rune')
  for(let x=3;x<=7;x++)if(field.get(x,4)==='ice')paths.add('frost')
+ for(let x=3;x<=19;x++)if(field.get(x,4)==='ford')paths.add('causeway')
 }
 export function connectDial(field,element,target,reaction,preview){
  if(element!=='雷'||field.get(15,2)==='plank')return false
@@ -47,7 +49,7 @@ export function castInCourt(field,option,from,to,preview=false){
  // Aim a gust at the far bank to ride it. A gust carrying a flame
  // still resolves as a fire trail. Neither dry-ground steps nor occupied
  // landings may be used as free teleports.
- if(option.type==='风'&&!reaction.cells?.length&&field.walk(target.x,target.z)&&
+ if(option.type==='风'&&!reaction.cells?.length&&!reaction.mist?.length&&field.walk(target.x,target.z)&&
     !guardedAt(field,target.x,target.z)&&field.get(target.x,target.z)!=='fire'&&
     !field.blocker(from,target)&&Math.hypot(target.x-from.x,target.z-from.z)<=5.5){
   const line=Array.from({length:12},(_,i)=>field.get(from.x+(target.x-from.x)*i/12,from.z+(target.z-from.z)*i/12))
@@ -59,14 +61,38 @@ export function castInCourt(field,option,from,to,preview=false){
  connectDial(field,option.type,target,reaction,preview)
  return reaction
 }
-export const hasFlank=paths=>['rootgate','boulder','rune','frost','highwatch','glide'].some(p=>paths.has(p))
+
+// A flanking formation needs an actual way to the far bank. A new rock,
+// fire or a dispersing cloud can close it after it was first discovered.
+export function flankFormation(field,from){
+ const queue=[{x:Math.round(from.x),z:Math.round(from.z)}]
+ const seen=new Set(),slots=[]
+ for(const p of queue){
+  const {x,z}=p,k=x+','+z
+  if(seen.has(k))continue
+  seen.add(k)
+  if(!courtBounds(x,z)||!field.walk(x,z)||field.get(x,z)==='fire'||
+    x===captive.x&&z===captive.z||guards.some(g=>g.x===x&&g.z===z))continue
+  if(guardedAt(field,x,z)&&p!==queue[0])continue
+  if(z<4&&Math.abs(x-11)<=5){
+   slots.push([x,z])
+   if(slots.length===3)return slots
+  }
+  for(const [dx,dz] of [[0,-1],[-1,0],[1,0],[0,1]])queue.push({x:x+dx,z:z+dz})
+ }
+ return null
+}
 
 
 // Use the same four-way steps as tactical movement. Route clicks avoid flames
 // and the sentries' reach. Manual steering can still enter a hazard.
-export function guardedAt(field,x,z){
+export function guardedAt(field,x,z,ignoreMist=false){
  // The ruined wall screens the two flanks from the forward sentries.
  const u=Math.round(x),v=Math.round(z)
+ // No cover permits walking through a guard. Otherwise steam conceals
+ // the approach without changing the water, vegetation or rocks below.
+ if(guards.some(g=>g.x===u&&g.z===v))return true
+ if(!ignoreMist&&field.mist(u,v))return false
  if(v<=4&&((u===8&&field.walk(8,4))||(u===12&&field.walk(12,4))||(u===15&&field.get(15,4)==='plank')))return false
  return guards.some(g=>Math.hypot(u-g.x,v-g.z)<1.42)
 }
@@ -81,7 +107,7 @@ export function courtPath(field,from,to,guarded=true,near=false){
    if(!courtBounds(next.x,next.z)||seen.has(id))continue
    seen.add(id)
    if(!field.walk(next.x,next.z)||field.get(next.x,next.z)==='fire')continue
-   if(guarded&&guardedAt(field,next.x,next.z))continue
+   if(guarded==='retreat'?guards.some(g=>g.x===next.x&&g.z===next.z):guarded&&guardedAt(field,next.x,next.z))continue
    todo.push({...next,steps:[...steps,next]})
   }
  }

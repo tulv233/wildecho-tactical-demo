@@ -1,0 +1,112 @@
+import * as T from 'three'
+
+// The opening party spots points of interest. A moving ranger immediately
+// recalls them to formation. Scouting never changes a tile or spends a move.
+export function courtPlacement(field,player,clock) {
+ const p=player.position
+ const portrait=innerWidth/innerHeight<.7
+ const opening=Math.hypot(p.x-10.8,p.z-9)<.25
+ return (actor,index,slot)=>{
+  const id=actor.userData.creatureId
+  if(opening){
+   const look=Math.sin(clock*1.15)
+   if(id==='emberling'&&index===0&&field.walk(9,8))
+    return {x:portrait?9.33:8.94,z:8.08,yaw:1.53+.39*look}
+   if(id==='voltkit'&&index===1)
+    return {x:12.01,z:9.32,yaw:1.37+.22*look}
+   if(id==='brookit'&&index===2&&field.get(13,8)==='water')
+    return {x:portrait?13.18:13.48,z:7.94,yaw:1.87+.24*look}
+  }
+  // Keep the companions on the near bank when a normal slot falls into
+  // the chasm, a thorn wall or a fire. Flying partners may hover over water.
+  const legal=(x,z)=>x>=3&&x<=19&&z>=-1&&z<=11&&
+    (field.walk(x,z)||id==='galeowl'&&['river','gap'].includes(field.get(x,z)))&&field.get(x,z)!=='fire'
+  for(const t of [1,.8,.6,.4,.2]){
+   const x=p.x+(slot.x-p.x)*t,z=p.z+(slot.z-p.z)*t
+   if(legal(x,z))return {x,z}
+  }
+  return {x:p.x,z:p.z}
+ }
+}
+
+// Ripples and droplets use a fixed pool. Only the actual water tiles react.
+export function courtSpray(parent){
+ const rings=new T.InstancedMesh(new T.RingGeometry(.97,1,42).rotateX(-Math.PI/2),
+  new T.MeshBasicMaterial({color:0xcafaff,opacity:.65,transparent:true,depthWrite:false}),32)
+ const drops=new T.InstancedMesh(new T.SphereGeometry(1,5,4),
+  new T.MeshBasicMaterial({color:0xc0f4ff,opacity:.88,transparent:true,depthWrite:false}),192)
+ parent.add(rings,drops)
+ const dummy=new T.Object3D()
+ rings.frustumCulled=drops.frustumCulled=false
+ const tracks=new WeakMap(),pulses=[]
+ const wet=(f,x,z)=>['water','river'].includes(f.get(x,z))
+ return (field,subjects,dt)=>{
+  const walked=a=>{
+   const p=a.position
+   const trace=tracks.get(a)||{x:p.x,z:p.z,t:0}
+   tracks.set(a,trace)
+   const water=a.userData.wading=wet(field,p.x,p.z)&&p.y<.08&&a.userData.type!=='风'
+   const d=Math.hypot(trace.x-p.x,trace.z-p.z)
+   trace.t+=dt
+   if(!water){trace.x=p.x;trace.z=p.z;trace.t=0;return}
+   const play=a.userData.creatureId==='brookit'
+   if((trace.t>.105&&d>.26)||trace.t>(play?1.32:2.8)){
+    trace.t=0;trace.x=p.x;trace.z=p.z
+    pulses.push({x:p.x,z:p.z,age:0,splash:d>.2||play})
+   }
+  }
+  for(const a of subjects)walked(a)
+  if(pulses.length>32)pulses.splice(0,pulses.length-32)
+  rings.count=drops.count=0
+  for(let i=pulses.length-1;i>=0;i--){
+   const v=pulses[i],t=v.age+=dt
+   if(t>=.81||!wet(field,v.x,v.z)){pulses.splice(i,1);continue}
+   const r=.08+t*.62
+   dummy.position.set(v.x,.063,v.z)
+   dummy.scale.setScalar(r);dummy.updateMatrix()
+   rings.setMatrixAt(rings.count++,dummy.matrix)
+   if(!v.splash||t>.4)continue
+   for(let k=0;k<6;k++){
+    const a=k*2.4+i,y=t*((k%3)*.62+2.25-9*t)
+    if(y<0)continue
+    dummy.position.set(v.x+Math.cos(a)*r*1.45,y+.065,v.z+Math.sin(a)*r*1.45)
+    dummy.scale.set(.015,.025,.015);dummy.updateMatrix()
+    drops.setMatrixAt(drops.count++,dummy.matrix)
+   }
+  }
+  rings.instanceMatrix.needsUpdate=drops.instanceMatrix.needsUpdate=true
+ }
+}
+
+// Draw just the exposed edges of contiguous cells. The same projection
+// shows mist and displaced objects in the field and in tactical targeting.
+export function footprint(cells,project,color,alpha=.17){
+ if(!cells?.length)return ''
+ const keys=new Set(cells.map(c=>c.x+','+c.z))
+ const offsets=[[0,-1],[1,0],[0,1],[-1,0]]
+ let fill='',edge=''
+ for(const {x,z} of cells){
+  const points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>{
+   const p=project({x:x+u*.5,z:z+v*.5},.13)
+   return Math.round(p.x)+','+Math.round(p.y)
+  })
+  fill+='M'+points.join('L')+'Z'
+  offsets.forEach(([u,v],i)=>{
+   if(!keys.has((x+u)+','+(z+v)))edge+='M'+points[i]+'L'+points[(i+1)%4]
+  })
+ }
+ return '<path d="'+fill+'" fill="'+color+'" fill-opacity="'+alpha+'"/><path d="'+edge+'" stroke="'+color+'" stroke-width="1.8" fill="none"/>'
+}
+
+export function reactionOverlay(reaction,project){
+ if(!reaction)return ''
+ let svg=footprint(reaction.mist,project,'#cbfbff',.25)
+ const roll=reaction.roll
+ if(roll){
+  const p=project(roll.from,.64),q=project(roll.to,.28)
+  const d=Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI
+  svg+='<path d="M'+p.x+','+p.y+'L'+q.x+','+q.y+'" fill="none" stroke="#ffeb9f" stroke-width="4"/>'
+  svg+='<path d="M2 0L-12 -8L-9 0L-12 8Z" transform="translate('+q.x+' '+q.y+') rotate('+d+')" fill="#ffeb9f"/>'
+ }
+ return svg
+}

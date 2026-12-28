@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import * as T from '../vendor/three.module.js'
+import {createTacticalBattle} from '../src/battle3d.js'
 import {createField} from '../src/elements.js'
-import {prepareCourt,castInCourt,reconcileCourt,courtPath,captive} from '../src/courtRules.js'
+import {prepareCourt,castInCourt,reconcileCourt,courtPath,captive,guardedAt,guards,flankFormation} from '../src/courtRules.js'
 const fresh=()=>{const field=createField();prepareCourt(field);return field}
 const cast=(field,type,x,z,preview=false,from={x:11,z:6})=>castInCourt(field,{type,c:{}},from,{x,z},preview)
 test('The unaltered court has no unguarded path to Moonhare',()=>{
@@ -40,4 +42,135 @@ test('A gust crosses a deep channel, never rock or ordinary dry land',()=>{
  assert.equal(cast(f,'风',8,3,true,{x:8,z:6}).landing,undefined)
  assert.equal(cast(f,'风',3,0,true,{x:17,z:9}),null)
 })
+test('Steam opens a temporary path through the guarded shallows without drying the circuit',()=>{
+ const f=fresh(),from={x:11,z:9},before=f.version
+ const plan=cast(f,'火',10,4,true,from)
+ assert.equal(f.version,before)
+ assert.equal(f.mistTurns.size,0)
+ assert.deepEqual(cast(f,'火',10,4,false,from),plan)
+ assert.equal(f.get(10,4),'water')
+ assert.equal(f.mist(10,4),3)
+ assert.ok(cast(f,'雷',10,4,true).conduction.some(p=>p.x===11&&p.z===3))
+ const path=courtPath(f,from,captive,true,true)
+ assert.ok(path?.some(p=>p.z===4&&f.mist(p.x,p.z)))
+ for(const g of guards)assert.equal(guardedAt(f,g.x,g.z),true)
+ assert.ok(!path.some(p=>guards.some(g=>p.x===g.x&&p.z===g.z)))
+ f.tick().tick().tick()
+ assert.equal(f.mistTurns.size,0)
+ assert.equal(courtPath(f,from,captive,true,true),null)
+ const fallback=courtPath(f,{x:10,z:3},{x:11,z:5},'retreat')
+ assert.ok(fallback?.length)
+ assert.ok(!fallback.some(p=>guards.some(g=>p.x===g.x&&p.z===g.z)))
+})
+test('Dousing flames makes steam which wind moves without refreshing its duration',()=>{
+ const f=fresh()
+ f.set(10,3,'fire')
+ cast(f,'水',10,3)
+ f.tick()
+ assert.equal(f.mist(10,3),2)
+ const plan=cast(f,'风',10,3,true)
+ assert.equal(f.mist(10,3),2)
+ assert.deepEqual(cast(f,'风',10,3),plan)
+ assert.equal(f.mist(10,3),0)
+ assert.equal(f.mist(10,1),2)
+ assert.equal(f.get(10,3),'water')
+ const copy=createField(f)
+ copy.tick().tick()
+ assert.equal(copy.mistTurns.size,0)
+ assert.equal(f.mist(10,1),2)
+ f.reset()
+ assert.equal(f.mistTurns.size,0)
+})
+test('A rolled boulder or movable cover creates a lasting crossing on either bank',()=>{
+ for(const x of [16,7]){
+  const f=fresh(),from={x,z:7}
+  if(x===7)cast(f,'岩',x,5,false,from)
+  assert.equal(f.get(x,5),'rock')
+  const before=f.version,plan=cast(f,'风',x,5,true,from)
+  assert.equal(f.version,before)
+  assert.deepEqual(plan.roll,{from:{x,z:5},to:{x,z:4},bridge:true})
+  assert.deepEqual(cast(f,'风',x,5,false,from),plan)
+  f.tick().tick().tick()
+  assert.equal(f.get(x,4),'ford')
+  assert.equal(f.get(x,5),x===7?'vegetation':'')
+  assert.ok(courtPath(f,from,captive,true,true)?.some(p=>p.x===x&&p.z===4))
+ }
+})
+test('Moved cover keeps its charges and cannot roll over a creature',()=>{
+ const f=fresh()
+ f.react('岩',{x:5,z:9},{x:7,z:9},[],false,{coverCharges:1})
+ const clash=f.react('风',{x:5,z:9},{x:7,z:9},[{id:'sentinel',x:8,z:9}])
+ assert.equal(clash.roll,undefined)
+ assert.equal(f.durability(7,9),2)
+ f.set(9,9,'water')
+ const result=cast(f,'风',7,9,false,{x:5,z:9})
+ assert.equal(result.roll.bridge,false)
+ assert.equal(f.durability(9,9),2)
+ assert.equal(f.durability(7,9),0)
+ assert.ok(f.hitCover({x:8,z:9},{x:10,z:9}))
+ assert.ok(f.hitCover({x:8,z:9},{x:10,z:9}))
+ assert.equal(f.get(9,9),'water')
+})
+const battleAt=(field,hero,foe)=>createTacticalBattle({
+ THREE:T,scene:new T.Scene(),field,levelId:'final',
+ party:[{id:'leader',name:'焰芽',type:'火',hp:100,maxHp:100,atk:20,skills:[]}],
+ enemies:[{id:'watcher',name:'守卫',type:'敌',hp:100,maxHp:100,atk:20,range:7}],
+ positions:{party:[hero],enemies:[foe]}
+})
+const attack=element=>({id:'cast',element,cost:1,range:7,damage:15})
+test('Steam blocks ranged attacks for both sides, wind can move it, and melee still works',()=>{
+ const f=fresh(),target={x:11,z:3},battle=battleAt(f,[11,8],[11,3])
+ const basic={id:'basic',range:7,cost:1,damage:15}
+ assert.equal(battle.getThreats()[0].kind,'attack')
+ assert.equal(battle.check(basic,target).ok,true)
+ assert.ok(battle.useSkill(attack('火'),{x:11,z:5}))
+ assert.equal(battle.getThreats()[0].kind,'blocked')
+ assert.equal(battle.check(basic,target).ok,false)
+ assert.equal(f.blocked(target,{x:11,z:4}),false)
+ assert.equal(battle.state.ap,3)
+ const gust=battle.check(attack('风'),{x:11,z:5})
+ assert.ok(gust.ok&&gust.reaction.mist.length)
+ assert.ok(battle.useSkill(attack('风'),{x:11,z:5}))
+ assert.equal(f.mist(11,7),0)
+ battle.endTurn()
+ assert.equal(battle.state.units[0].hp,100)
+ battle.finish(false)
+ assert.ok(f.mistTurns.size)
+})
+test('Rolling the shore rock during combat opens the same crossing after combat',()=>{
+ const f=fresh(),from={x:16,z:7},battle=battleAt(f,[16,7],[11,3])
+ const gust=attack('风'),rock={x:16,z:5}
+ assert.ok(battle.check(gust,rock).reaction.roll.bridge)
+ assert.equal(f.walk(16,4),false)
+ assert.ok(battle.useSkill(gust,rock))
+ assert.ok(battle.check(null,{x:16,z:4}).ok)
+ battle.finish(true)
+ assert.ok(courtPath(f,from,captive,true,true)?.some(p=>p.x===16&&p.z===4))
+})
+test('A trapped rock cannot be rolled onto Moonhare or waste an action',()=>{
+ const f=fresh(),rock={x:11,z:1},gust=attack('风')
+ f.set(rock.x,rock.z,'rock')
+ const battle=battleAt(f,[9,1],[11,3])
+ assert.equal(battle.check(gust,rock).ok,false)
+ assert.equal(battle.useSkill(gust,rock),false)
+ assert.equal(battle.state.ap,4)
+ assert.equal(f.get(11,1),'rock')
+ assert.equal(f.walk(captive.x,captive.z),true)
+})
 
+test('Flanking follows the open bank, and closing the route revokes deployment',()=>{
+ const f=fresh(),from={x:11,z:5}
+ assert.equal(flankFormation(f,from),null)
+ cast(f,'火',10,4)
+ const ambush=flankFormation(f,from)
+ assert.equal(ambush.length,3)
+ assert.ok(ambush.every(([x,z])=>f.mist(x,z)))
+ f.tick().tick().tick()
+ assert.equal(flankFormation(f,from),null)
+ cast(f,'风',16,5,false,{x:16,z:7})
+ assert.ok(flankFormation(f,from).every(([x])=>x===16))
+ f.set(16,4,'rock')
+ assert.equal(flankFormation(f,from),null)
+ cast(f,'冰',7,4)
+ assert.ok(flankFormation(f,from).every(([x])=>x<9))
+})

@@ -163,7 +163,7 @@ button{color:inherit}
 /* Watercourt • keep the landscape visible while exploring */
 .court .hud{padding:20px 24px;background:linear-gradient(#071d29aa,transparent);height:105px;justify-content:start}
 .court .brand,.court .progress,.court .hud-stats,.court .eyebrow{display:none}
-.court .quest{margin:0;min-width:0;text-align:left;text-shadow:0 1px 4px #061719}
+.court .quest{display:block;margin:0;min-width:0;text-align:left;text-shadow:0 1px 4px #061719}
 .court #questText{font:600 16px Georgia,"Songti SC","SimSun",serif;letter-spacing:2px;color:#fff0c8}
 .court:not(.fighting) .level-menu-button{top:13px;right:16px;background:#10212b9e;border:1px solid #e1c48685;color:#ffefd1}
 .court .roster{align-items:center;gap:6px;width:auto}
@@ -190,3 +190,13 @@ button{color:inherit}
  #castText{max-width:90px}
 }
 
+#survey{display:none}
+.court:not(.fighting):not(.casting) #survey{display:block;right:70px}
+.court #survey[aria-pressed=true]{color:#fff5c2;border-color:#f5ce87}
+.court .level-menu-button{min-height:32px}
+@media(max-width:420px){
+ .court .hud{padding:17px 12px}
+ .court #questText{font-size:13px;letter-spacing:1px}
+ .court:not(.fighting) .level-menu-button{padding:6px 9px;right:10px;top:10px}
+ .court:not(.fighting):not(.casting) #survey{right:60px}
+}

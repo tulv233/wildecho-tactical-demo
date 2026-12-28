@@ -1,7 +1,8 @@
 // Parametric patches share one indexed, vertex-painted mesh per moving joint.
 // Curves have a transported frame so tapers stay smooth around tight bends.
-export function sculpt(T,parent,name) {
+export function sculpt(T,parent,name,paintCodes=null) {
   const positions=[], colors=[], indices=[], paint=new T.Color()
+  const finishes=[]
   const pi=Math.PI
   function surface(cols,rows,sample,wrap=true) {
     const base=positions.length/3, stride=cols+(wrap?0:1)
@@ -10,6 +11,7 @@ export function sculpt(T,parent,name) {
       positions.push(x,y,z)
       paint.set(tint).multiplyScalar(value)
       colors.push(paint.r,paint.g,paint.b)
+      if(paintCodes)finishes.push(...(paintCodes[tint] || paintCodes.default))
       if(j===rows||i===cols)continue
       const a=base+j*stride+i,b=base+j*stride+(i+1)%stride
       indices.push(a,b,a+stride, b,b+stride,a+stride)
@@ -45,13 +47,15 @@ export function sculpt(T,parent,name) {
     surface(sides,steps,(u,v,i)=>{
       const {p,side,front,r}=rings[i],a=u*2*pi
       const x=Math.sin(a)*r,z=Math.cos(a)*r*flatness
-      return [p.x+x*side.x+z*front.x,p.y+x*side.y+z*front.y,p.z+x*side.z+z*front.z,tint,.84+.24*Math.sin(v*pi)]
+      return [p.x+x*side.x+z*front.x,p.y+x*side.y+z*front.y,p.z+x*side.z+z*front.z,
+        typeof tint==='function'?tint(u,v):tint,.84+.24*Math.sin(v*pi)]
     })
   }
   function finish(){
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
     g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+    if(paintCodes)g.setAttribute('coat',new T.Float32BufferAttribute(finishes,3))
     g.setIndex(indices)
     g.computeVertexNormals()
     const mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.75,side:T.DoubleSide}))

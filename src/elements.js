@@ -45,6 +45,17 @@ export function createField(seed = {}) {
     cells: new Map(),
     fireTurns: new Map(),
     fireUnderlay: new Map(),
+    // Vapour sits above the floor. Floods below it still conduct, ice is
+    // still solid and moving a cloud never rewrites either surface.
+    mistTurns: new Map(),
+    mist(x,z) { return this.mistTurns.get(key(x,z)) || 0; },
+    obscured(a,b) {
+      if (!this.mistTurns.size) return false;
+      const start=point(a), end=point(b);
+      if (Math.abs(start.x-end.x)+Math.abs(start.z-end.z)<=1) return false;
+      return !!(this.mist(start.x,start.z) || this.mist(end.x,end.z) ||
+        ray(start,end).some(cell => this.mistTurns.has(cell)));
+    },
     covers: new Map(),
     version: 0,
     get(x, z) { return this.cells.get(key(x, z)) || ''; },
@@ -82,8 +93,9 @@ export function createField(seed = {}) {
       }
       return null;
     },
-    blocked(a, b) { return !!this.blocker(a, b); },
+    blocked(a, b) { return this.obscured(a,b) || !!this.blocker(a, b); },
     hitCover(a, b) {
+      if (this.obscured(a,b)) return false;
       // Permanent scenery can shield a player-built barricade behind it.
       const cell = this.blocker(a, b), cover = this.covers.get(cell);
       if (!cover) return false;
@@ -95,10 +107,14 @@ export function createField(seed = {}) {
       this.cells.clear();
       this.fireTurns.clear();
       this.fireUnderlay.clear();
+      this.mistTurns.clear();
+      this.waterCourt=false;
       this.covers.clear();
       return this.inherit(nextSeed);
     },
     inherit(previous) {
+      if (previous?.waterCourt) this.waterCourt=true;
+      for (const [cell,turns] of previous?.mistTurns || []) this.mistTurns.set(cell,turns);
       const source = previous?.cells instanceof Map ? previous.cells : Object.entries(previous || {});
       for (const [cell, value] of source) {
         if (!value) continue;
@@ -115,6 +131,11 @@ export function createField(seed = {}) {
       return this;
     },
     tick(options = {}) {
+      for (const [cell,turns] of this.mistTurns) {
+        if (turns<=1) this.mistTurns.delete(cell);
+        else this.mistTurns.set(cell,turns-1);
+        this.version++;
+      }
       // Fire is a world state, so it should be able to consume the brush that
       // surrounds it between turns.  The spread is intentionally opt-in for
       // callers that only want a timer tick (save previews and unit tests),
@@ -176,8 +197,19 @@ export function createField(seed = {}) {
     const affected = (cells, damage) => enemies.filter(u => cells.has(key(u.x, u.z)))
       .map(u => ({ ...u, damage, stun: true }));
     let hits = [], text = '';
+    const mist = new Map();
+    // A direct fire strike on a pool boils its surface. Dousing existing
+    // flames also raises a smaller bank of steam at every extinguished cell.
+    function steam(cell,radius) {
+      const [x,z]=coords(cell);
+      for (const id of radiusCells({x,z},radius,inBounds)) {
+        const [u,v]=coords(id);
+        if (!COVER.has(terrain(id)) && !field.blocker({x,z},{x:u,z:v})) mist.set(id,3);
+      }
+    }
     if (element === '水') {
       const wet = area(2 + Number(evolved) + Number(move === 'springecho')).filter(cell => ['', 'grass', 'vegetation', 'fire'].includes(terrain(cell)));
+      if (field.waterCourt) for (const cell of wet) if (terrain(cell)==='fire') steam(cell,1);
       for (const cell of wet) write(cell, 'water');
       text = wet.length ? `制造 ${wet.length} 格积水，浇灭范围内的火焰。` : '附近没有可以蓄水的地面。';
     } else if (element === '雷') {
@@ -216,6 +248,9 @@ export function createField(seed = {}) {
       for (const cell of frozen) write(cell, 'ice');
       text = frozen.length ? `冻结 ${frozen.length} 格水面，形成通路。` : '附近没有水面。';
       if (hits.length) text += `冻住 ${hits.length} 个敌人。`;
+    } else if (element === '火' && field.waterCourt && onWater(terrain(origin))) {
+      steam(origin,2+Number(evolved));
+      text='水面升起浓雾，遮挡视线。';
     } else if (element === '火') {
       const turns = 3 + (options.fireTurns || 0);
       const footprint = new Set(area((move === 'emberburst' ? 2 : 1) + Number(evolved)));
@@ -234,6 +269,44 @@ export function createField(seed = {}) {
       const sz = sx ? 0 : direction*Math.sign(dz);
       const power = 2 + (options.push || 0) + (evolved ? 1 : 0);
       const victim = enemies.find(u => key(u.x, u.z) === origin);
+      if (field.waterCourt && terrain(origin)==='rock') {
+        // Even a conjured wall can become a stepping stone. Keep its charges
+        // on dry land and reveal the original floor when it leaves a tile.
+        if (field.blocker(caster,target)) return {hits,conduction,cells:[],text:'风路被挡住了。'};
+        const wall = field.covers.get(origin);
+        const to = {...target};
+        let bridge=false;
+        for (let n=0;n<power;n++) {
+          const x=to.x+sx, z=to.z+sz, next=key(x,z);
+          if (!inBounds(x,z) || taken.has(next) || COVER.has(terrain(next))) break;
+          to.x=x; to.z=z;
+          if (['gap','river'].includes(terrain(next))) { bridge=true; break; }
+        }
+        const end=key(to.x,to.z);
+        if (end===origin) return {hits,conduction,cells:[],text:'岩石被挡住了。'};
+        const base=terrain(end)==='fire'?field.fireUnderlay.get(end):terrain(end);
+        write(origin,wall?.base ?? '');
+        write(end,bridge?'ford':'rock');
+        if (!preview && !bridge) field.covers.set(end,{base,charges:wall?.charges ?? 2});
+        return {hits,cells:footprint,conduction,roll:{from:target,to,bridge},
+          text:bridge?'落石垫出一块踏脚石。':'滚石移位，改变掩护。'};
+      }
+      if (field.mistTurns.has(origin)) {
+        // Translate from a snapshot. A wall arrests part of the cloud, and
+        // moving it never refreshes the duration remaining in that cloud.
+        const source=area(2).filter(cell=>field.mistTurns.has(cell));
+        for (const cell of source) {
+          let [x,z]=coords(cell);
+          for (let n=0;n<power;n++) {
+            if (!inBounds(x+sx,z+sz) || COVER.has(terrain(key(x+sx,z+sz)))) break;
+            x+=sx; z+=sz;
+          }
+          const dest=key(x,z);
+          mist.set(dest,Math.max(mist.get(dest)||0,field.mistTurns.get(cell)));
+        }
+        if (!preview) for (const cell of source) field.mistTurns.delete(cell);
+        text='蒸雾随风转移。';
+      }
       const path = [origin];
       let { x, z } = target;
       let fall = false, dropDamage = 0;
@@ -322,7 +395,18 @@ export function createField(seed = {}) {
         text = (old === 'fire' ? '扑灭火焰。' : '') + `岩石掩体可挡下 ${charges} 次远程攻击。`;
       } else text = '这里无法建立掩体。';
     } else text = '没有发生元素反应。';
-    return { hits, text, cells:footprint, conduction };
+    const result={hits,text,cells:footprint,conduction};
+    if (mist.size) {
+      result.mist=[];
+      for (const [cell,turns] of mist) {
+        const [x,z]=coords(cell);
+        result.mist.push({x,z});
+        if (!preview) field.mistTurns.set(cell,Math.max(turns,field.mist(x,z)));
+      }
+      if (!preview) field.version++;
+      if (element==='水') result.text+='升起蒸雾。';
+    }
+    return result;
   };
   return field;
 }

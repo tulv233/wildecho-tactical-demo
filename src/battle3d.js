@@ -1,4 +1,4 @@
-import {connectDial} from './courtRules.js';
+import {connectDial,captive} from './courtRules.js';
 import { createCreatureAvatar, updateCreatureAvatar } from './creatureWorld.js';
 import { movePP, bondBonuses } from './encounters.js';
 const colors = { 火:'#ff7b61', 水:'#63c9ff', 雷:'#ffe272', 冰:'#9be7ff', 岩:'#c5a477', 风:'#b5f4df' };
@@ -72,6 +72,7 @@ export function createTacticalBattle({
   const unitAt = (p,team) => state.units.find(u => u.hp>0 && (!team || u.team===team) && !distance(at(u),p));
   const blocked = (a,b) => !!field?.blocked?.(a,b);
   const walkable = p => inBounds(p.x,p.z) && !unitAt(p) &&
+    !(levelId==='final' && p.x===captive.x && p.z===captive.z) &&
     (field?.walk?.(p.x,p.z) ?? !['river','block','vine','rock','gap'].includes(terrainAt(p.x,p.z)));
   // Elemental consequences are kept as small records so the UI, AI and
   // encounter logic all read the same state. `stunned` stays as a compatibility
@@ -457,7 +458,12 @@ export function createTacticalBattle({
     const heightReach = height(at(u)) > height(p) ? 1 : 0;
     if (distance(at(u),p)>s.range + heightReach) return '目标超出技能范围';
     if (support(s)) return unitAt(p,'player') ? '' : '请选择存活的伙伴';
-    if (s.key!=='updraft' && blocked(at(u),p)) return '被掩体遮挡';
+    if (s.key!=='updraft' && blocked(at(u),p)) {
+      if (field?.blocker?.(at(u),p) || !field?.obscured?.(at(u),p)) return '被掩体遮挡';
+      // Gusts can shift a cloud. Other ranged attacks need a clear line,
+      // exactly like enemy fire. Melee and indirect conduction still work.
+      if (s.element!=='风') return '蒸雾遮挡视线';
+    }
     const tile=terrainAt(p.x,p.z);
     if (s.id==='dash' && !walkable(p)) return '冲刺落点不可通行';
     if (s.element==='风' && !distance(at(u),p)) return '请指定风向';
@@ -589,7 +595,9 @@ export function createTacticalBattle({
     if (!s.element || !field?.react) return {text:'',hits:[]};
     const point=t=>({id:t.id,...at(t)});
     const bridgeOnly=s.id==='bridge';
-    const options={...u.bonuses, evolved:u.evolved && s.element===u.type, occupied:living().map(point), inBounds, skillId:s.id, skillKey:s.key, bridgeOnly, fireDamage,
+    const occupied=living().map(point);
+    if (levelId==='final') occupied.push(captive);
+    const options={...u.bonuses, evolved:u.evolved && s.element===u.type, occupied, inBounds, skillId:s.id, skillKey:s.key, bridgeOnly, fireDamage,
       heightAt,
       allowFall:s.element==='风' && (s.id==='cast' || s.id==='gustpull' || s.key==='gustpull')};
     const reaction=field.react(s.element,at(u),p,bridgeOnly?[]:living('enemy').map(point),previewOnly,options);
@@ -621,6 +629,7 @@ export function createTacticalBattle({
     }
     if (s.id==='dash') return movementPlan(u,[p],s.cost);
     const reaction=reactionFor(u,s,p,true);
+    if (field?.waterCourt && s.element==='风' && terrainAt(p.x,p.z)==='rock' && !reaction.roll) return no(reaction.text);
     result.reaction=reaction;
     const notes=[];
     for (const t of living('enemy')) {
