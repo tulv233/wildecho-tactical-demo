@@ -560,7 +560,10 @@ function outerLandmark(x,z,kind,label,color){
 const outerLandmarks=[
  outerLandmark(-30,18,'wetland','西侧潮痕 · 水能让它苏醒','#63c9ff'),
  outerLandmark(43,-18,'windcut','东北风蚀台 · 风会回应回声','#b5f4df'),
- outerLandmark(-31,39,'stoneway','西南残柱 · 岩能移开封石','#c5a477')
+ outerLandmark(-31,39,'stoneway','西南残柱 · 岩能移开封石','#c5a477'),
+ outerLandmark(-73,-62,'moonwell','远端月井 · 水脉仍在呼吸','#8de8ff'),
+ outerLandmark(108,-61,'stormlens','远端风暴镜 · 雷会唤醒它','#ffe272'),
+ outerLandmark(-71,86,'rootarchive','远端根库 · 火能烧出旧路','#ff9a66')
 ];
 outerLandmarks.forEach(a=>a.visible=false)
 
@@ -642,7 +645,7 @@ $('survey').onclick=()=>{
 }
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.12 · 巨大水庭</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.13 · 远端回响</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -1052,17 +1055,24 @@ function useFieldOption(option,target){
 }
 function useFlagshipLandmark(actor){
  if(actor?.userData?.id==='outer-landmark'){
-  const spec={wetland:['水','west-wetland','西侧潮痕被溪角的水晶点亮了 · 外圈水路显现'],windcut:['风','north-east-wind','风蚀台回应了风鸮 · 看见遗迹外墙的缺口'],stoneway:['岩','south-west-stone','残柱下的封石被苔背移开 · 找到一处安全落脚点']}[actor.userData.outerKind]
+  const spec={
+   wetland:['水','west-wetland','西侧潮痕被溪角的水晶点亮了 · 外圈水路显现'],
+   windcut:['风','north-east-wind','风蚀台回应了风鸮 · 看见遗迹外墙的缺口'],
+   stoneway:['岩','south-west-stone','残柱下的封石被苔背移开 · 找到一处安全落脚点'],
+   moonwell:['水','far-west-well','远端月井重新流动 · 一条隐秘回水线接回遗迹'],
+   stormlens:['雷','far-east-lens','风暴镜亮起 · 遗迹上空的雷云散开了'],
+   rootarchive:['火','far-north-grove','根库让出旧路 · 发现一条绕开守卫的林下通道']
+  }[actor.userData.outerKind]
   if(!spec)return
   if(state.fieldMilestones?.has(spec[1]))return showToast('这里的回响已经安静下来。')
   const option=fieldOptions([spec[0]])[0]
   if(!option)return showToast('需要一位'+spec[0]+'系伙伴。')
   if(!activateAbility(option))return
   state.levelPaths.add(spec[1]);state.routeResonance=option.c.id
-  state.fieldMilestones??=new Set();state.fieldMilestones.add(spec[1]);
+  state.fieldMilestones??=new Set()
   actor.userData.label='已回应 · '+actor.userData.baseLabel.split(' · ')[0]
   actor.userData.halo.material.opacity=.07
-  spawnRecruitEffect(actor,option.c.color);syncTerrain();updateHUD();showToast(spec[2],true);sound(420,1120,.24)
+  spawnRecruitEffect(actor,option.c.color);syncTerrain();updateHUD();fieldGrowth(spec[1],25,spec[2]);sound(420,1120,.24)
   return
  }
  const [type,x,z,hint]=actor===rootGateActor?['火',12,4,'藤蔓深深扎进了石缝。']:
