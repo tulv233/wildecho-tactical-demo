@@ -4,6 +4,7 @@ import { createValley } from './valley.js'
 export function createCourt(world, high, steps) {
  const group=new T.Group()
  world.add(group)
+ const COURT_MIN_X=-12, COURT_MIN_Z=-16, COURT_W=48, COURT_H=44
  const tex=name=>{
   const t=new T.TextureLoader().load(new URL('../assets/'+name+'.webp',import.meta.url).href)
   t.colorSpace=T.SRGBColorSpace;t.anisotropy=8
@@ -33,7 +34,7 @@ export function createCourt(world, high, steps) {
   return m
  }
  const rock=stone('#87a3c7',.32,true),ground=stone('#b2c7e8'),step=stone('#92adbd',.36)
- const floor=mesh(new T.PlaneGeometry(44,38,180,160),ground,11,-.02,5.5)
+ const floor=mesh(new T.PlaneGeometry(56,50,224,200),ground,11,-.02,5.5)
  const positions=floor.geometry.attributes.position
  for(let i=0;i<positions.count;i++)positions.setZ(i,(rand()-.5)*.037)
  floor.geometry.computeVertexNormals();floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
@@ -90,8 +91,8 @@ export function createCourt(world, high, steps) {
  }
  // Low plants and stones continue onto the outer shelves so a wider camera
  // reveals a real basin instead of a decorative border around the core.
-  for(let i=0;i<260;i++){
-   const x=-3.5+rand()*29.8,z=-9.4+rand()*29.8,s=.018+rand()*.066
+  for(let i=0;i<420;i++){
+   const x=COURT_MIN_X+.35+rand()*(COURT_W-.7),z=COURT_MIN_Z+.35+rand()*(COURT_H-.7),s=.018+rand()*.066
   boulders.push([x,0,z,s,s*.41,s*.72])
   leaf([x,.02,z],[x+.06,.024,z+.08],[x+.16,.03,z+.1],[x+.1,.026,z+.02],i%2?0xcc842f:0xc1a144)
  }
@@ -102,8 +103,8 @@ export function createCourt(world, high, steps) {
  // A second ring of broken bank stones gives the enlarged basin a readable
  // edge and makes the playable boundary feel like a natural shelf.
  for(const [x,z,s] of [
-  [-3.5,-9.1,1.2],[1.2,-9.4,.8],[6.4,-9.5,1.1],[13.7,-9.35,.9],[20.8,-9.2,1.15],[26.6,-8.1,.9],
-  [27, -2.5,1.05],[27,4.2,.8],[27,11.3,1.15],[26.5,18.4,1.0],[22.5,20.5,.85],[16.5,20.8,1.05],[9.8,20.7,.8],[3.3,20.4,1.2],[-3.3,18.3,.9],[-3.7,11.5,1.05],[-3.8,4.5,.8],[-3.7,-2.2,1.1],
+  [-11.3,-15.1,1.4],[-5,-15.5,1.05],[2,-15.4,1.25],[9,-15.5,1.0],[17,-15.3,1.35],[25,-15.2,1.0],[33.6,-14.0,1.4],
+  [34.1,-8,1.1],[34.3,0,1.35],[34.1,8.5,1.0],[34.2,17,1.4],[33.6,25.5,1.15],[26,26.2,1.3],[18,26.5,1.0],[10,26.3,1.4],[2,26.4,1.05],[-6,26.2,1.35],[-11.2,24.1,1.1],[-11.5,16,1.4],[-11.4,8,1.0],[-11.5,0,1.35],[-11.4,-8,1.1],
   [.6,-2.2,1.2],[3.2,-2.4,.8],[7.1,-2.5,1.1],[14.8,-2.3,.9],[19.2,-2.4,1.15],[21.4,-1.2,.75],[21.6,3.2,1.1],[21.4,8.1,.9],[21.2,12.6,1.25],[18.4,13.6,.75],[12.7,13.5,1.05],[6.2,13.3,.9],[1.2,12.8,1.2],[.5,8.4,.8],[.4,3.6,1.05]]){
   const o=mesh(rubble,rock,x,-.18,z);o.scale.setScalar(s);o.castShadow=o.receiveShadow=true
  }
@@ -117,6 +118,40 @@ export function createCourt(world, high, steps) {
  leaves.setAttribute('position',new T.Float32BufferAttribute(plants,3))
  leaves.setAttribute('color',new T.Float32BufferAttribute(colors,3));leaves.setIndex(indices);leaves.computeVertexNormals()
  mesh(leaves,new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true,emissive:0x101805}),0,0,0).receiveShadow=true
+
+ // Four distant silhouettes give the enlarged basin a sense of direction.
+ // They are deliberately simple landmarks rather than UI markers, so players
+ // can navigate by the shape of the valley and decide which bank to scout.
+ const landmarkGlow=new T.MeshBasicMaterial({color:0x91f4dd,transparent:true,opacity:.78})
+ const landmarkBronze=new T.MeshStandardMaterial({color:'#a8834d',metalness:.42,roughness:.42})
+ function cairn(x,z,scale=1){
+  const g=new T.Group();g.position.set(x,-.03,z);group.add(g)
+  for(let i=0;i<3;i++){
+   const o=new T.Mesh(rubble,rock);o.position.set((i%2-.5)*.18*scale,.18+i*.31*scale,Math.sin(i*2.4)*.12*scale)
+   o.scale.setScalar((.46-i*.07)*scale);o.rotation.y=i*1.7;g.add(o)
+  }
+  const ring=new T.Mesh(new T.TorusGeometry(.24*scale,.018*scale,6,18),landmarkGlow)
+  ring.rotation.x=Math.PI/2;ring.position.y=.99*scale;g.add(ring)
+ }
+ function ruinedPillar(x,z,scale=1){
+  const g=new T.Group();g.position.set(x,-.04,z);group.add(g)
+  const base=new T.Mesh(new T.CylinderGeometry(.62*scale,.76*scale,.34*scale,7),rock);base.position.y=.17*scale;g.add(base)
+  const shaft=new T.Mesh(new T.CylinderGeometry(.34*scale,.46*scale,2.1*scale,7),step);shaft.position.y=1.18*scale;shaft.rotation.z=.035;g.add(shaft)
+  const cap=new T.Mesh(new T.BoxGeometry(.9*scale,.18*scale,.9*scale),rock);cap.position.set(.12*scale,2.22*scale,-.04*scale);cap.rotation.z=-.12;g.add(cap)
+  g.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true})
+ }
+ function reedFence(x,z,scale=1){
+  const g=new T.Group();g.position.set(x,-.03,z);group.add(g)
+  for(let i=0;i<7;i++){
+   const h=(.9+(i%3)*.22)*scale
+   const reed=new T.Mesh(new T.CylinderGeometry(.035*scale,.055*scale,h,5),new T.MeshStandardMaterial({color:i%2?'#879a4d':'#b5ae5a',roughness:.92}))
+   reed.position.set((i-3)*.24*scale,h/2,Math.sin(i*1.4)*.18*scale);reed.rotation.z=(i%2?-.08:.06);g.add(reed)
+  }
+ }
+ cairn(-8.8,-11.8,1.35)
+ ruinedPillar(30.2,-8.8,1.18)
+ ruinedPillar(-8.7,15.8,.92)
+ reedFence(8.4,23.5,1.2)
 
  // World-space water. The mask packs wet, frozen and chasm cells. Smooth the
  // shoreline only near a transition so adjoining tiles have no internal seams.
@@ -136,7 +171,7 @@ export function createCourt(world, high, steps) {
  dustGeo.setAttribute('position',new T.Float32BufferAttribute(dust,3))
  const pollen=new T.Points(dustGeo,new T.PointsMaterial({color:0xffe39c,size:.027,transparent:true,opacity:.78,depthWrite:false}))
  group.add(pollen)
- const data=new Uint8Array(32*32*4),mask=new T.DataTexture(data,32,32)
+ const data=new Uint8Array(COURT_W*COURT_H*4),mask=new T.DataTexture(data,COURT_W,COURT_H)
  mask.magFilter=mask.minFilter=T.LinearFilter
  const pool=new T.ShaderMaterial({
   uniforms:{mask:{value:mask},vista:{value:vista},time:{value:0},moss:{value:moss}},
@@ -161,7 +196,7 @@ export function createCourt(world, high, steps) {
    vec2 p=wp.xz;
    float t=time*.7;
    float n=texture2D(moss,p*.43).r;
-   vec3 bank=texture2D(mask,(p+vec2(4.5,10.5))/32.).rgb;
+   vec3 bank=texture2D(mask,(p+vec2(12.5,16.5))/vec2(48.,44.)).rgb;
    float edge=max(bank.r,bank.g)+.22*min(bank.r,bank.g)+n*.45;
    if(bank.b>.47){gl_FragColor=vec4(vec3(.011,.026,.034)*(.1+n*4.+(1.-bank.b)*3.),1.);}
    else{
@@ -191,7 +226,7 @@ export function createCourt(world, high, steps) {
    }
    #include <colorspace_fragment>
   }`})
- const water=mesh(new T.PlaneGeometry(34,32),pool,11,.045,5)
+ const water=mesh(new T.PlaneGeometry(48,44),pool,11,.045,5)
  water.rotation.x=-Math.PI/2
  const bark=stone('#a1715a',.5),thorn=new T.ConeGeometry(.046,.22,8)
  const vines=new T.Group()
@@ -296,9 +331,9 @@ export function createCourt(world, high, steps) {
   steam.instanceMatrix.needsUpdate=true
   for(const [key,t] of f.cells){
    const [x,z]=key.split(',').map(Number)
-   if(x<-4||x>27||z< -10||z>21)continue
+   if(x<COURT_MIN_X||x>=COURT_MIN_X+COURT_W||z<COURT_MIN_Z||z>=COURT_MIN_Z+COURT_H)continue
    const y=heightAt(x,z)
-   if(['water','river','ice','gap'].includes(t))data[((z+10)*32+x+4)*4+(t==='ice'?1:t==='gap'?2:0)]=255
+   if(['water','river','ice','gap'].includes(t))data[((z-COURT_MIN_Z)*COURT_W+x-COURT_MIN_X)*4+(t==='ice'?1:t==='gap'?2:0)]=255
    if(t==='rock'){
     const o=mesh(rubble,rock,x,y+.32,z,patch);o.scale.set(.62,.73,.63);o.castShadow=true
    }
