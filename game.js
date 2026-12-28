@@ -1782,7 +1782,13 @@ function frameCamera(battle){
   // the pre-court origin bearing and guarantees the first view looks into the
   // river valley instead of at the dark outer fog.
   const angle=(!battle&&!fieldCast&&!surveying)?.62:Math.atan2(prior.x,prior.z)
-  const d=t?Math.max(surveying&&!battle&&!fieldCast?122:18,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(34,Math.max(20,12.2*innerHeight/innerWidth)):58
+  // The basin is now a long scouting space.  Keep the normal exploration
+  // framing wide enough to show the next shelf and a far-shore silhouette at
+  // the same time, while leaving tactical casts close to the units.  The old
+  // 58-unit desktop distance made a 500x400 basin read like a small courtyard
+  // because the camera only exposed the ruin ring.
+  const surveyDistance=portrait?150:190
+  const d=t?Math.max(surveying&&!battle&&!fieldCast?surveyDistance:18,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(46,Math.max(30,16*innerHeight/innerWidth)):82
   if(t){
    center.set(11,0,5)
    if(battle){
@@ -1797,7 +1803,7 @@ function frameCamera(battle){
    center.z-=Math.sin(angle)*(portrait?.46:1.08)
    center.y+=1.22
   }
-  const pitch=t?(surveying&&!battle&&!fieldCast?1.12:.95):portrait?.34:.243
+  const pitch=t?(surveying&&!battle&&!fieldCast?1.06:.95):portrait?.38:.32
   controls.target.copy(center)
   camera.position.copy(center).add(new THREE.Vector3(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch)).multiplyScalar(d))
   controls.update();camera.updateMatrixWorld();return
