@@ -109,11 +109,13 @@ export function createField(seed = {}) {
       this.fireUnderlay.clear();
       this.mistTurns.clear();
       this.waterCourt=false;
+      this.stray=null;
       this.covers.clear();
       return this.inherit(nextSeed);
     },
     inherit(previous) {
       if (previous?.waterCourt) this.waterCourt=true;
+      if (previous?.stray) this.stray=previous.stray;
       for (const [cell,turns] of previous?.mistTurns || []) this.mistTurns.set(cell,turns);
       const source = previous?.cells instanceof Map ? previous.cells : Object.entries(previous || {});
       for (const [cell, value] of source) {

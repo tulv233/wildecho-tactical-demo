@@ -1,6 +1,6 @@
 import {createCourt} from './src/watercourt.js'
-import {courtPlacement,courtSpray,footprint,reactionOverlay} from './src/courtPresence.js'
-import {castInCourt,prepareCourt,reconcileCourt,guards,captive,courtBounds,courtPath,guardedAt,flankFormation} from './src/courtRules.js'
+import {courtPlacement,courtSpray,courtSurge,footprint,reactionOverlay} from './src/courtPresence.js'
+import {spring,openSpring,springApproach,springExit,castInCourt,prepareCourt,reconcileCourt,guards,captive,courtBounds,courtPath,guardedAt,flankFormation} from './src/courtRules.js'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createTacticalBattle } from './src/battle3d.js';
@@ -749,6 +749,7 @@ function enter(index,continuous=false,party=null){
  const [x,z]=level?.start||[0,0];player.position.set(x,0,z);player.rotation.y=index===5?Math.PI:0
  state.elementTerrain=resetElementState()
  const f=state.elementTerrain
+ stray.visible=index===5&&![...state.creatures,...Object.values(state.reserve)].some(c=>c.id==='frosthorn'&&c.bondMethod!=='初见')
  if(index!==5)for(let i=-10;i<=-6;i++)for(let j=-21;j<=21;j++)f.set(i,j,'river')
  if(index===4){f.set(-4,7,'vine');f.set(-12,7,'rock')}
  if([0,2,3].includes(index)){
@@ -759,6 +760,7 @@ function enter(index,continuous=false,party=null){
  if(index===5){
   state.guardCooldown=0;state.scorchAt=0;state.lastSafe={x:11,z:9}
   prepareCourt(f,state.previousRoute)
+  if(stray.visible)openSpring(f)
   nodes.ruin.userData.label='遗迹守卫'
   high.position.set(9,.22,7)
   high.visible=true
@@ -842,6 +844,9 @@ function rescuedMoon(route=records.moonRoute||records.routes.slice().reverse().f
  }else if(route.startsWith('雾中潜行')){
   moon.bond=3;moon.bondMethod='雾中潜行';moon.bondStory='你们藏在白雾里，连水声都轻了下来。'
   moon.recruitTrait='轻步倾向 · 移动 +1';moon.bonuses={...(moon.bonuses||{}),move:1}
+ }else if(route.startsWith('踏冰潜入')){
+  moon.bond=3;moon.bondMethod='踏冰潜入';moon.bondStory='冰面映出两道月光。它跟着你的脚印走过了河。'
+  moon.recruitTrait='踏雪倾向 · 移动 +1';moon.bonuses={...(moon.bonuses||{}),move:1}
  }else if(route.startsWith('落石为桥')){
   moon.bond=3;moon.bondMethod='落石为桥';moon.bondStory='石头落下时它吓了一跳，随后跟着你踏过裂谷。'
   moon.recruitTrait='岩心倾向 · 护甲 +4';moon.bonuses={...(moon.bonuses||{}),armor:4}
@@ -858,7 +863,11 @@ function rescue(route){
  moon.visible=false
  records.moonRoute=route
  const partner=rescuedMoon(route)
- if(state.creatures.length===3){const removed=state.creatures.pop();state.reserve[removed.id]=removed}
+ if(state.creatures.length===3){
+  // Keep the partner just befriended at the spring in the trial suggestion.
+  const [removed]=state.creatures.splice(state.creatures[2].springBond?1:2,1)
+  state.reserve[removed.id]=removed
+ }
  state.creatures.push(partner);state.activeId=partner.id;record('seen',partner.id);refreshFollowerActors()
  completeLevel(5,route)
 }
@@ -983,7 +992,7 @@ function useFieldOption(option,target){
  }else castInCourt(f,option,player.position,target)
  syncTerrain()
  if(reaction.roll)court.roll(reaction.roll,heightAt)
- else if(!reaction.mist?.length)spawnRecruitEffect({position:new THREE.Vector3(target.x,heightAt(target.x,target.z),target.z)},option.c.color)
+ else surge.play(target,reaction)
  return true
 }
 function useFlagshipLandmark(actor){
@@ -1024,7 +1033,8 @@ function showFinalApproach(){
  $('talkApproach').onclick=talk
  function talk(){
  const witness=state.creatures.find(c=>c.bondMethod==='救助'&&bondValue(c)>=4)
- const proof=witness?`<p>${witness.name}走上前，向守卫讲起你们一起赶走追兵的那天。</p>`:''
+ const proof=witness?.springBond?'<p>霜角走到你身边。守卫认出了冷泉里失踪的小家伙，慢慢收起了利爪。</p>':
+  witness?`<p>${witness.name}走上前，向守卫讲起你们一起赶走追兵的那天。</p>`:''
  dialog('遗迹守卫','「谁来守住林火？」',`<p>月茸正用月光压制林火。守卫在等你做出选择。</p>${proof}`,button('back','返回','secondary')+button('editTruce','编队')+(witness?button('witness','请'+witness.name+'作证','gold'):'')+button('truce','接手守林','gold'))
  $('back').onclick=showFinalApproach
  $('editTruce').onclick=()=>manage(talk)
@@ -1045,6 +1055,61 @@ function callCreature(c){
  const [start,end,length]=({火:[485,930,.19],水:[680,409,.24],雷:[1080,1540,.11],风:[770,1080,.26],岩:[220,122,.32],冰:[920,620,.32],稀有:[690,1360,.4]})[c.type]
  sound(start,end,length)
  setTimeout(()=>sound(end*.82,start*1.16,length*.76),length*770)
+}
+function meetStray(){
+ const f=state.elementTerrain
+ if(!f.stray)return
+ if(player.position.distanceTo(stray.position)>2.7){
+  const steps=springApproach(f,player.position)
+  if(!steps)return showToast('去路被挡住了。')
+  if(steps.length){state.walkOrder={steps,target:stray};return}
+ }
+ const c=creatureCatalog.frosthorn,open=springExit(f)
+ callCreature(c)
+ const line=open?'它试探着踏出一步，回头望向你。':f.get(6,8)==='fire'?'它在火光前缩起了蹄子。':'它一次次望向对岸，又退回泉心。'
+ dialog('西岸冷泉','霜角',showcase(c,line),button('leaveSpring','退开','secondary')+
+   button('feedSpring','递出清凉果',open?'secondary':'gold')+(open?button('saveSpring','领它上岸','gold'):''))
+ $('leaveSpring').onclick=close
+ $('feedSpring').onclick=()=>choose('喂养')
+ if(open)$('saveSpring').onclick=()=>choose('救助')
+ function choose(method){
+  const current=state.creatures.find(v=>v.id===c.id)
+  const story=method==='喂养'?'它咬住果子，呼出的寒气在泉面凝成冰花。':'它踩着你开出的路上了岸，轻轻碰了碰你的手。'
+  const slots=state.creatures.map((v,i)=>button('rest'+i,'换下'+v.name)).join('')
+  dialog('西岸冷泉　 /　 '+method,'霜角愿意与你同行',`<p>${story}</p><p class="bond-line">${bonds[method].trait}</p>`,
+    current||state.creatures.length<3?button('bringSpring','一起走','gold'):button('reserveSpring','留在后备','secondary')+slots)
+  function join(slot){
+   close()
+   if(method==='喂养'){
+    const reaction=castInCourt(f,{type:'冰',c},spring,spring)
+    syncTerrain()
+    surge.play(spring,reaction)
+   }
+   f.stray=null;stray.visible=false
+   const member=current||state.reserve[c.id]||cloneCreature(c.id)
+   const hearts=bondValue(member)
+   applyBond(member,method)
+   member.bond=Math.max(hearts,member.bond)
+   member.springBond=true;member.bondStory=story
+   record('routes','初遇 · '+method+' · '+c.name);record('seen',c.id)
+   state.reserve[c.id]=member
+   if(slot>=0){
+    const resting=state.creatures[slot]
+    if(resting)state.reserve[resting.id]=resting
+    state.creatures[slot]=member
+    state.activeId=c.id
+    refreshFollowerActors()
+    const a=followerActors[slot]
+    a.userData.state='happy';a.userData.happyTime=0
+   }
+   spawnRecruitEffect(stray,c.color);callCreature(c);updateHUD()
+  }
+  if($('bringSpring'))$('bringSpring').onclick=()=>join(current?state.creatures.indexOf(current):state.creatures.length)
+  else{
+   $('reserveSpring').onclick=()=>join(-1)
+   state.creatures.forEach((_,i)=>$('rest'+i).onclick=()=>join(i))
+  }
+ }
 }
 function showWildChoice(a){
  const c=creatureCatalog[a.userData.creatureId],p=getCreatureProfile(c)
@@ -1472,6 +1537,7 @@ function renderBattle(){
  if(skill){callCreature(u);tacticalBattle.useSkill(skill,b.pos)}else tacticalBattle.moveTo(b.pos)
  if(tacticalBattle)resetAim()
  if(plan.reaction?.roll&&state.currentLevel===5) court.roll(plan.reaction.roll,heightAt)
+ else if(state.currentLevel===5)surge.play(plan.pos,plan.reaction)
  }
  $('move').onclick=resetAim
  $('endTurn').onclick=()=>{tacticalBattle.endTurn();if(tacticalBattle)resetAim()}
@@ -1499,6 +1565,7 @@ const updateGrove=decorateGrove(THREE,world)
 legacyScenery.push(...world.children.slice(legacyStart))
 const court=createCourt(world,high,ledgeSteps)
 const spray=courtSpray(court.group)
+const surge=courtSurge(court.group,heightAt)
 const goldRim=new THREE.DirectionalLight('#ffe0a4',1.55)
 goldRim.position.set(9,6,3);court.group.add(goldRim)
 const shadeTexture=document.createElement('canvas')
@@ -1522,6 +1589,11 @@ const moon=createCreatureAvatar(THREE,creatureCatalog.moonhare,{scale:1.04})
 moon.position.set(captive.x,0,captive.z)
 moon.userData.id='moon';moon.userData.label='月茸'
 world.add(moon);interactables.push(moon)
+const stray=createCreatureAvatar(THREE,creatureCatalog.frosthorn,{scale:.85})
+stray.position.set(spring.x,.08,spring.z)
+Object.assign(stray.userData,{id:'spring',label:'霜角'})
+stray.userData.ring.visible=false
+world.add(stray);interactables.push(stray)
 for(const a of [...sentries,moon]){a.userData.ring.visible=false;a.userData.parts.badge.visible=false}
 nodes.ruin.position.copy(sentries[0].position)
 nodes.ruin.clear()
@@ -1529,6 +1601,7 @@ rootGateActor.clear();boulderActor.clear()
 runeDialActor.position.set(15,.04,2)
 court.carve(runeDialActor,1.83);court.carve(overlookActor,.87)
 function useCourt(enabled){
+ surge.clear()
  for(const item of legacyScenery)item.visible=!enabled
  court.enable(enabled)
  for(const a of [...sentries,moon])a.visible=enabled
@@ -1683,6 +1756,7 @@ function interact(a=near()){
  if(paused()||state.battle||fieldCast||state.crossing||state.glide)return
  state.walkOrder=null
  if(sentries.includes(a))a=nodes.ruin
+ if(a===stray)return meetStray()
  if(a===moon){
   if(player.position.distanceTo(a.position)>2||(!state.released&&player.position.z>=2.5)){
    if(state.released||!state.truce){
@@ -1734,7 +1808,7 @@ function drawLabels(){
  // Exploration should be read from silhouettes and movement first. Keep only
  // a nearby wild creature discoverable in-world. Landmark names are reserved
  // for the contextual interaction card, while combat keeps unit labels.
- const list=paused()?[]:bs?[...bs.units.filter(u=>u.hp),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<5)
+ const list=paused()?[]:bs?[...bs.units.filter(u=>u.hp&&(u.team==='enemy'||u===bs.selected)),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<5)
  const taken=[]
  for(const [a,label] of labels)if(!list.includes(a)){label.remove();labels.delete(a)}
  for(const a of list){
@@ -1744,6 +1818,7 @@ function drawLabels(){
  el=document.createElement('button');el.className='tag';$('world-labels').appendChild(el);labels.set(a,el)
  el.onclick=()=>seal?aim({x:a.x,z:a.z}):bs?aim(locate(a),a):interact(a)
  if(seal)el.dataset.seal=a.element
+ if(bs&&a.team==='player'){el.style.pointerEvents='none';el.tabIndex=-1}
  }
  const p=seal?project(a,.65):project(bs?a.mesh.position:a.position,bs?1.65:1.93)
  const enemy=bs&&a.team==='enemy'
@@ -1938,7 +2013,17 @@ canvas.addEventListener('pointerup',e=>{
  }
  if(hit){
  if(!units)return interact(hit)
- const u=units.find(v=>v.mesh===hit);return aim(locate(u),u)
+ const u=units.find(v=>v.mesh===hit),skill=state.battle.skill
+ // A tail or horn can overlap the centre of a different, usable tile.
+ // Keep body clicks for switching allies and give the grid its centre back.
+ const ground=high.visible&&ray.intersectObject(high)[0]?.point||ray.ray.intersectPlane(plane,new THREE.Vector3())
+ if(ground&&(!skill||u.team==='player'&&skill.category!=='支援')){
+  const cell={x:Math.round(ground.x),z:Math.round(ground.z)}
+  const pick=project(cell),body=project(u.mesh.position,.58)
+  const dist=p=>Math.hypot(p.x-e.clientX,p.y-e.clientY)
+  if(dist(pick)<dist(body)&&tacticalBattle.check(skill,cell).ok)return aim(cell)
+ }
+ return aim(locate(u),u)
  }
  const v=new THREE.Vector3()
  if(units){
@@ -1996,6 +2081,7 @@ function updateExplore(dt){
   const watched=guardedAt(terrain,x,z,true)
   if(!watched&&terrain.get(x,z)!=='fire')state.lastSafe={x,z}
   if(terrain.get(x,z)==='ford')state.infiltration='落石为桥'
+  else if(z===4&&x<=7&&terrain.get(x,z)==='ice')state.infiltration='踏冰潜入'
   else if(terrain.mist(x,z)&&watched)state.infiltration='雾中潜行'
   else if(z>=5)state.infiltration=''
   // A timed screen can clear during a walk order or while standing still.
@@ -2035,9 +2121,18 @@ function updateExplore(dt){
     const dx=(Math.cos(yaw)*nx+Math.sin(yaw)*nz)*len
     const dz=(-Math.sin(yaw)*nx+Math.cos(yaw)*nz)*len
     const speed=state.currentLevel===5&&['water','fire'].includes(state.elementTerrain.get(player.position.x,player.position.z))?3.6:5
-    const px=player.position.x+dx*speed*dt,pz=player.position.z+dz*speed*dt
+    let px=player.position.x+dx*speed*dt,pz=player.position.z+dz*speed*dt
     const terrain=state.elementTerrain
-    if(px>-24&&px<24&&pz>-19&&pz<19&&canTraverse(terrain,px,pz)&&(state.currentLevel!==5||courtBounds(Math.round(px),Math.round(pz)))){
+    const canStep=(x,z)=>x>-24&&x<24&&z>-19&&z<19&&canTraverse(terrain,x,z)&&(state.currentLevel!==5||courtBounds(Math.round(x),Math.round(z)))
+    // Slide along a blocked bank. The camera follows only the actual displacement.
+    if(!canStep(px,pz)){
+     const xFree=canStep(px,player.position.z),zFree=canStep(player.position.x,pz)
+     if(xFree&&(!zFree||Math.abs(dx)>Math.abs(dz)))pz=player.position.z
+     else if(zFree)px=player.position.x
+     else return
+    }
+    const stepX=px-player.position.x,stepZ=pz-player.position.z
+    if(Math.hypot(stepX,stepZ)>.00001){
       if(state.currentLevel===5&&!state.released&&!state.truce&&guardedAt(terrain,px,pz)){
        if(!(state.guardCooldown>elapsed))showFinalApproach();return
       }
@@ -2046,11 +2141,11 @@ function updateExplore(dt){
       // the ranger root here keeps the ledge readable and lets followers use
       // the same elevation without a separate collision model.
       player.position.y=heightAt(px,pz)
-      player.rotation.y=Math.atan2(dx,dz)
+      player.rotation.y=Math.atan2(stepX,stepZ)
       hoverRoute=null
       if(!surveying){
-       controls.target.x+=dx*speed*dt;controls.target.z+=dz*speed*dt
-       camera.position.x+=dx*speed*dt;camera.position.z+=dz*speed*dt
+       controls.target.x+=stepX;controls.target.z+=stepZ
+       camera.position.x+=stepX;camera.position.z+=stepZ
       }
     }
   }
@@ -2103,7 +2198,14 @@ function animate(now=performance.now()){
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){
    court.update(elapsed,camera.position.distanceTo(controls.target))
-   const subjects=[player,moon,...followerActors,...sentries,...(tacticalBattle?.state.units.map(u=>u.mesh)||[])].filter(a=>a.visible)
+   if(stray.visible){
+    const angle=Math.atan2(player.position.x-spring.x,player.position.z-spring.z)
+    stray.rotation.y=angle+.42*Math.sin(elapsed*1.53)
+    stray.position.x=spring.x+.11*Math.sin(elapsed*1.1)
+    updateCreatureAvatar(stray,elapsed,dt)
+   }
+   const subjects=[player,moon,stray,...followerActors,...sentries,...(tacticalBattle?.state.units.map(u=>u.mesh)||[])].filter(a=>a.visible)
+   surge.update(dt)
    spray(state.elementTerrain,subjects,dt)
    shades.forEach((m,i)=>{
     const a=subjects[i];m.visible=!!a

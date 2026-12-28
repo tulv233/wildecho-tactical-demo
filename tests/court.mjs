@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from '../vendor/three.module.js'
 import {createTacticalBattle} from '../src/battle3d.js'
 import {createField} from '../src/elements.js'
-import {prepareCourt,castInCourt,reconcileCourt,courtPath,captive,guardedAt,guards,flankFormation} from '../src/courtRules.js'
+import {openSpring,spring,springExit,springApproach,prepareCourt,castInCourt,reconcileCourt,courtPath,captive,guardedAt,guards,flankFormation} from '../src/courtRules.js'
 const fresh=()=>{const field=createField();prepareCourt(field);return field}
 const cast=(field,type,x,z,preview=false,from={x:11,z:6})=>castInCourt(field,{type,c:{}},from,{x,z},preview)
 test('The unaltered court has no unguarded path to Moonhare',()=>{
@@ -173,4 +173,39 @@ test('Flanking follows the open bank, and closing the route revokes deployment',
  assert.equal(flankFormation(f,from),null)
  cast(f,'冰',7,4)
  assert.ok(flankFormation(f,from).every(([x])=>x<9))
+})
+
+test('The spring is reachable but still trapped until a safe route exists',()=>{
+ const f=fresh(),start={x:11,z:9}
+ openSpring(f)
+ assert.ok(springApproach(f,start)?.length)
+ assert.equal(springExit(f),null)
+ assert.equal(courtPath(f,start,captive,true,true),null)
+ assert.equal(cast(f,'岩',spring.x,spring.z).cells.length,0)
+ cast(f,'火',6,8)
+ assert.equal(f.get(6,8),'fire')
+ assert.equal(springExit(f),null)
+ cast(f,'水',6,8)
+ assert.ok(springExit(f)?.some(p=>p.x===6&&p.z===8))
+ assert.equal(f.get(6,8),'water')
+ assert.ok(f.mist(6,8))
+})
+test('Cold spring crossings use the same frost, boulder and path rules as the guarded river',()=>{
+ for(const route of ['ice','ford']){
+  const f=fresh()
+  openSpring(f)
+  if(route==='ice'){
+   cast(f,'冰',spring.x,spring.z,false,spring)
+   assert.equal(f.get(7,9),'ice')
+  }else{
+   cast(f,'岩',8,9)
+   cast(f,'风',8,9,false,{x:10,z:9})
+   assert.equal(f.get(7,9),'ford')
+  }
+  assert.ok(springExit(f)?.some(p=>p.x===7&&p.z===9))
+  assert.equal(courtPath(f,{x:9,z:9},captive,true,true),null)
+  assert.deepEqual(createField(f).stray,spring)
+  f.reset()
+  assert.equal(f.stray,null)
+ }
 })

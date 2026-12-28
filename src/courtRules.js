@@ -2,6 +2,26 @@ import {seedRuins} from './fieldAbilities.js'
 export const courtBounds=(x,z)=>x>=3&&x<=19&&z>=-1&&z<=11
 export const guards=[{x:11,z:3},{x:14,z:3},{x:9,z:2}]
 export const captive={x:12,z:1}
+export const spring={x:6,z:9}
+export function openSpring(field){
+ field.stray=spring
+ for(const [x,z] of [[5,8],[5,9],[5,10],[6,10],[7,9]])field.set(x,z,'river')
+ field.set(6,8,'vine')
+ field.set(6,9,'water')
+}
+// A way out means reaching the bank, even if the ranger flew onto the islet.
+export function springExit(field){
+ return courtPath(field,spring,{x:9,z:9})
+}
+export function springApproach(field,from){
+ const routes=[]
+ for(let x=spring.x-2;x<=spring.x+2;x++)for(let z=spring.z-2;z<=spring.z+2;z++){
+  if(Math.hypot(x-spring.x,z-spring.z)>2.25||x===spring.x&&z===spring.z)continue
+  const path=courtPath(field,from,{x,z})
+  if(path)routes.push(path)
+ }
+ return routes.sort((a,b)=>a.length-b.length)[0]
+}
 const bridge=[[13,1],[14,1],[14,2],[15,2],[15,3],[15,4]]
 export function prepareCourt(field,route){
  field.waterCourt=true
@@ -45,7 +65,9 @@ export function connectDial(field,element,target,reaction,preview){
 export function castInCourt(field,option,from,to,preview=false){
  const target={x:Math.round(to.x),z:Math.round(to.z)}
  if(!courtBounds(target.x,target.z)||Math.hypot(from.x-target.x,from.z-target.z)>7.5)return null
- const reaction=field.react(option.type,from,target,[],preview,{occupied:[...guards,captive],inBounds:courtBounds,evolved:!!option.c.evolved,skillKey:option.move?.key})
+ const occupied=[...guards,captive]
+ if(field.stray)occupied.push(field.stray)
+ const reaction=field.react(option.type,from,target,[],preview,{occupied,inBounds:courtBounds,evolved:!!option.c.evolved,skillKey:option.move?.key})
  // Aim a gust at the far bank to ride it. A gust carrying a flame
  // still resolves as a fire trail. Neither dry-ground steps nor occupied
  // landings may be used as free teleports.

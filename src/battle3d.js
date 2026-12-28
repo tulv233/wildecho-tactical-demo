@@ -73,6 +73,7 @@ export function createTacticalBattle({
   const blocked = (a,b) => !!field?.blocked?.(a,b);
   const walkable = p => inBounds(p.x,p.z) && !unitAt(p) &&
     !(levelId==='final' && p.x===captive.x && p.z===captive.z) &&
+    !(field?.stray && p.x===field.stray.x && p.z===field.stray.z) &&
     (field?.walk?.(p.x,p.z) ?? !['river','block','vine','rock','gap'].includes(terrainAt(p.x,p.z)));
   // Elemental consequences are kept as small records so the UI, AI and
   // encounter logic all read the same state. `stunned` stays as a compatibility
@@ -667,6 +668,7 @@ export function createTacticalBattle({
     const bridgeOnly=s.id==='bridge';
     const occupied=living().map(point);
     if (levelId==='final') occupied.push(captive);
+    if (field?.stray) occupied.push(field.stray);
     const options={...u.bonuses, evolved:u.evolved && s.element===u.type, occupied, inBounds, skillId:s.id, skillKey:s.key, bridgeOnly, fireDamage,
       heightAt,
       allowFall:s.element==='风' && (s.id==='cast' || s.id==='gustpull' || s.key==='gustpull')};

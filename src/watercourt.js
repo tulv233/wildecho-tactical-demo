@@ -32,7 +32,7 @@ export function createCourt(world, high, steps) {
   m.customProgramCacheKey=()=>String(scale)
   return m
  }
- const rock=stone('#c5d6c8',.32),ground=stone('#d1e4dd'),step=stone('#abd5bc',.36)
+ const rock=stone('#91a5c1',.32),ground=stone('#b2c7e8'),step=stone('#92adbd',.36)
  const floor=mesh(new T.PlaneGeometry(32,32,140,140),ground,11,-.02,6)
  const positions=floor.geometry.attributes.position
  for(let i=0;i<positions.count;i++)positions.setZ(i,(rand()-.5)*.037)
@@ -132,6 +132,19 @@ export function createCourt(world, high, steps) {
    void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
   fragmentShader:`
   varying vec3 wp;uniform float time;uniform sampler2D mask,vista,moss;
+  // Narrow seams follow static crystal grain, independent of river flow.
+  float fissure(vec2 p){
+   vec2 base=floor(p),q=fract(p);
+   float a=9.,b=9.;
+   for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+    vec2 k=vec2(float(i),float(j)),id=base+k;
+    vec2 seed=fract(sin(vec2(dot(id,vec2(17.1,23.7)),dot(id,vec2(53.8,9.2))))*782.1);
+    vec2 delta=k+.18+.64*seed-q;
+    float d=dot(delta,delta);
+    b=min(b,max(a,d));a=min(a,d);
+   }
+   return b-a;
+  }
   void main(){
    vec2 p=wp.xz;
    float t=time*.7;
@@ -155,7 +168,13 @@ export function createCourt(world, high, steps) {
     water+=vec3(1.,.72,.34)*exp(-stripe*stripe*.52)*(.06+1.55*sparkle);
     water+=vec3(.08,.22,.21)*(1.-smoothstep(.02,.19,caustic));
     water+=vec3(.24,.52,.48)*(1.-smoothstep(.51,.64,edge));
-    vec3 ice=vec3(.20,.66,.84)+.25*n+.34*(1.-smoothstep(.02,.046,n));
+    vec3 ice=vec3(.16,.58,.79)+.25*n;
+    if(bank.g>.25){
+     float cut=fissure(p*1.43+.043*n);
+     float grain=1.-smoothstep(.003,.032,cut);
+     ice+=grain*vec3(.54,.59,.65)+.26*refl+.12*(1.-smoothstep(.12,.44,cut));
+     ice+=.22*pow(abs(sin(dot(p,vec2(3.,1.8))+.32*n)),38.);
+    }
     gl_FragColor=vec4(mix(water,ice,smoothstep(.25,.7,bank.g)),1.);
    }
    #include <colorspace_fragment>

@@ -110,3 +110,67 @@ export function reactionOverlay(reaction,project){
  }
  return svg
 }
+
+// A crest travels across the actual changed cells. Reuse the same draw
+// buffers for tactical casts, free exploration and the spring encounter.
+export function courtSurge(parent,heightAt){
+ const size=400,matrix=new T.Object3D()
+ function batch(geometry,opacity){
+  const mesh=new T.InstancedMesh(geometry,new T.MeshBasicMaterial({
+   transparent:true,opacity,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending
+  }),size)
+  mesh.frustumCulled=false;mesh.count=0;parent.add(mesh)
+  return mesh
+ }
+ const crests=batch(new T.RingGeometry(.928,1,30).rotateX(-Math.PI/2),.68)
+ const shards=batch(new T.OctahedronGeometry(1),.71)
+ shards.material.blending=T.NormalBlending
+ shards.material.side=T.FrontSide
+ const colors={water:0x6adbff,ice:0xc6faff,fire:0xff7c22,rock:0xffc881,plank:0x68ffdd,bolt:0xffea5e,landing:0x8afbc3}
+ const waves=[]
+ function play(origin,reaction){
+  if(!origin||!reaction)return
+  const add=(p,type,delay)=>{
+   if(!colors[type])return
+   waves.push({x:p.x,z:p.z,y:heightAt(p.x,p.z)+.095,type,t:-delay})
+  }
+  for(const p of reaction.cells||[])add(p,p.value,Math.min(.46,.105*Math.hypot(p.x-origin.x,p.z-origin.z)))
+  const cells=reaction.conduction||[]
+  cells.forEach((p,i)=>add(p,'bolt',.47*i/cells.length))
+ }
+ const tint=new T.Color()
+ function write(mesh){
+  if(mesh.count>=size)return
+  matrix.updateMatrix()
+  mesh.setColorAt(mesh.count,tint)
+  mesh.setMatrixAt(mesh.count++,matrix.matrix)
+ }
+ function update(dt){
+  crests.count=shards.count=0
+  for(let i=waves.length-1;i>=0;i--){
+   const w=waves[i],{x,y,z,type}=w
+   w.t+=dt
+   if(w.t<0)continue
+   const ice=type==='ice',bolt=type==='bolt'
+   const p=w.t/(ice?.92:bolt?.42:.65)
+   if(p>=1){waves.splice(i,1);continue}
+   const k=Math.sin(p*Math.PI),radius=.1+.66*(1-(1-p)**2)
+   tint.setHex(colors[type]).multiplyScalar(.72+.28*k)
+   matrix.rotation.set(0,0,0)
+   matrix.position.set(x,y,z);matrix.scale.setScalar(radius*k);write(crests)
+   for(let j=0;j<4;j++){
+    const a=x*13+z*29+j*1.57
+    const r=ice?.31:.07+.44*p
+    const h=(ice?.37:bolt?.49:.20)*k*(.77+.24*Math.cos(a*3))
+    matrix.position.set(x+r*Math.cos(a),y+h*(ice?1:1.4),z+r*Math.sin(a))
+    matrix.rotation.set(.46*Math.sin(a),a,-.46*Math.cos(a))
+    const width=(ice?.078:bolt?.033:.052)*k
+    matrix.scale.set(width,h,width);write(shards)
+   }
+  }
+  for(const mesh of [shards,crests])if(mesh.count){
+   mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true
+  }
+ }
+ return {play,update,clear(){waves.length=0;update(0)}}
+}
