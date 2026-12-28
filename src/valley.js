@@ -59,12 +59,12 @@ export function createValley(parent,moss){
   })
   add(g,stone)
  }
- // Keep the scenic basin in step with the enlarged 112x100 court. The old
+ // Keep the scenic basin in step with the enlarged court. The old
  // 30-unit ring made the playable floor feel like a tiny enclosed garden even
  // after the collision bounds were expanded.
- ridge(43,18,10,360)
- ridge(26,9.2,6.5,384)
- ridge(13.5,1.9,3.8,320)
+ ridge(62,22,13,420)
+ ridge(38,11.5,8.5,420)
+ ridge(16.5,2.1,4.2,340)
 
  // Wind-torn boughs share one geometry across the whole forest.
  // Reuse a single forked needle silhouette on every branch. Alpha testing

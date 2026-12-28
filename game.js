@@ -38,9 +38,9 @@ import {abilities,spendAbility,hearths} from './src/fieldAbilities.js'
 import {createPortraits} from './src/portraits.js'
 const {portrait,animate:animatePortrait}=createPortraits(THREE,renderer)
 // The basin is deliberately readable as one place. Let the exploration
-// camera pull back far enough to show the outer shelves of the 112x100 basin
+// camera pull back far enough to show the outer shelves of the wide basin
 // without changing the close tactical framing used during a fight.
-const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=112;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=144;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
 scene.add(new THREE.HemisphereLight('#95c8c2','#102b30',1.02));
 // A restrained green fill keeps the stone faces readable in the forest shade.
 // The PDF palette relies on cool reflected light, so this is a broad lift
@@ -558,9 +558,9 @@ function outerLandmark(x,z,kind,label,color){
  g.userData.halo=halo;world.add(g);interactables.push(g);return g
 }
 const outerLandmarks=[
- outerLandmark(-16.2,9.6,'wetland','西侧潮痕 · 水能让它苏醒','#63c9ff'),
- outerLandmark(31.4,-8.8,'windcut','东北风蚀台 · 风会回应回声','#b5f4df'),
- outerLandmark(-15.3,26.2,'stoneway','西南残柱 · 岩能移开封石','#c5a477')
+ outerLandmark(-30,18,'wetland','西侧潮痕 · 水能让它苏醒','#63c9ff'),
+ outerLandmark(43,-18,'windcut','东北风蚀台 · 风会回应回声','#b5f4df'),
+ outerLandmark(-31,39,'stoneway','西南残柱 · 岩能移开封石','#c5a477')
 ];
 outerLandmarks.forEach(a=>a.visible=false)
 
@@ -1680,7 +1680,7 @@ function useCourt(enabled){
  document.body.classList.toggle('court',enabled)
  // Fade the far ridges to sky blue while retaining local contrast in the court.
  scene.background.set(enabled?'#94b8cf':'#183f3d')
- scene.fog=enabled?new THREE.Fog('#84a5bf',18,86):new THREE.Fog('#183f3d',52,128)
+ scene.fog=enabled?new THREE.Fog('#84a5bf',22,132):new THREE.Fog('#183f3d',52,150)
  sun.position.set(...(enabled?[12,16,-7]:[-12,22,10]))
  sun.intensity=enabled?4.1:1.6
  sun.shadow.camera.left=sun.shadow.camera.bottom=enabled?-64:-22;sun.shadow.camera.top=sun.shadow.camera.right=enabled?64:22;sun.shadow.camera.updateProjectionMatrix()
@@ -1688,7 +1688,7 @@ function useCourt(enabled){
  const hemi=scene.children.find(o=>o.isHemisphereLight)
  hemi.color.set(enabled?'#c9e1ff':'#95c8c2');hemi.intensity=enabled?1.65:1.02
  controls.minDistance=enabled?4.5:8
- controls.maxDistance=enabled?90:78
+ controls.maxDistance=enabled?120:96
  controls.maxPolarAngle=enabled?1.455:Math.PI*.44
  if(enabled){controls.target.set(11,1.5,5.5);camera.position.set(38,28,55)}
 }
@@ -1757,7 +1757,7 @@ function frameCamera(battle){
   // the pre-court origin bearing and guarantees the first view looks into the
   // river valley instead of at the dark outer fog.
   const angle=(!battle&&!fieldCast&&!surveying)?.62:Math.atan2(prior.x,prior.z)
-  const d=t?Math.max(surveying&&!battle&&!fieldCast?64:18,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(20.5,Math.max(14.8,8.5*innerHeight/innerWidth)):32
+  const d=t?Math.max(surveying&&!battle&&!fieldCast?84:18,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(23,Math.max(16,9.5*innerHeight/innerWidth)):38
   if(t){
    center.set(11,0,5)
    if(battle){
@@ -1808,7 +1808,7 @@ function refreshFollowerActors(){
  setCreatureEvolution(a,c.level);world.add(a);return a
  })
 }
-wildActors=createWildlife(THREE,world,['brookit','voltkit','galeowl','mossback','frosthorn','emberling'].map(id=>creatureCatalog[id]),{positions:[[-1,0,11],[3,0,11],[7,0,13],[-13,0,9],[31,0,-9],[-14,0,26]]})
+wildActors=createWildlife(THREE,world,['brookit','voltkit','galeowl','mossback','frosthorn','emberling'].map(id=>creatureCatalog[id]),{positions:[[-1,0,11],[3,0,11],[7,0,13],[-30,0,18],[43,0,-18],[-31,0,39]]})
 wildActors.forEach((a,i)=>{a.userData.wander.radius=i<3?.6:1.25;a.userData.label=['溪角 · 喂养','闪尾 · 救助','风鸮 · 挑战','苔背 · 观察','霜角 · 观察','焰芽 · 观察'][i];a.userData.id='wildlife'})
 Object.assign(nodes.wild.userData,{label:'藤桥 · 火 / 岩'})
 nodes.river.userData.label='浅滩 · 水 / 冰';nodes.cliff.userData.label='风口 · 风';nodes.cave.userData.label='晶洞 · 终点'
@@ -2274,7 +2274,7 @@ function animate(now=performance.now()){
   // Wildlife can roam the newly enlarged basin instead of snapping back to
   // the old core rectangle. The bounds intentionally leave a small rim so
   // the outer silhouettes remain a destination rather than a hard wall.
-  updateWildlife(wildActors,elapsed,dt,{minX:-42,maxX:69,minZ:-44,maxZ:55})
+  updateWildlife(wildActors,elapsed,dt,{minX:-60,maxX:87,minZ:-60,maxZ:72})
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){
    court.update(elapsed,camera.position.distanceTo(controls.target))
