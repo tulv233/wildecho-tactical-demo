@@ -14,9 +14,15 @@ export function routeCells(points,width=1){
 }
 
 export const flagshipRoutes={
- moonwell:routeCells([[-73,-62],[-56,-55],[-35,-40],[-16,-24],[1,-9],[11,5]],1),
- stormlens:routeCells([[108,-61],[88,-48],[68,-33],[48,-17],[28,-4],[11,5]],1),
- rootarchive:routeCells([[-71,86],[-68,96],[-42,82],[-19,65],[-2,47],[8,28],[11,5]],1)
+ // The first ring is deliberately useful before the player commits to the
+ // far shelves. These are physical trails to the three near landmarks, so
+ // answering one changes the same field used for movement and combat.
+ wetland:routeCells([[11,5],[8,9],[-3,13],[-16,16],[-30,18]],1),
+ windcut:routeCells([[11,5],[18,1],[27,-7],[35,-13],[43,-18]],1),
+ stoneway:routeCells([[11,5],[6,13],[-5,22],[-18,31],[-31,39]],1),
+ moonwell:routeCells([[-270,-208],[-214,-169],[-166,-141],[-116,-97],[-56,-55],[-16,-24],[1,-9],[11,5]],1),
+ stormlens:routeCells([[348,-208],[291,-169],[236,-137],[166,-94],[108,-61],[88,-48],[68,-33],[48,-17],[28,-4],[11,5]],1),
+ rootarchive:routeCells([[-275,302],[-214,232],[-166,183],[-116,138],[-71,86],[-68,96],[-42,82],[-19,65],[-2,47],[8,28],[11,5]],1)
 }
 
 export function openFlagshipRoute(field,kind){
@@ -25,7 +31,14 @@ export function openFlagshipRoute(field,kind){
   for(const p of route)if(['','vine'].includes(field.get(p.x,p.z)))field.set(p.x,p.z,'fire')
   return 'fire'
  }
- const value=kind==='moonwell'?'water':'plank'
+ // Water makes the wetland's old channel crossable, while wind raises a
+ // temporary plankwalk. The stoneway lays down ford stones, preserving the
+ // route as a walkable surface that remains visible after the interaction.
+ if(kind==='stoneway'){
+  for(const p of route)if(['','gap','rock','vegetation'].includes(field.get(p.x,p.z)))field.set(p.x,p.z,'ford')
+  return 'ford'
+ }
+ const value=['moonwell','wetland'].includes(kind)?'water':'plank'
  for(const p of route)if(['','gap'].includes(field.get(p.x,p.z)))field.set(p.x,p.z,value)
  return value
 }

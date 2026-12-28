@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from '../vendor/three.module.js'
 import {createTacticalBattle} from '../src/battle3d.js'
 import {createField} from '../src/elements.js'
-import {openSpring,spring,springExit,springApproach,prepareCourt,castInCourt,reconcileCourt,courtPath,captive,guardedAt,guards,flankFormation,courtBounds} from '../src/courtRules.js'
+import {openSpring,spring,springExit,springApproach,prepareCourt,castInCourt,reconcileCourt,courtPath,captive,guardedAt,guards,flankFormation,courtBounds,basinBounds} from '../src/courtRules.js'
 import {openFlagshipRoute,flagshipRoutes} from '../src/flagshipRoutes.js'
 const fresh=()=>{const field=createField();prepareCourt(field);return field}
 const cast=(field,type,x,z,preview=false,from={x:11,z:6})=>castInCourt(field,{type,c:{}},from,{x,z},preview)
@@ -12,6 +12,10 @@ test('The watercourt perimeter leaves a full outer scouting basin',()=>{
  assert.equal(courtBounds(300,250),true)
  assert.equal(courtBounds(-221,-180),false)
  assert.equal(courtBounds(300,251),false)
+ assert.equal(basinBounds(-320,-250),true)
+ assert.equal(basinBounds(420,370),true)
+ assert.equal(basinBounds(-321,-250),false)
+ assert.equal(basinBounds(420,371),false)
 })
 test('Far landmark routes alter the shared exploration and battle field',()=>{
  const f=createField()
@@ -26,6 +30,21 @@ test('Far landmark routes alter the shared exploration and battle field',()=>{
  assert.equal(f.get(-68,96),'fire');assert.equal(f.walk(-68,96),true)
  f.tick().tick().tick()
  assert.equal(f.get(-68,96),'')
+})
+test('Near landmark ring opens purposeful physical routes',()=>{
+ const f=fresh()
+ assert.equal(f.walk(-16,16),false)
+ assert.equal(f.walk(35,-13),false)
+ assert.equal(f.walk(-18,31),false)
+ openFlagshipRoute(f,'wetland')
+ openFlagshipRoute(f,'windcut')
+ openFlagshipRoute(f,'stoneway')
+ assert.equal(f.get(-16,16),'water')
+ assert.equal(f.get(35,-13),'plank')
+ assert.equal(f.get(-18,31),'ford')
+ assert.ok(courtPath(f,{x:11,z:5},{x:-30,z:18},false)?.length)
+ assert.ok(courtPath(f,{x:11,z:5},{x:43,z:-18},false)?.length)
+ assert.ok(courtPath(f,{x:11,z:5},{x:-31,z:39},false)?.length)
 })
 test('The unaltered court has no unguarded path to Moonhare',()=>{
  assert.equal(courtPath(fresh(),{x:11,z:9},captive,true,true),null)

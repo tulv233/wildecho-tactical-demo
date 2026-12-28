@@ -1,6 +1,6 @@
 import {createCourt} from './src/watercourt.js'
 import {courtPlacement,courtSpray,courtSurge,footprint,reactionOverlay} from './src/courtPresence.js'
-import {spring,openSpring,springApproach,springExit,castInCourt,prepareCourt,reconcileCourt,guards,captive,courtBounds,courtPath,guardedAt,flankFormation} from './src/courtRules.js'
+import {spring,openSpring,springApproach,springExit,castInCourt,prepareCourt,reconcileCourt,guards,captive,courtBounds,basinBounds,courtPath,guardedAt,flankFormation} from './src/courtRules.js'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { createTacticalBattle } from './src/battle3d.js';
@@ -562,9 +562,9 @@ const outerLandmarks=[
  outerLandmark(-30,18,'wetland','西侧潮痕 · 水能让它苏醒','#63c9ff'),
  outerLandmark(43,-18,'windcut','东北风蚀台 · 风会回应回声','#b5f4df'),
  outerLandmark(-31,39,'stoneway','西南残柱 · 岩能移开封石','#c5a477'),
- outerLandmark(-73,-62,'moonwell','远端月井 · 水脉仍在呼吸','#8de8ff'),
- outerLandmark(108,-61,'stormlens','远端风暴镜 · 雷会唤醒它','#ffe272'),
- outerLandmark(-71,86,'rootarchive','远端根库 · 火能烧出旧路','#ff9a66')
+ outerLandmark(-270,-208,'moonwell','远端月井 · 水脉仍在呼吸','#8de8ff'),
+ outerLandmark(348,-208,'stormlens','远端风暴镜 · 雷会唤醒它','#ffe272'),
+ outerLandmark(-275,302,'rootarchive','远端根库 · 火能烧出旧路','#ff9a66')
 ];
 outerLandmarks.forEach(a=>a.visible=false)
 
@@ -1414,7 +1414,7 @@ function startBattle(kind,flanking=false){
   positions.party=party.map((c,i)=>{
    const [x,z]=desired[i]
    for(let r=0;r<=16;r++)for(let u=x-r;u<=x+r;u++)for(let v=z-r;v<=z+r;v++){
-    if(!courtBounds(u,v)||!field.walk(u,v)||(r<16&&field.get(u,v)==='fire')||used.some(p=>p.x===u&&p.z===v))continue
+    if(!basinBounds(u,v)||!field.walk(u,v)||(r<16&&field.get(u,v)==='fire')||used.some(p=>p.x===u&&p.z===v))continue
     const pos={x:u,z:v};used.push(pos);return pos
    }
    throw Error('战场没有落点')
@@ -1787,8 +1787,8 @@ function frameCamera(battle){
   // the same time, while leaving tactical casts close to the units.  The old
   // 58-unit desktop distance made a 500x400 basin read like a small courtyard
   // because the camera only exposed the ruin ring.
-  const surveyDistance=portrait?150:190
-  const d=t?Math.max(surveying&&!battle&&!fieldCast?surveyDistance:18,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(46,Math.max(30,16*innerHeight/innerWidth)):82
+  const surveyDistance=portrait?170:260
+  const d=t?Math.max(surveying&&!battle&&!fieldCast?surveyDistance:18,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(46,Math.max(30,16*innerHeight/innerWidth)):108
   if(t){
    center.set(11,0,5)
    if(battle){
@@ -1839,8 +1839,12 @@ function refreshFollowerActors(){
  setCreatureEvolution(a,c.level);world.add(a);return a
  })
 }
-wildActors=createWildlife(THREE,world,['brookit','voltkit','galeowl','mossback','frosthorn','emberling'].map(id=>creatureCatalog[id]),{positions:[[-1,0,11],[3,0,11],[7,0,13],[-30,0,18],[43,0,-18],[-31,0,39]]})
-wildActors.forEach((a,i)=>{a.userData.wander.radius=i<3?.6:1.25;a.userData.label=['溪角 · 喂养','闪尾 · 救助','风鸮 · 挑战','苔背 · 观察','霜角 · 观察','焰芽 · 观察'][i];a.userData.id='wildlife'})
+const wildlifeIds=['brookit','voltkit','galeowl','mossback','frosthorn','emberling','brookit','voltkit','galeowl','mossback','frosthorn','emberling']
+wildActors=createWildlife(THREE,world,wildlifeIds.map(id=>creatureCatalog[id]),{positions:[
+ [-1,0,11],[3,0,11],[7,0,13],[-30,0,18],[43,0,-18],[-31,0,39],
+ [-270,0,-208],[348,0,-208],[-275,0,302],[366,0,302],[-296,0,82],[414,0,120]
+]})
+wildActors.forEach((a,i)=>{a.userData.wander.radius=i<3?.6:i<6?1.25:2.1;a.userData.label=['溪角 · 喂养','闪尾 · 救助','风鸮 · 挑战','苔背 · 观察','霜角 · 观察','焰芽 · 观察','远岸溪角 · 观察','远岸闪尾 · 观察','远岸风鸮 · 观察','远岸苔背 · 观察','远岸霜角 · 观察','远岸焰芽 · 观察'][i];a.userData.id='wildlife'})
 Object.assign(nodes.wild.userData,{label:'藤桥 · 火 / 岩'})
 nodes.river.userData.label='浅滩 · 水 / 冰';nodes.cliff.userData.label='风口 · 风';nodes.cave.userData.label='晶洞 · 终点'
 function interactablesNow(){return [...wildActors,...interactables].filter(a=>a.visible)}
@@ -2081,7 +2085,7 @@ canvas.addEventListener('pointermove',e=>{
    targetCast({x,z})
    $('applyCast').disabled=true
   }
- }else if(!state.walkOrder&&courtBounds(x,z)){
+ }else if(!state.walkOrder&&basinBounds(x,z)){
   const f=state.elementTerrain
   hoverRoute={version:f.version,steps:courtPath(f,player.position,{x,z},!state.released&&!state.truce)}
  }
@@ -2231,7 +2235,7 @@ function updateExplore(dt){
     // wildlife roam.  Keeping a second, smaller rectangle here made the new
     // shelves look reachable while silently stopping the ranger at the old
     // edge.  Other chapters retain their compact legacy guard.
-    const canStep=(x,z)=>(state.currentLevel===5?courtBounds(Math.round(x),Math.round(z)):(x>-32&&x<52&&z>-29&&z<40))&&canTraverse(terrain,x,z)
+    const canStep=(x,z)=>(state.currentLevel===5?basinBounds(Math.round(x),Math.round(z)):(x>-32&&x<52&&z>-29&&z<40))&&canTraverse(terrain,x,z)
     // Slide along a blocked bank. The camera follows only the actual displacement.
     if(!canStep(px,pz)){
      const xFree=canStep(px,player.position.z),zFree=canStep(player.position.x,pz)
@@ -2305,7 +2309,7 @@ function animate(now=performance.now()){
   // Wildlife can roam the newly enlarged basin instead of snapping back to
   // the old core rectangle. The bounds intentionally leave a small rim so
   // the outer silhouettes remain a destination rather than a hard wall.
-  updateWildlife(wildActors,elapsed,dt,{minX:-220,maxX:300,minZ:-180,maxZ:250})
+  updateWildlife(wildActors,elapsed,dt,{minX:-320,maxX:420,minZ:-250,maxZ:370})
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){
    court.update(elapsed,camera.position.distanceTo(controls.target))

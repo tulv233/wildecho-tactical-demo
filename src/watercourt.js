@@ -16,7 +16,10 @@ export function createCourt(world, high, steps) {
  // courtyard.  Keep the ruin and the first route ring where they are, then
  // carry the same valley out into a second scouting ring.  The extra space is
  // real walkable ground and is shared with the collision bounds in courtRules.
- const COURT_MIN_X=-220, COURT_MIN_Z=-180, COURT_W=520, COURT_H=430
+ // The flagship basin is a real scouting valley. Keep the ruin at its old
+ // coordinates, but carry the walkable floor far enough that the outer
+ // landmarks require a journey and a return bearing.
+ const COURT_MIN_X=-320, COURT_MIN_Z=-250, COURT_W=740, COURT_H=620
  const tex=name=>{
   const t=new T.TextureLoader().load(new URL('../assets/'+name+'.webp',import.meta.url).href)
   t.colorSpace=T.SRGBColorSpace;t.anisotropy=8
@@ -230,6 +233,10 @@ export function createCourt(world, high, steps) {
  shelfPatch(96,-58,12.4,8.5,'#315647',.18)
  shelfPatch(-67,82,12.2,9.6,'#315647',.18)
  shelfPatch(93,86,13.8,9.4,'#3c5547',.17)
+ shelfPatch(-278,-210,18.5,12.8,'#254b4d',.16)
+ shelfPatch(368,-208,20.2,13.2,'#315647',.15)
+ shelfPatch(-275,302,19.2,14.6,'#315647',.16)
+ shelfPatch(366,302,21.4,15.0,'#3c5547',.15)
  for(const [x,z,s] of [
   [-18,8,1.35],[-15,6,1.1],[-9,12,1.22],[-6,8,.9],
   [25,-11,1.18],[29,-14,.9],[35,-9,1.28],[34,-4,.82],
@@ -239,6 +246,11 @@ export function createCourt(world, high, steps) {
   [23,-27,1.05],[35,-27,1.24],[47,-26,1.16],[52,-18,.9],[48,-8,1.12],
   [-25,0,1.12],[-25,12,.96],[-24,22,1.22],[-23,32,1.08],[-14,38,1.18],
   [-3,39,.94],[10,39,1.14],[23,39,1.02],[37,39,1.24],[49,34,1.12]]) fern(x,0,z,s)
+ for(const [x,z,s] of [
+  [-274,-208,1.55],[-249,-221,1.22],[-205,-238,1.35],[-140,-231,1.08],[-62,-242,1.28],
+  [348,-210,1.45],[378,-227,1.3],[404,-205,1.55],[292,-237,1.1],[221,-232,1.3],
+  [-274,286,1.55],[-250,321,1.38],[-288,347,1.58],[-196,359,1.12],[-110,344,1.42],
+  [348,287,1.45],[378,321,1.35],[404,345,1.62],[292,353,1.2],[224,346,1.38]]) fern(x,0,z,s)
 
  // Four quiet approach routes give the enlarged basin a readable structure.
  // They are visual trails rather than rails, so players can leave them and
@@ -281,6 +293,18 @@ export function createCourt(world, high, steps) {
  route([[166,141],[214,174],[255,207],[291,235]],2.2)
  route([[-120,46],[-157,49],[-192,54],[-214,62]],2.05)
  route([[171,41],[216,47],[257,58],[291,73]],2.05)
+ // Third-ring trails make the new perimeter a continuous valley. They bend
+ // along the shelves so the player can leave the ruin's sightline, reach a
+ // far shore, and return by a different bearing instead of walking to a
+ // dead rectangle edge.
+ route([[-214,-169],[-258,-194],[-294,-222],[-314,-240]],2.2)
+ route([[291,-169],[338,-192],[382,-219],[412,-239]],2.15)
+ route([[-214,232],[-259,263],[-296,314],[-314,351]],2.2)
+ route([[291,235],[337,266],[378,315],[412,350]],2.15)
+ route([[-214,62],[-259,66],[-296,82],[-316,103]],2.0)
+ route([[291,73],[338,80],[380,101],[414,120]],2.0)
+ route([[-314,-240],[-236,-247],[-136,-249],[-35,-245],[72,-248],[180,-247],[286,-244],[412,-239]],2.1)
+ route([[-314,351],[-235,360],[-130,365],[-24,360],[84,366],[190,363],[300,356],[412,350]],2.1)
  // Sparse tall trees mark the turns in the outer ring. Their silhouettes
  // create depth and direction without closing the tactical sight lines.
  const trunkMat=new T.MeshStandardMaterial({color:'#4b4137',roughness:1})
@@ -298,6 +322,10 @@ export function createCourt(world, high, steps) {
  // Far-shore silhouettes are sparse and oversized.  They establish a second
  // horizon without turning the playable basin into a hedge maze.
  for(const t of [[-157,-126,2.65],[-205,-165,3.05],[213,-121,2.7],[291,-169,3.2],[-158,171,2.8],[-214,232,3.2],[214,174,2.75],[291,235,3.3],[-194,54,2.45],[291,73,2.55],[-72,-170,2.7],[63,-176,2.85],[-58,242,2.75],[92,246,3.0]])outerTree(...t)
+ // A last line of tall silhouettes gives the expanded floor a readable
+ // horizon from ground level. They are sparse enough to keep routes and
+ // tactical sightlines open.
+ for(const t of [[-258,-194,3.35],[-314,-240,3.75],[338,-192,3.4],[412,-239,3.85],[-259,263,3.45],[-314,351,3.9],[337,266,3.45],[412,350,3.9],[-296,82,3.1],[414,120,3.2],[-136,-249,3.25],[180,-247,3.35],[-130,365,3.4],[190,363,3.5]])outerTree(...t)
 
  // Three outer biomes are deliberately sparse, then framed by strong forms.
  // They read as places a player can walk to without turning the basin into a
@@ -321,6 +349,8 @@ export function createCourt(world, high, steps) {
  // readable natural boundary from the ground and from the overlook.
  cliffShelf(-194,-154,4.1,-.34);cliffShelf(264,-153,4.25,.38)
  cliffShelf(-194,211,4.25,.28);cliffShelf(264,214,4.45,-.28)
+ cliffShelf(-302,-226,5.3,-.34);cliffShelf(394,-226,5.5,.38)
+ cliffShelf(-302,333,5.45,.28);cliffShelf(394,333,5.7,-.28)
  const reedMat=new T.MeshStandardMaterial({color:'#91ad55',roughness:.96})
  function reedCove(x,z,s=1){
   for(let i=0;i<15;i++){
@@ -331,6 +361,7 @@ export function createCourt(world, high, steps) {
  }
  reedCove(-101,30,1.4);reedCove(150,27,1.35);reedCove(-69,117,1.55)
  reedCove(-182,63,2.15);reedCove(250,67,2.1);reedCove(-55,207,2.2)
+ reedCove(-277,86,2.8);reedCove(368,101,2.8);reedCove(-126,328,3.0);reedCove(166,-222,2.8)
  const rootFarMat=new T.MeshStandardMaterial({color:'#53644a',roughness:.97,emissive:'#172d20',emissiveIntensity:.1})
  function farRootArch(x,z,s,flip=1){
   const curve=new T.CatmullRomCurve3([
@@ -342,6 +373,7 @@ export function createCourt(world, high, steps) {
  }
  farRootArch(-78,121,1.25,1);farRootArch(113,118,1.05,-1)
  farRootArch(-176,204,2.15,1);farRootArch(226,201,2.05,-1)
+ farRootArch(-268,286,3.15,1);farRootArch(338,286,3.0,-1)
 
  // World-space water. The mask packs wet, frozen and chasm cells. Smooth the
  // shoreline only near a transition so adjoining tiles have no internal seams.
