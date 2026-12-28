@@ -252,6 +252,19 @@ export function createTacticalBattle({
     battleGroup.add(mesh);pulses.push(mesh);
     spellBurst(to,s,color,1.05);
   }
+  // Terrain changes deserve a world-space cue of their own. These short
+  // pulses sit on the affected cells and fade quickly, so they teach the
+  // player where the new rule lives without turning the battlefield into a
+  // permanent overlay.
+  function terrainPulse(pos,color,scale=.72) {
+    if (!pos) return;
+    const mesh=new THREE.Mesh(new THREE.RingGeometry(.16,.25,18),spellMaterial(color));
+    mesh.rotation.x=-Math.PI/2;
+    mesh.position.set(pos.x,height(pos)+.095,pos.z);
+    mesh.scale.setScalar(scale);
+    mesh.userData={kind:'terrainPulse',life:0,maxLife:.82,baseScale:scale};
+    battleGroup.add(mesh);pulses.push(mesh);
+  }
   function spellVisual(u,s,pos) {
     const color=colors[s?.element] || (support(s)?'#8ef0be':'#fff2a3');
     const from=at(u), to=pos && cell(pos);
@@ -314,6 +327,15 @@ export function createTacticalBattle({
       for (const hit of reaction.hits) spellBurst(cell(hit), s, color, .88);
     } else if (s?.element === '风') {
       for (const hit of reaction.hits) spellBeam(cell(origin), cell(hit), s, color);
+    } else if (['水','火','冰','岩'].includes(s?.element)) {
+      // The field returns the exact footprint that was written. Limit the
+      // cue count for wide-area skills while preserving the actual changed
+      // cells at the front of the reaction result.
+      for (const changed of (reaction.cells || []).slice(0,14)) {
+        const p=cell(changed);
+        terrainPulse(p,color,s.element==='岩' ? .92 : .66);
+      }
+      for (const cloud of (reaction.mist || []).slice(0,8)) terrainPulse(cell(cloud),'#d8f7ff',.52);
     }
   }
   function actor(data,team,position) {
@@ -407,6 +429,7 @@ export function createTacticalBattle({
       if(data.kind==='circuit') m.material.opacity*=.8+.2*Math.cos(progress*36);
       else if(data.kind==='beam') m.scale.set(1,1,1+progress*.18);
       else if(data.kind==='shockRing') { m.scale.setScalar((data.baseScale||1)*(1+progress*2.1));m.rotation.z+=dt*1.4; }
+      else if(data.kind==='terrainPulse') { m.scale.setScalar((data.baseScale||1)*(1+progress*1.65));m.rotation.z+=dt*1.6; }
       else if(data.kind==='lightning') { m.material.opacity*=.55+.45*Math.sin(progress*38);m.scale.setScalar((data.baseScale||1)*(1-progress*.2)); }
       else if(data.kind==='gust') { m.scale.setScalar((data.baseScale||1)*(1+progress*1.8));m.rotation.z+=dt*4.2; }
       else m.scale.setScalar((data.baseScale||1)*(1+progress*.72));
