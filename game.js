@@ -7,6 +7,7 @@ import { createTacticalBattle } from './src/battle3d.js';
 import { createElementState, canTraverse, resetElementState } from './src/elements.js';
 import { createCreatureAvatar, updateCreatureAvatar, updateFollowers, createWildlife, updateWildlife, createRanger, getCreatureProfile, setCreatureEvolution, markCreatureAbility } from './src/creatureWorld.js';
 import { createProgression, UPGRADE_OPTIONS, EVOLUTION_RULES, restoreCreatureResources } from './src/progression.js';
+import { flagshipRoutes, openFlagshipRoute } from './src/flagshipRoutes.js';
 
 import {creatureCatalog, enemyCatalog} from './src/catalog.js'
 const copySkill=skill=>Array.isArray(skill)?skill.slice():({...skill});
@@ -31,8 +32,8 @@ const LEVELS=[
 ];
 
 // 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
-const scene=new THREE.Scene();scene.background=new THREE.Color('#183f3d');scene.fog=new THREE.Fog('#183f3d',68,340);
-const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,500);camera.position.set(20,23,25);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#183f3d');scene.fog=new THREE.Fog('#183f3d',92,620);
+const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,900);camera.position.set(20,23,25);
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.24;document.getElementById('app').prepend(renderer.domElement);
 import {abilities,spendAbility,hearths} from './src/fieldAbilities.js'
 import {createPortraits} from './src/portraits.js'
@@ -40,7 +41,7 @@ const {portrait,animate:animatePortrait}=createPortraits(THREE,renderer)
 // The basin is deliberately readable as one place. Let the exploration
 // camera pull back far enough to show the outer shelves of the wide basin
 // without changing the close tactical framing used during a fight.
-const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=184;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,0,0);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=8;controls.maxDistance=410;controls.maxPolarAngle=Math.PI*.44;controls.minPolarAngle=.4;
 scene.add(new THREE.HemisphereLight('#95c8c2','#102b30',1.02));
 // A restrained green fill keeps the stone faces readable in the forest shade.
 // The PDF palette relies on cool reflected light, so this is a broad lift
@@ -570,6 +571,7 @@ outerLandmarks.forEach(a=>a.visible=false)
 
 
 
+
 import {squads,encounter,formation,skillFor,waveCount,movePP,learnableMoves,moveLibrary,librarySkill,learnMove,equipMove} from './src/encounters.js'
 const $=id=>document.getElementById(id)
 const modal=$('modal'),canvas=renderer.domElement
@@ -802,6 +804,14 @@ function enter(index,continuous=false,party=null){
  if(index===5){
   state.guardCooldown=0;state.scorchAt=0;state.lastSafe={x:2,z:22}
   prepareCourt(f,state.previousRoute)
+  // The far landmarks begin as visible breaks in the basin. Reaching one and
+  // answering it with the matching partner repairs that route in the same
+  // field object used by the later battle. The gates are sparse so the player
+  // can still scout around them and discover the landmarks without a quest
+  // arrow.
+  for(const p of [[-56,-55],[-35,-40],[-16,-24]])f.set(p[0],p[1],'gap')
+  for(const p of [[88,-48],[68,-33],[48,-17],[28,-4]])f.set(p[0],p[1],'gap')
+  for(const p of [[-68,96],[-42,82],[-19,65],[-2,47],[8,28]])f.set(p[0],p[1],'vine')
   if(stray.visible)openSpring(f)
   nodes.ruin.userData.label='遗迹守卫'
   high.position.set(9,.22,7)
@@ -1068,6 +1078,11 @@ function useFlagshipLandmark(actor){
   const option=fieldOptions([spec[0]])[0]
   if(!option)return showToast('需要一位'+spec[0]+'系伙伴。')
   if(!activateAbility(option))return
+  const f=state.elementTerrain
+  // Repair the physical route before recording the story flag. Empty/gap
+  // cells become conductive water or raised planks, while existing scenery is
+  // preserved so the landmark never erases a player-made cover or fire.
+  openFlagshipRoute(f,actor.userData.outerKind)
   state.levelPaths.add(spec[1]);state.routeResonance=option.c.id
   state.fieldMilestones??=new Set()
   actor.userData.label='已回应 · '+actor.userData.baseLabel.split(' · ')[0]
@@ -1690,15 +1705,15 @@ function useCourt(enabled){
  document.body.classList.toggle('court',enabled)
  // Fade the far ridges to sky blue while retaining local contrast in the court.
  scene.background.set(enabled?'#94b8cf':'#183f3d')
- scene.fog=enabled?new THREE.Fog('#84a5bf',58,360):new THREE.Fog('#183f3d',52,190)
+ scene.fog=enabled?new THREE.Fog('#84a5bf',94,720):new THREE.Fog('#183f3d',52,190)
  sun.position.set(...(enabled?[12,16,-7]:[-12,22,10]))
  sun.intensity=enabled?4.1:1.6
- sun.shadow.camera.left=sun.shadow.camera.bottom=enabled?-176:-22;sun.shadow.camera.top=sun.shadow.camera.right=enabled?176:22;sun.shadow.camera.updateProjectionMatrix()
+ sun.shadow.camera.left=sun.shadow.camera.bottom=enabled?-312:-22;sun.shadow.camera.top=sun.shadow.camera.right=enabled?312:22;sun.shadow.camera.updateProjectionMatrix()
  sun.target.position.set(...(enabled?[10,0,6]:[0,0,0]));sun.target.updateMatrixWorld()
  const hemi=scene.children.find(o=>o.isHemisphereLight)
  hemi.color.set(enabled?'#c9e1ff':'#95c8c2');hemi.intensity=enabled?1.65:1.02
  controls.minDistance=enabled?4.5:8
- controls.maxDistance=enabled?258:96
+ controls.maxDistance=enabled?420:96
  controls.maxPolarAngle=enabled?1.455:Math.PI*.44
  if(enabled){controls.target.set(11,1.5,5.5);camera.position.set(38,28,55)}
 }
@@ -2284,7 +2299,7 @@ function animate(now=performance.now()){
   // Wildlife can roam the newly enlarged basin instead of snapping back to
   // the old core rectangle. The bounds intentionally leave a small rim so
   // the outer silhouettes remain a destination rather than a hard wall.
-  updateWildlife(wildActors,elapsed,dt,{minX:-126,maxX:173,minZ:-108,maxZ:151})
+  updateWildlife(wildActors,elapsed,dt,{minX:-220,maxX:300,minZ:-180,maxZ:250})
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){
    court.update(elapsed,camera.position.distanceTo(controls.target))
