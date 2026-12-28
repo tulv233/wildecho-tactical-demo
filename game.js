@@ -31,7 +31,7 @@ const LEVELS=[
 ];
 
 // 古林远征的主色是冷蓝绿林影，暖色只留给火堆、斗篷和交互焦点。
-const scene=new THREE.Scene();scene.background=new THREE.Color('#183f3d');scene.fog=new THREE.Fog('#183f3d',52,128);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#183f3d');scene.fog=new THREE.Fog('#183f3d',34,112);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);camera.position.set(20,23,25);
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.24;document.getElementById('app').prepend(renderer.domElement);
 import {abilities,spendAbility,hearths} from './src/fieldAbilities.js'
@@ -52,7 +52,7 @@ const forestBounce=new THREE.PointLight('#6dbbb0',.34,42,2.1);forestBounce.posit
 // ruin. It is intentionally soft and placed behind the branches so it reads
 // as sunlight filtering through the forest instead of a UI marker.
 const canopySunLight=new THREE.PointLight('#f1b967',.42,18,2.2);canopySunLight.position.set(15,10,-8);scene.add(canopySunLight);
-const world=new THREE.Group();scene.add(world);const interactables=[];const keys={};
+const world=new THREE.Group();scene.add(world);window.__wildechoWorld=world;const interactables=[];const keys={};
 const canopySun=new THREE.Group();
 const canopySunDisc=new THREE.Mesh(new THREE.CircleGeometry(2.5,32),new THREE.MeshBasicMaterial({color:'#ffd47a',transparent:true,opacity:.075,depthWrite:false,side:THREE.DoubleSide}));
 canopySunDisc.position.set(17,13,-10);canopySunDisc.rotation.y=-.35;canopySun.add(canopySunDisc);
@@ -94,8 +94,8 @@ for(const t of [[-19,-14,1.35],[-20,-3,1.1],[-18,12,1.55],[23,-12,1.45],[22,1,1.
 // Continuous mountain volumes sit behind the canopy. Their beveled silhouettes
 // and broken strata keep the far view reading as a valley instead of a row of
 // floating low-poly blocks. They are scenic only and never affect traversal.
-const ridgeBackMat=new THREE.MeshStandardMaterial({color:'#294f59',roughness:.98,metalness:.01,emissive:'#102c34',emissiveIntensity:.12,flatShading:false});
-const ridgeMidMat=new THREE.MeshStandardMaterial({color:'#3e686c',roughness:.96,metalness:.01,emissive:'#173b3f',emissiveIntensity:.09,flatShading:false});
+const ridgeBackMat=new THREE.MeshStandardMaterial({color:'#214b55',roughness:.98,metalness:.01,emissive:'#0a242a',emissiveIntensity:.045,flatShading:false});
+const ridgeMidMat=new THREE.MeshStandardMaterial({color:'#35616a',roughness:.96,metalness:.01,emissive:'#102f35',emissiveIntensity:.04,flatShading:false});
 function distantRidge(points,z,depth,material,bevel=.24){
  const shape=new THREE.Shape();shape.moveTo(points[0][0],0);shape.lineTo(points[0][0],points[0][1]);
  for(let i=1;i<points.length;i++)shape.lineTo(points[i][0],points[i][1]);
@@ -125,8 +125,8 @@ function ridgeFacetSurface(points,z,depth,palette,alpha=1){
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));geo.setIndex(idx);geo.computeVertexNormals();
  const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.98,transparent:alpha<1,opacity:alpha,flatShading:false}));mesh.castShadow=false;mesh.receiveShadow=false;world.add(mesh);return mesh;
 }
-ridgeFacetSurface([[-35,0],[-35,4.2],[-30,5.4],[-26,4.9],[-22,7.1],[-17,5.9],[-12,8.2],[-7,6.8],[-2,9.6],[3,8.0],[8,9.2],[13,7.2],[18,8.7],[23,6.5],[28,7.9],[33,5.7],[39,6.4],[44,4.5],[48,0]],-27,4.8,['#5b8790','#3e6873','#203f4a'],.52);
-ridgeFacetSurface([[-31,0],[-31,3.2],[-26,4.1],[-21,3.6],[-16,5.4],[-11,4.6],[-6,6.2],[-1,5.0],[4,6.0],[9,4.8],[14,5.8],[19,4.5],[24,5.4],[30,4.0],[36,4.7],[43,3.3],[47,0]],-22.3,2.6,['#7da29b','#557d7d','#294f5b'],.46);
+ridgeFacetSurface([[-35,0],[-35,4.2],[-30,5.4],[-26,4.9],[-22,7.1],[-17,5.9],[-12,8.2],[-7,6.8],[-2,9.6],[3,8.0],[8,9.2],[13,7.2],[18,8.7],[23,6.5],[28,7.9],[33,5.7],[39,6.4],[44,4.5],[48,0]],-27,4.8,['#365f6b','#294d59','#163642'],.24);
+ridgeFacetSurface([[-31,0],[-31,3.2],[-26,4.1],[-21,3.6],[-16,5.4],[-11,4.6],[-6,6.2],[-1,5.0],[4,6.0],[9,4.8],[14,5.8],[19,4.5],[24,5.4],[30,4.0],[36,4.7],[43,3.3],[47,0]],-22.3,2.6,['#4f7579','#3e626a','#244852'],.22);
 // Thin, irregular strata follow the mountain faces and catch the cool rim
 // light, giving the far silhouettes surface depth without noisy detail.
 const ridgeStrataMat=new THREE.MeshStandardMaterial({color:'#5c8580',roughness:1,transparent:true,opacity:.34,emissive:'#204b4a',emissiveIntensity:.08});
@@ -159,7 +159,7 @@ const barkHighlightMat=new THREE.MeshStandardMaterial({color:'#89a875',roughness
 // shallow so the bark reads as stylised low-poly art instead of visual noise.
 const rootBarkTexture=new THREE.TextureLoader().load('./assets/moss.webp');
 rootBarkTexture.wrapS=rootBarkTexture.wrapT=THREE.RepeatWrapping;rootBarkTexture.repeat.set(3.2,1.1);rootBarkTexture.anisotropy=4;
-const rootBarkMat=()=>new THREE.MeshStandardMaterial({color:'#667258',map:rootBarkTexture,bumpMap:rootBarkTexture,bumpScale:.075,roughness:.94,emissive:'#1b3023',emissiveIntensity:.14});
+const rootBarkMat=()=>new THREE.MeshPhysicalMaterial({color:'#667258',map:rootBarkTexture,bumpMap:rootBarkTexture,bumpScale:.095,roughness:.9,emissive:'#1b3023',emissiveIntensity:.14,clearcoat:.18,clearcoatRoughness:.42});
 function barkRidges(curve,radius){
  const samples=18;
  for(const [phase,matr,thick] of [[0,barkRidgeMat,.028],[2.1,barkRidgeMat,.023],[4.2,barkHighlightMat,.022]]){
@@ -175,6 +175,9 @@ function barkRidges(curve,radius){
 function rootBridge(){
  const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(-1,2,-16),new THREE.Vector3(2,6,-15),new THREE.Vector3(7,8,-13),new THREE.Vector3(12,6,-10),new THREE.Vector3(16,3,-8)]);
  const root=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.72,9,false),rootBarkMat());root.castShadow=true;root.receiveShadow=true;world.add(root);
+ const undersideCurve=new THREE.CatmullRomCurve3(curve.getPoints(24).map(p=>new THREE.Vector3(p.x-.08,p.y-.24,p.z+.06)));
+ const underside=new THREE.Mesh(new THREE.TubeGeometry(undersideCurve,24,.23,6,false),new THREE.MeshStandardMaterial({color:'#253b30',roughness:1,emissive:'#0b1f18',emissiveIntensity:.08}));
+ underside.castShadow=true;world.add(underside);
  const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.14,5,false),new THREE.MeshStandardMaterial({color:'#9ab980',roughness:.92,emissive:'#2b5734',emissiveIntensity:.14}));moss.position.y=.18;moss.castShadow=true;world.add(moss);
  barkRidges(curve,.72);
  for(const [t,side] of [[.18,-1],[.42,1],[.68,-1]]){const p=curve.getPointAt(t);const branch=new THREE.Mesh(new THREE.CylinderGeometry(.1,.24,3.4,6),barkMat());branch.position.copy(p);branch.rotation.z=side*.65;branch.rotation.x=.3;branch.castShadow=true;world.add(branch)}
@@ -214,7 +217,10 @@ for(const t of [
 function beacon(x,z,color,label,id){const g=new THREE.Group();const base=new THREE.Mesh(new THREE.CylinderGeometry(1.15,.85,.35,8),mat('#1c3435'));g.add(base);const orb=new THREE.Mesh(new THREE.IcosahedronGeometry(.5,1),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.72,roughness:.55}));orb.position.y=1.05;g.add(orb);g.position.set(x,.2,z);g.userData={id,label};world.add(g);interactables.push(g);return g}
 // ground, river, cliffs, cave, ruins. The stone palette stays cool and
 // moss-muted, leaving warm light for the campfire and the rescue focus.
-box(0,-.35,0,54,.7,46,'#456f68');
+const groundTexture=new THREE.TextureLoader().load('./assets/moss.webp');
+groundTexture.wrapS=groundTexture.wrapT=THREE.RepeatWrapping;groundTexture.repeat.set(2.6,2.15);groundTexture.anisotropy=4;
+const groundMaterial=new THREE.MeshStandardMaterial({color:'#557269',map:groundTexture,bumpMap:groundTexture,bumpScale:.055,roughness:.98,emissive:'#102522',emissiveIntensity:.035});
+const groundBase=new THREE.Mesh(new THREE.BoxGeometry(54,.7,46),groundMaterial);groundBase.position.set(0,-.35,0);groundBase.receiveShadow=true;world.add(groundBase);
 // A shallow triangulated skin breaks the giant collision slab into painterly
 // patches. It follows the same footprint, so it changes only the silhouette
 // and material read, never traversal or battle height rules.
@@ -234,22 +240,48 @@ function forestFloorSkin(){
   indices.push(i,j,i+1,j,j+1,i+1);
  }
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
- const m=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,metalness:.01});
+ const m=new THREE.MeshStandardMaterial({vertexColors:true,map:groundTexture,bumpMap:groundTexture,bumpScale:.045,roughness:.95,metalness:.01});
  const mesh=new THREE.Mesh(g,m);mesh.name='ForestFloorSkin';mesh.receiveShadow=true;world.add(mesh);return mesh;
 }
 forestFloorSkin();
 box(-8,-.28,0,7,.15,42,'#1e5052');box(-8,.01,0,5,.12,42,'#2c7f8a');
-for(let i=0;i<4;i++){box(11+i*1.8,1.2,-13+i*1.8,2.7,2.4,5,'#536864');box(12+i*1.8,3.4,-12.4+i*1.8,2.8,1.2,4.5,'#718179')}
+for(let i=0;i<4;i++){
+ const z=-13+i*1.8
+ cliffSlab(11+i*1.8,1.18,z,1.52,1.18,2.65,(i%2-.5)*.16)
+ cliffSlab(12+i*1.8,3.36,z+.62,1.64,.62,2.35,(.5-i%2)*.12)
+}
 // Break the straight cliff profile with offset ledges and slumped mossy slabs.
 // They sit over the existing collision-safe silhouettes and make the river
 // bank read as carved terrain from the elevated camera.
 function cliffSlab(x,y,z,sx,sy,sz,rot=0){
  const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=rot;
- const stone=new THREE.Mesh(new THREE.DodecahedronGeometry(1,1),new THREE.MeshStandardMaterial({color:'#536b65',roughness:.98}));stone.scale.set(sx,sy,sz);stone.rotation.set(.06,rot*.7,-.08);stone.castShadow=true;stone.receiveShadow=true;g.add(stone);
- const moss=new THREE.Mesh(new THREE.DodecahedronGeometry(1.01,1),new THREE.MeshStandardMaterial({color:'#6d956f',roughness:1,transparent:true,opacity:.7}));moss.scale.set(sx*.98,sy*.14,sz*.92);moss.position.y=sy*.72;moss.rotation.y=.4;g.add(moss);
+ // The old cap was a stack of dodecahedra. From the elevated camera those
+ // caps became pale floating blocks. A shallow, irregular wedge keeps the
+ // same landmark and collision-safe footprint while reading as one slumped
+ // shelf of damp stone.
+ const profile=new THREE.Shape();
+ profile.moveTo(-1,0);profile.lineTo(-.96,.38);profile.lineTo(-.68,.72);profile.lineTo(-.22,.62);profile.lineTo(.18,.94);profile.lineTo(.58,.76);profile.lineTo(1,.42);profile.lineTo(1,0);profile.closePath();
+ const rockGeo=new THREE.ExtrudeGeometry(profile,{depth:2,bevelEnabled:true,bevelSegments:2,bevelSize:.08,bevelThickness:.07,curveSegments:2});
+ const stone=new THREE.Mesh(rockGeo,new THREE.MeshStandardMaterial({color:'#344f4c',map:rootBarkTexture,bumpMap:rootBarkTexture,bumpScale:.045,roughness:.98,emissive:'#0c211f',emissiveIntensity:.025}));
+ stone.scale.set(sx,sy,sz);stone.position.z=-1;stone.rotation.set(.035,rot*.55,-.055);stone.castShadow=true;stone.receiveShadow=true;g.add(stone);
+ const capGeo=new THREE.ExtrudeGeometry(profile,{depth:2.08,bevelEnabled:true,bevelSegments:1,bevelSize:.05,bevelThickness:.04,curveSegments:2});
+ const cap=new THREE.Mesh(capGeo,new THREE.MeshStandardMaterial({color:'#52745c',map:rootBarkTexture,bumpMap:rootBarkTexture,bumpScale:.035,roughness:1,transparent:true,opacity:.48,emissive:'#112c22',emissiveIntensity:.045}));
+ cap.scale.set(sx*.98,sy*.18,sz*1.02);cap.position.set(0,sy*.72,-1.02);cap.rotation.set(.035,rot*.55,-.055);cap.castShadow=false;cap.receiveShadow=true;g.add(cap);
  world.add(g);return g
 }
 cliffSlab(-11.15,1.1,-16.8,2.5,.72,1.45,-.18);cliffSlab(-10.2,2.55,-14.8,1.9,.58,1.12,.24);cliffSlab(-6.1,1.05,-14.3,2.2,.62,1.2,.08);cliffSlab(-5.2,2.3,-12.5,1.5,.5,.92,-.3);
+// Thin wet strata follow the same ledges, catching the cyan reflected light
+// and giving the cliff faces a layered stone read instead of a single dark
+// polygon. They are purely scenic overlays over the existing collision rocks.
+const cliffStrataMat=new THREE.MeshPhysicalMaterial({color:'#7aa39a',roughness:.72,metalness:.02,clearcoat:.2,clearcoatRoughness:.38,transparent:true,opacity:.48,emissive:'#173b39',emissiveIntensity:.06});
+function cliffStrata(x,y,z,sx,sz,rot=0){
+ const curve=new THREE.CatmullRomCurve3([
+  new THREE.Vector3(x-sx*.9,y+.08,z-sz*.12),new THREE.Vector3(x-sx*.25,y+.17,z+sz*.08),
+  new THREE.Vector3(x+sx*.35,y-.02,z+sz*.05),new THREE.Vector3(x+sx*.92,y+.12,z-sz*.08)
+ ]);
+ const seam=new THREE.Mesh(new THREE.TubeGeometry(curve,12,.035,5,false),cliffStrataMat);seam.rotation.y=rot;seam.castShadow=false;world.add(seam);return seam;
+}
+for(const s of [[-11.15,1.35,-16.0,2.1,.9,-.18],[-10.2,2.72,-14.2,1.45,.72,.24],[-6.1,1.28,-13.7,1.75,.76,.08],[-5.2,2.48,-12.05,1.15,.55,-.3]])cliffStrata(...s);
 // Ruins read as old, damp stone rather than clean brown blocks.
 for(let i=0;i<4;i++){box(17,1.6,-1+i*3,2,3.2,1.3,'#5d6b64');box(19,1.6,-1+i*3,2,3.2,1.3,'#53635f')}box(18,1.2,4,4,2.4,1.6,'#556760');box(18,3.2,-4,4,1.5,1.4,'#455955');
 // Damp vertical streaks and climbing roots break the clean masonry rhythm.
@@ -295,7 +327,7 @@ rootArch(3,-16,1.15)
 stoneMoss(15,1.25,5,2.8,2.5,1.2);stoneMoss(20,1.25,5,2.8,2.5,1.2)
 // Distant waterfall and shallow spray give the river a strong visual source.
 const waterfallShape=new THREE.Shape();waterfallShape.moveTo(-2.2,0);waterfallShape.quadraticCurveTo(-1.7,.7,-1.95,1.8);waterfallShape.quadraticCurveTo(-1.55,3.1,-1.78,4.6);waterfallShape.lineTo(-1.46,7.2);waterfallShape.lineTo(-.58,7.2);waterfallShape.quadraticCurveTo(-.72,5.6,-.35,4.25);waterfallShape.quadraticCurveTo(-.05,2.8,-.28,1.35);waterfallShape.quadraticCurveTo(.05,.6,.2,0);waterfallShape.lineTo(2.35,0);waterfallShape.quadraticCurveTo(1.92,.7,2.08,1.65);waterfallShape.quadraticCurveTo(1.72,3.4,1.9,4.9);waterfallShape.lineTo(1.55,7.2);waterfallShape.lineTo(.55,7.2);waterfallShape.quadraticCurveTo(.68,5.4,.35,4.2);waterfallShape.quadraticCurveTo(.12,2.85,.2,1.65);waterfallShape.quadraticCurveTo(.26,.62,.45,0);waterfallShape.closePath();
-const falls=new THREE.Mesh(new THREE.ShapeGeometry(waterfallShape,14),new THREE.MeshStandardMaterial({color:'#65bcc0',emissive:'#1a5d62',emissiveIntensity:.08,transparent:true,opacity:.56,roughness:.3,side:THREE.DoubleSide}));falls.position.set(-8,0,-19);world.add(falls)
+const falls=new THREE.Mesh(new THREE.ShapeGeometry(waterfallShape,14),new THREE.MeshPhysicalMaterial({color:'#65bcc0',emissive:'#1a5d62',emissiveIntensity:.08,transparent:true,opacity:.56,roughness:.24,metalness:.02,clearcoat:.3,clearcoatRoughness:.24,side:THREE.DoubleSide}));falls.position.set(-8,0,-19);world.add(falls)
 const fallsFoam=new THREE.Mesh(new THREE.CylinderGeometry(2.1,.85,.12,20),new THREE.MeshStandardMaterial({color:'#b7eee0',transparent:true,opacity:.6,roughness:.25}));fallsFoam.position.set(-8,.09,-15.5);world.add(fallsFoam)
 for(const [dx,dy,s] of [[-1.35,2.1,.7],[-.55,1.35,.95],[.45,2.45,.62],[1.28,1.55,.82]]){
  const foam=new THREE.Mesh(new THREE.CylinderGeometry(.08,.12,s,7),new THREE.MeshBasicMaterial({color:'#d9fff4',transparent:true,opacity:.34,depthWrite:false}));
@@ -2123,3 +2155,6 @@ function animate(now=performance.now()){
 const publicFlagship = !new URLSearchParams(location.search).has('debug')
 startLevel(publicFlagship ? 5 : 1)
 animate()
+
+
+if(location.search.includes('hideWorld'))world.visible=false;
