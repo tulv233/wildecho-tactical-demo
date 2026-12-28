@@ -201,6 +201,44 @@ export function createTacticalBattle({
     halo.scale.setScalar(scale);
     halo.userData={kind:'shockRing',life:0,maxLife:.58,baseScale:scale};
     battleGroup.add(halo);pulses.push(halo);
+    // Element accents stay in the shared scene and fade within one beat. The
+    // silhouettes are intentionally simple, while their motion tells the
+    // player what changed without another card or banner.
+    const element=s?.element;
+    if (element==='火' || element==='冰' || element==='岩' || element==='水') {
+      const count=element==='水'?5:4;
+      for(let i=0;i<count;i++){
+        const a=(i/count)*Math.PI*2+.35;
+        const radius=element==='水'?.12:.16;
+        const geo=element==='火'?new THREE.ConeGeometry(.045,.3,5):
+          element==='冰'?new THREE.ConeGeometry(.055,.34,5):
+          element==='岩'?new THREE.DodecahedronGeometry(.07,0):
+          new THREE.IcosahedronGeometry(.065,0);
+        const accent=new THREE.Mesh(geo,spellMaterial(color));
+        accent.position.set(pos.x+Math.cos(a)*radius,height(pos)+.2+Math.random()*.08,pos.z+Math.sin(a)*radius);
+        accent.rotation.set(Math.random()*1.4,Math.random()*1.4,Math.random()*1.4);
+        accent.userData={kind:element==='火'?'ember':element==='冰'?'shard':element==='岩'?'debris':'droplet',life:0,maxLife:.52+Math.random()*.16,baseScale:scale,drift:new THREE.Vector3(Math.cos(a)*.35,.55+Math.random()*.35,Math.sin(a)*.35)};
+        battleGroup.add(accent);pulses.push(accent);
+      }
+    }
+    if (element==='雷') {
+      const pts=[];
+      for(let i=0;i<4;i++){
+        const y=.1+i*.22, x=(i%2?.08:-.08)*(i+1), z=(i%2?-.07:.07)*(i+1);
+        pts.push(x,y,z,x+.12*(i%2?1:-1),y+.13,z-.08);
+      }
+      const bolt=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:'#fffbe0',transparent:true,opacity:.98,depthWrite:false}));
+      bolt.geometry.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+      bolt.position.set(pos.x,height(pos)+.2,pos.z);bolt.scale.setScalar(scale*1.1);
+      bolt.userData={kind:'lightning',life:0,maxLife:.28,baseScale:1};
+      battleGroup.add(bolt);pulses.push(bolt);
+    }
+    if (element==='风') {
+      const gust=new THREE.Mesh(new THREE.TorusGeometry(.3,.028,6,18),spellMaterial(color));
+      gust.rotation.set(Math.PI/2,.35,0);gust.position.set(pos.x,height(pos)+.24,pos.z);
+      gust.userData={kind:'gust',life:0,maxLife:.48,baseScale:scale*1.1};
+      battleGroup.add(gust);pulses.push(gust);
+    }
   }
   function spellBeam(from,to,s,color) {
     if (!from||!to) return;
@@ -369,7 +407,16 @@ export function createTacticalBattle({
       if(data.kind==='circuit') m.material.opacity*=.8+.2*Math.cos(progress*36);
       else if(data.kind==='beam') m.scale.set(1,1,1+progress*.18);
       else if(data.kind==='shockRing') { m.scale.setScalar((data.baseScale||1)*(1+progress*2.1));m.rotation.z+=dt*1.4; }
+      else if(data.kind==='lightning') { m.material.opacity*=.55+.45*Math.sin(progress*38);m.scale.setScalar((data.baseScale||1)*(1-progress*.2)); }
+      else if(data.kind==='gust') { m.scale.setScalar((data.baseScale||1)*(1+progress*1.8));m.rotation.z+=dt*4.2; }
       else m.scale.setScalar((data.baseScale||1)*(1+progress*.72));
+      if (data.drift) {
+        m.position.x+=data.drift.x*dt;
+        m.position.y+=data.drift.y*dt;
+        m.position.z+=data.drift.z*dt;
+        m.rotation.x+=dt*(data.kind==='droplet'?2.2:3.1);
+        m.rotation.z+=dt*(data.kind==='shard'?-2.1:1.6);
+      }
       if (progress>=1) { m.removeFromParent(); if(!data.sharedGeometry)m.geometry.dispose(); m.material.dispose(); pulses.splice(i,1); }
     }
   }
