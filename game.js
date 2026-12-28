@@ -1688,7 +1688,7 @@ function useCourt(enabled){
  const hemi=scene.children.find(o=>o.isHemisphereLight)
  hemi.color.set(enabled?'#c9e1ff':'#95c8c2');hemi.intensity=enabled?1.65:1.02
  controls.minDistance=enabled?4.5:8
- controls.maxDistance=enabled?90:48
+ controls.maxDistance=enabled?90:78
  controls.maxPolarAngle=enabled?1.455:Math.PI*.44
  if(enabled){controls.target.set(11,1.5,5.5);camera.position.set(38,28,55)}
 }
