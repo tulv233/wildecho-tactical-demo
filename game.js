@@ -1,3 +1,5 @@
+import {bend,atBend,bendPositions} from './src/thunderBend.js'
+import {createBendScenery} from './src/bendScenery.js'
 import {habitats,copper,escapePath,imprint} from './src/habitats.js'
 import {createCourt} from './src/watercourt.js'
 import {courtPlacement,courtSpray,courtSurge,footprint,reactionOverlay} from './src/courtPresence.js'
@@ -621,7 +623,9 @@ const modal=$('modal'),canvas=renderer.domElement
 const player=createRanger(THREE);world.add(player)
 // Moonhare can join trials after the rescue, never its own rescue mission.
 const six=Object.keys(creatureCatalog).slice(0,6)
-const availableRosterIds=trial=>trial&&records.seen.includes('moonhare')?[...six,'moonhare']:six
+const availableRosterIds=trial=>[...six,
+ ...(trial&&records.seen.includes('moonhare')?['moonhare']:[]),
+ ...((trial?records.seen.includes('thunderhart'):state.reserve?.thunderhart||state.creatures.some(c=>c.id==='thunderhart'))?['thunderhart']:[])]
 const saveKey='wildecho.05',legacySaveKey='wildecho.04'
 let records={done:{},seen:[],evolved:[],routes:[],best:0,checkpoint:null}
 try{Object.assign(records,JSON.parse(localStorage.getItem(saveKey)||localStorage.getItem(legacySaveKey)||'{}'))}catch{}
@@ -696,7 +700,7 @@ $('survey').onclick=()=>{
 }
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.18 · 林间花信</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.19 · 鸣雷洄湾</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -716,7 +720,7 @@ function pickTrial(initial,cancel){pickTeam(initial,startSurvival,cancel,true)}
 function pickTeam(initial,done,cancel,trial=false){
  let ids=[...initial]
  const styles={}
- if(trial)for(const id of six){
+ if(trial)for(const id of availableRosterIds(true)){
   const options=unlockedStyles(id)
   const last=state.creatures.find(c=>c.id===id)?.bondMethod
   if(options.length)styles[id]=options.includes(last)?last:options[0]
@@ -883,7 +887,7 @@ function enter(index,continuous=false,party=null){
  // in-world so the outer shelves have creatures to watch and approach.
  for(const a of wildActors){
   const u=a.userData
-  a.visible=index===5||index===1&&!u.habitat
+  a.visible=index===5||index===1&&!u.habitat&&!u.storm
   if(u.habitat){
    a.position.copy(u.home);a.rotation.y=0;u.state='idle';u.met=false;u.waiting=false;u.path=null;u.free=false;u.version=-1
   }
@@ -1095,13 +1099,14 @@ function targetCast(target){
   (type==='风'||(type==='雷'&&!count))
  $('applyCast').textContent=fieldCast.initiate?'迎战':'施放'
  if(fieldCast.initiate)$('castText').textContent=type==='雷'?'传导 · '+enemies.length+' 个目标':'风刃 · 击退'
+ else if(reaction?.blooms)$('castText').textContent=reaction.text
  else if(type==='雷'&&reaction&&!count)$('castText').textContent='没有接通目标'
- $('applyCast').disabled=!count&&!fieldCast.initiate
+ $('applyCast').disabled=!count&&!fieldCast.initiate&&reaction?.blooms!==2
 }
 function useFieldOption(option,target){
  const f=state.elementTerrain
  const reaction=castInCourt(f,option,player.position,target,true)
- if(!(reaction?.cells?.length||reaction?.mist?.length)||!activateAbility(option))return false
+ if(!(reaction?.cells?.length||reaction?.mist?.length||reaction?.blooms===2)||!activateAbility(option))return false
  const actor=followerActors.find(a=>a.userData.creatureId===option.c.id)
  if(actor)actor.userData.lookAtPoint={x:target.x,z:target.z}
  if(option.type==='火'||(option.type==='水'&&reaction.mist?.length))state.burnClock=0
@@ -1113,6 +1118,11 @@ function useFieldOption(option,target){
  syncTerrain()
  if(reaction.roll)court.roll(reaction.roll,heightAt)
  else surge.play(target,reaction)
+ if(reaction.blooms===2){
+  bendArt.flash(target,elapsed)
+  callCreature(creatureCatalog.thunderhart)
+  showToast('双花齐鸣 · 霆枝鹿低下了角。',true)
+ }
  if(state.currentLevel===5){
   const x=Math.round(target.x),z=Math.round(target.z)
   if(reaction.roll)fieldGrowth('boulder',30,'河岸被重新铺开')
@@ -1355,6 +1365,12 @@ function recruit(method){
   state.elementTerrain.clearedNests.add(h.id)
   c.bondStory=a.userData.free?'它记得你为它打开的归路。':'它记得你挡在追兵面前。'
  }
+ if(a===stag){
+  state.elementTerrain.bend.freed=true
+  c.bondStory=method==='救助'?'铜花同声响起。它用角轻触你的掌心。':'雷云散了。它踏着还带电的水面追上你。'
+  record('routes',method==='救助'?'洄湾 · 双花齐鸣':'洄湾 · 驯服雷暴')
+  state.levelPaths.add('thunderbend')
+ }
  record('routes','初遇 · '+method+' · '+creatureCatalog[id].name)
  if(resonance)markCreatureAbility(followerActors.find(actor=>actor.userData.creatureId===lead.id),1.15)
  spawnRecruitEffect(a,c.color);a.visible=false;record('seen',c.id)
@@ -1367,7 +1383,7 @@ function recruit(method){
     state.reserve[old.id]=old;state.creatures[slot]=c;state.activeId=c.id
     refreshFollowerActors()
    }
-   callCreature(c);fieldGrowth('encounter-'+a.uuid,h?60:method==='喂养'?15:30,c.name+' · '+method)
+   callCreature(c);fieldGrowth('encounter-'+a.uuid,a===stag?85:h?60:method==='喂养'?15:30,c.name+' · '+method)
    updateHUD()
   }
   dialog(h?h.name+'　 /　 ✿ '+h.mark:'林间相遇　 /　 '+method,c.name+(member?'与你更加默契':'愿意与你同行'),showcase(c,c.bondStory+' '+(h?h.trait:c.recruitTrait)),
@@ -1538,7 +1554,8 @@ function startBattle(kind,flanking=false){
   }
   title='与'+guest.name+'并肩作战 · 赶走追兵'
  }
- const positions=formation(party,enemies,field,kind==='final'?{x:11,z:5}:player.position,kind)
+ const positions=kind==='thunderbend'?bendPositions(party.length,field,player.position):formation(party,enemies,field,kind==='final'?{x:11,z:5}:player.position,kind)
+ if(!positions)return showToast('岸边没有落脚处，先清理一下地面。')
  if(kind==='final'){
   positions.enemies=guards.slice(0,enemies.length)
   const used=[...positions.enemies,captive]
@@ -1637,8 +1654,9 @@ function finishTacticalBattle(won,bs){
  if(wave)state.stats.kills+=bs.units.filter(u=>u.team==='enemy'&&!u.hp).length
  if(!won){
  if(wave)return trialResult(false)
+ if(b.kind==='thunderbend')return meetStag()
  if(b.kind.startsWith('level1-')){
-   if(state.currentLevel===1){for(const a of wildActors)a.visible=!a.userData.habitat;nodes.camp.visible=true}
+   if(state.currentLevel===1){for(const a of wildActors)a.visible=!a.userData.habitat&&!a.userData.storm;nodes.camp.visible=true}
    return showWildChoice(state.wild)
  }
  dialog('重新集结',b.retreat?'已撤退':'伙伴需要休息','<p>本场重试恢复全队生命。可以调整阵容再战。</p>',button('backLevels','关卡')+(state.currentLevel>1?button('edit','编队','secondary'):'')+button('retry','重新挑战','gold'))
@@ -1657,6 +1675,7 @@ function finishTacticalBattle(won,bs){
  if(wave===waveCount)return trialResult(true)
  grow(50);reward('第 '+wave+' 波守住了 · +50 XP · 回复 20 生命',startSurvivalWave);return
  }
+ if(b.kind==='thunderbend')return recruit(state.elementTerrain.bend.freed?'救助':'挑战')
  if(b.kind==='level1-wild')return recruit('挑战')
  if(b.kind==='level1-aid')return recruit('救助')
  if(b.kind==='final'){
@@ -1691,6 +1710,11 @@ function processEvents(bs){
  handled.add(e)
  if(e.kind==='reaction'){state.stats.chains+=(e.chainCount||0);state.stats.fire+=(e.fireDamage||0)}
  if(e.kind==='knockback')state.stats.push++
+ if(e.kind==='bolt'){
+  bendArt.flash(e.pos,elapsed)
+  surge.play(e.pos,{conduction:e.cells})
+  sound(195,39,.44)
+ }
  if(!e.pos)continue
  if(e.damage!=null){
  if(e.text.startsWith('燃烧')&&bs.units.find(u=>u.id===e.unitId)?.team==='enemy')state.stats.fire+=e.damage
@@ -1714,13 +1738,14 @@ function renderBattle(){
  if(!foes.some(v=>v.id===b.targetId))b.targetId=foes.sort((a,c)=>u.mesh.position.distanceTo(a.mesh.position)-u.mesh.position.distanceTo(c.mesh.position))[0]?.id
  const skill=b.skill
  const name=id=>bs.units.find(v=>v.id===id)?.name
- const threat=bs.threats.filter(t=>t.kind==='attack'||t.kind==='escape').map(t=>name(t.enemyId)+(t.kind==='escape'?' → 入水灭火':' → '+name(t.targetId)+' −'+t.damage)).join('　')
+ const bolt=bs.threats.find(t=>t.kind==='storm')
+ const threat=bolt?(bolt.blooms===2?'⚡ 双花齐鸣 · 雷缚将解除':'⚡ 落雷 · '+(bolt.hits.map(h=>name(h.id)+' −'+h.damage).join('　')||'已避开')):bs.threats.filter(t=>t.kind==='attack'||t.kind==='escape').map(t=>name(t.enemyId)+(t.kind==='escape'?' → 入水灭火':' → '+name(t.targetId)+' −'+t.damage)).join('　')
  // Keep the objective diegetic. The seals remain discoverable in the scene,
  // but the HUD should not announce the alternate solution up front.
  const goal=bs.seals.length?'沉眠水庭 · 遗迹营救':b.title
  const cast=i=>{const s=skillFor(u,i),key=s.key||s.id,maxPP=movePP(key);return {...s,maxPP,pp:u.pp?.[key]??maxPP}}
  const plan=b.pos?tacticalBattle.check(skill,b.pos):null
- const preview=plan?.ok&&plan.hits?.length?
+ const preview=plan?.reaction?.blooms===2?plan.reaction.text:plan?.ok&&plan.hits?.length?
   plan.hits.map(h=>name(h.id)+' −'+h.damage+(h.stun?' · 控制':'')+(h.moved?' · 位移':'')).join('　')+
   (plan.reaction?.conduction?.length?'　⚡ 传导':'')+(plan.reaction?.mist?.length?'　蒸雾':'')+(plan.text.includes('正面减伤')?'　正面减伤':'')+(plan.seals?.length?'　印记共鸣':''):
   plan?.text||(!bs.ap?'行动点已用完':skill?'选择落点':'')
@@ -1922,10 +1947,11 @@ function frameCamera(battle){
   const angle=overview?0:t?Math.atan2(prior.x,prior.z):explorationYaw
   const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?22:16
   if(t){
+   if(battle&&state.battle?.kind==='thunderbend')center.set(bend.x,0,bend.z)
    if(battle&&state.battle?.kind==='final')center.set(11,0,5)
    if(battle){
     const shift=innerHeight<=560&&!portrait?4.5:0
-    const back=portrait?2.8:1.2
+    const back=portrait?2.8:state.battle?.kind==='thunderbend'&&!shift?3.05:1.2
     center.x+=Math.cos(angle)*shift+Math.sin(angle)*back
     center.z+=Math.cos(angle)*back-Math.sin(angle)*shift
    }
@@ -1983,7 +2009,24 @@ const nesting=habitats.map(h=>{
  Object.assign(a.userData,{id:'wildlife',habitat:h,label:h.mark+' · '+c.name})
  world.add(a);return a
 })
-wildActors.push(...nesting)
+const stag=createCreatureAvatar(THREE,creatureCatalog.thunderhart,{wild:true,scale:1.22,position:new THREE.Vector3(bend.x,0,bend.z)})
+Object.assign(stag.userData,{id:'wildlife',label:'霆枝鹿',storm:true})
+stag.userData.ring.visible=false
+world.add(stag)
+wildActors.push(...nesting,stag)
+const bendArt=createBendScenery(THREE,world)
+function meetStag(){
+ const c=creatureCatalog.thunderhart
+ const free=state.elementTerrain.bend.freed
+ state.wild=stag
+ callCreature(c)
+ if(free)return recruit('救助')
+ dialog(bend.name,c.name,showcase(c,'枝角上缠着两缕金线。它挣扎时，两岸的铜花交替明灭。'),
+  button('leave','退开','secondary')+button('challenge','迎击落雷')+button('lookAround','查看地形','gold'))
+ $('leave').onclick=close
+ $('challenge').onclick=()=>startBattle('thunderbend')
+ $('lookAround').onclick=()=>{close();beginCast(active())}
+}
 function updateNests(dt){
  const f=state.elementTerrain
  for(const a of nesting){
@@ -2028,7 +2071,7 @@ function near(){
   if(state.released)return moon
   if(state.truce&&!fireSites.some(v=>v.visible)&&p.distanceTo(nodes.ruin.position)<7.5)return nodes.ruin
   if(p.distanceTo(moon.position)<1.98&&p.z<2.5)return moon
-  const choices=interactablesNow().filter(a=>!sentries.includes(a)&&p.distanceTo(a.position)<(a.userData.habitat?(a.userData.free?9:6.5):a===moon?1.95:a===nodes.ruin?3:a.userData.id==='outer-landmark'?2.8:2.2))
+  const choices=interactablesNow().filter(a=>!sentries.includes(a)&&p.distanceTo(a.position)<(a===stag?6.5:a.userData.habitat?(a.userData.free?9:6.5):a===moon?1.95:a===nodes.ruin?3:a.userData.id==='outer-landmark'?2.8:2.2))
   return choices.sort((a,b)=>p.distanceTo(a.position)-p.distanceTo(b.position))[0]
  }
  return interactablesNow().filter(a=>p.distanceTo(a.position)<5).sort((a,b)=>p.distanceTo(a.position)-p.distanceTo(b.position))[0]
@@ -2036,6 +2079,13 @@ function near(){
 const homeSite={position:new THREE.Vector3(10,0,10),userData:{label:'沉眠水庭'}}
 function walkToSite(a){
  const f=state.elementTerrain,watched=!state.released&&!state.truce
+ if(a===stag){
+  const apron=atBend(0,5)
+  const steps=courtPath(f,player.position,apron,watched)||courtPath(f,player.position,apron,watched,true)
+  if(!steps)return showToast('去路被挡住了。')
+  state.walkOrder={steps,site:true,nest:a}
+  return
+ }
  const h=a.userData.habitat
  if(h){
   const apron={x:h.x+1,z:h.z+5}
@@ -2056,6 +2106,7 @@ function interact(a=near()){
  if(paused()||state.battle||fieldCast||state.crossing||state.glide)return
  state.walkOrder=null
  if(sentries.includes(a))a=nodes.ruin
+ if(a===stag)return surveying||player.position.distanceTo(a.position)>6.5?walkToSite(stag):meetStag()
  if(a?.userData.habitat){
   if(surveying||player.position.distanceTo(a.position)>(a.userData.free?9:6.5))return walkToSite(a)
   return meetNest(a)
@@ -2118,7 +2169,7 @@ function drawLabels(){
  // for the contextual interaction card, while combat keeps unit labels.
  const scouting=surveying&&!bs&&!fieldCast&&state.currentLevel===5
  const blooms=scouting?nesting.filter(a=>a.visible&&(a.userData.met||player.position.distanceTo(a.position)<116)):[]
- const list=paused()||fieldCast?[]:scouting?[homeSite,...outerLandmarks,...blooms]:bs?[...bs.units.filter(u=>u.hp&&(u.team==='enemy'||u===bs.selected)),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<(a.userData.habitat?9:5))
+ const list=paused()||fieldCast?[]:scouting?[homeSite,...outerLandmarks,...blooms,...(stag.visible?[stag]:[])]:bs?[...bs.units.filter(u=>u.hp&&(u.team==='enemy'||u===bs.selected)),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<(a.userData.habitat||a===stag?9:5))
  const taken=[]
  // Reserve the actual controls, including the roster that switches corners
  // on touch devices. Map destinations may share the same screen edge.
@@ -2133,13 +2184,14 @@ function drawLabels(){
  if(seal)el.dataset.seal=a.element
  if(bs&&a.team==='player'){el.style.pointerEvents='none';el.tabIndex=-1}
  }
- const p=seal?project(a,.65):project(bs?a.mesh.position:a.position,bs?1.65:1.93)
+ const p=seal?project(a,.65):project(bs?a.mesh.position:a.position,a.storm?2.95:a===stag?3.3:bs?1.65:1.93)
  const enemy=bs&&a.team==='enemy'
  const locked=bs&&(enemy?a.id===b.targetId:a===bs.selected)
  const h=a.userData?.habitat
- const txt=scouting&&h?'✿ '+h.name:scouting?(a.userData.label.startsWith('已回应')?'✓ ':'◇ ')+(a.userData.baseLabel||a.userData.label).split(' · ')[0].replace('远端',''):seal?(a.active?'✓ ':'◇ ')+a.element+'印':bs?(enemy?a.name+' '+a.hp+(battleStatusText(a)?' · '+battleStatusText(a):''):a.name):a.userData.label
+ const txt=!scouting&&a===stag&&state.elementTerrain.bend?.freed?'霆枝鹿 · 伸出手':scouting&&a===stag?'⚡ '+bend.name:scouting&&h?'✿ '+h.name:scouting?(a.userData.label.startsWith('已回应')?'✓ ':'◇ ')+(a.userData.baseLabel||a.userData.label).split(' · ')[0].replace('远端',''):seal?(a.active?'✓ ':'◇ ')+a.element+'印':bs?(enemy?a.name+' '+a.hp+(battleStatusText(a)?' · '+battleStatusText(a):''):a.name):a.userData.label
  if(txt!==el.textContent)el.textContent=txt
  el.className='tag'+(enemy?' foe':'')+(locked?' locked':'')
+ if(a===stag)el.style.color=el.style.borderColor='#ffe489'
  if(h){
   el.style.color=h.hue;el.style.borderColor=h.hue
   el.style.boxShadow='0 0 14px '+h.hue+'66'
@@ -2187,6 +2239,13 @@ function drawLabels(){
   svg+=footprint(reaction?.conduction,project,'#ffe986',.24)
   svg+=reactionOverlay(reaction,project)
   if(target)svg+=footprint([target],project,groups.size||reaction?.mist?.length||fieldCast.initiate?'#fffbd8':'#ff9682',fieldCast.locked?.35:.15)
+ }
+ if(bs&&!paused())for(const bolt of bs.threats){
+  if(bolt.kind!=='storm')continue
+  const color=bolt.blooms===2?'#62ffdd':'#ff7955'
+  svg+=footprint(bolt.cells,project,color,.28+.08*Math.sin(elapsed*5))
+  const p=project(bolt.position,.25)
+  svg+='<ellipse cx="'+p.x+'" cy="'+p.y+'" rx="23" ry="16" fill="none" stroke="#fff8a3" stroke-width="3"/>'
  }
  if(bs&&!paused())for(const seal of bs.seals){
   const p=project(seal,.18),color=seal.active?'#8ef0be':seal.element==='火'?'#ff9364':'#ffe272'
@@ -2557,6 +2616,13 @@ function animate(now=performance.now()){
   // the old core rectangle. The bounds intentionally leave a small rim so
   // the outer silhouettes remain a destination rather than a hard wall.
   if(state.currentLevel===5&&!paused()&&!state.battle&&!fieldCast)updateNests(dt)
+  const inBend=state.currentLevel===5&&player.position.distanceTo(stag.position)<105
+  const anchor=stag.visible?stag.position:tacticalBattle?.state.units.find(u=>u.storm)?.mesh.position
+  bendArt.update(elapsed,inBend,anchor,state.elementTerrain.bend?.freed)
+  if(inBend&&stag.visible){
+   stag.rotation.y=Math.atan2(player.position.x-bend.x,player.position.z-bend.z)
+   updateCreatureAvatar(stag,elapsed,dt)
+  }
   updateWildlife(wildActors,elapsed,dt,{minX:-320,maxX:420,minZ:-250,maxZ:370})
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){

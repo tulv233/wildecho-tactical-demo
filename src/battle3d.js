@@ -1,3 +1,4 @@
+import {bend,strike} from './thunderBend.js';
 import {connectDial,captive} from './courtRules.js';
 import { createCreatureAvatar, updateCreatureAvatar } from './creatureWorld.js';
 import { movePP, bondBonuses } from './encounters.js';
@@ -356,7 +357,7 @@ export function createTacticalBattle({
     // Keep the logical root on the destination cell as the child animates.
     const mesh = new THREE.Group();
     const model = d.wildSpecies || (team==='enemy' ? {...d,type:'敌'} : d);
-    const avatar = createCreatureAvatar(THREE,model,{recruited:team==='player',wild:team==='enemy',scale:team==='player' ? .82 : .9});
+    const avatar = createCreatureAvatar(THREE,model,{recruited:team==='player',wild:team==='enemy',scale:d.storm?1.18:team==='player' ? .82 : .9});
     mesh.add(avatar);
     mesh.name='battle-'+d.id;
     mesh.userData.battleUnitId=d.id;
@@ -536,7 +537,7 @@ export function createTacticalBattle({
       if (s.element!=='风') return '蒸雾遮挡视线';
     }
     const tile=terrainAt(p.x,p.z);
-    if (s.id==='dash' && !walkable(p)) return '冲刺落点不可通行';
+    if (s.id==='dash') return walkable(p)?'':'冲刺落点不可通行';
     if (s.element==='风' && !distance(at(u),p)) return '请指定风向';
     if (state.seals.some(seal=>matchesSeal(seal,p,s))) return '';
     if ((s.id==='quake' || s.id==='frostfield') && !living('enemy').some(t=>distance(at(t),p)<=2)) return '范围内没有敌人';
@@ -699,7 +700,14 @@ export function createTacticalBattle({
         : target.name+(heal?' 恢复生命 +':' 护盾 +')+amount+(cleanse?' · 清除灼烧':'')+(extinguish?' · 扑灭脚下火焰':'');
       return {...result,amount,benefits,heal,cleanse,extinguish,text};
     }
-    if (s.id==='dash') return movementPlan(u,[p],s.cost);
+    if (s.id==='dash') {
+      const dash=movementPlan(u,[p],s.cost);
+      if (u.id==='thunderhart' && wet(terrainAt(p.x,p.z)) && u.shield<20) {
+        dash.charge=20-u.shield;
+        dash.text+=' · 踏电护盾 +'+dash.charge;
+      }
+      return dash;
+    }
     const reaction=reactionFor(u,s,p,true);
     if (field?.waterCourt && s.element==='风' && terrainAt(p.x,p.z)==='rock' && !reaction.roll) return no(reaction.text);
     result.reaction=reaction;
@@ -834,6 +842,7 @@ export function createTacticalBattle({
     spellVisual(u,s,p);
     if (s.id==='dash') {
       travel(u,result.path);
+      if(result.charge){u.shield+=result.charge;u.cover=true;}
       log(u.name+' 快速移动');
     } else if (support(s)) {
       if (result.extinguish) {
@@ -893,7 +902,22 @@ export function createTacticalBattle({
     resolveAction(result);
     return true;
   }
+  function stormIntent(enemy) {
+    const party=living('player');
+    if (enemy.lock?.round!==state.round) {
+      const chosen=party[(state.round-1)%party.length];
+      enemy.lock={round:state.round,position:at(chosen)};
+    }
+    const position=enemy.lock.position;
+    const bolt=strike(field,position,inBounds);
+    const hits=living().filter(t=>bolt.cells.some(p=>distance(at(t),p)===0)).map(t=>{
+      const raw=t.team==='enemy'?70:enemy.atk;
+      return {id:t.id,raw,damage:Math.max(0,reduced(t,raw)-t.shield)};
+    });
+    return {...bolt,hits:bolt.blooms===2?[]:hits,kind:'storm',enemyId:enemy.id,position};
+  }
   function threat(enemy) {
+    if (enemy.storm && !enemy.stunned && living('player').length) return stormIntent(enemy);
     const a=at(enemy), baseRange=Number(enemy.range||1);
     const targets=living('player').sort((t,v)=>distance(a,at(t))-distance(a,at(v)));
     const rangeFor=t=>baseRange+(height(a)>height(at(t))?1:0);
@@ -939,6 +963,18 @@ export function createTacticalBattle({
     }
     enemy.immune=false;
     const intent=threat(enemy);
+    if (intent.kind==='storm') {
+      const p=intent.position;
+      face(enemy,p);
+      animate(enemy,'attack');
+      const bolt=strike(field,p,inBounds,false);
+      const text=bolt.text||'落雷';
+      feedback({kind:'bolt',pos:p,cells:bolt.cells,text,color:colors.雷});
+      log(text);
+      if(bolt.blooms===2)return;
+      for(const hit of intent.hits)applyHit(state.units.find(u=>u.id===hit.id),hit.raw,'落雷');
+      return;
+    }
     if (intent.kind==='escape') {
       travel(enemy,intent.path);
       const text=enemy.name+' 躲入水面，扑灭了灼烧';
@@ -976,6 +1012,7 @@ export function createTacticalBattle({
     }
   }
   function refresh() {
+    if (levelId==='thunderbend' && field.bend.freed) return finish(true);
     if (!living('enemy').length) return finish(true);
     if (!living('player').length) return finish(false);
     if (!canAct(state.selected)) state.selected=living('player').find(canAct) || living('player')[0];
@@ -1001,6 +1038,7 @@ export function createTacticalBattle({
     if (!state.active || state.turn!=='player') return false;
     state.turn='enemy';
     for (const enemy of living('enemy')) enemyAction(enemy);
+    if (levelId==='thunderbend' && field.bend.freed) {finish(true);return true;}
     for (const u of living()) if (burning(at(u))) applyHit(u,fireDamage,'燃烧');
     shareFood();
     // Let active flames consume adjacent brush between turns.  The same field
@@ -1062,7 +1100,7 @@ export function createTacticalBattle({
     state.terrain.clear();
     state.units.length=0;
     state.logs.length=0;
-    const origin=levelId==='final'?{x:11,z:5}:cell(player?.position || {x:0,z:0});
+    const origin=levelId==='thunderbend'?bend:levelId==='final'?{x:11,z:5}:cell(player?.position || {x:0,z:0});
     Object.assign(bounds,{minX:origin.x-8,maxX:origin.x+8,minZ:origin.z-6,maxZ:origin.z+6});
     const preset=config.positions||positions;
     const allies=config.party||party, foes=config.enemies||enemies;

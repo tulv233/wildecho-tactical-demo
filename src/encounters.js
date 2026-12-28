@@ -34,6 +34,7 @@ export function encounter(kind,catalog,hidden=false){
  const wave=Number(kind.split('-')[1])
  const survival=kind.startsWith('survival-')
  const story={
+ thunderbend:['鸣雷洄湾',[[0,238]]],
  'level1-aid':['林间救援',[[0,60],[1,54]]],
  'level1-wild':['守住林地',[[0,46]]],
  level2:['以弱胜强',[[3,172],[1,78]]],
@@ -48,6 +49,10 @@ export function encounter(kind,catalog,hidden=false){
   name:survival&&wave===5&&n===0?'森林领主':catalog[i].name,
   weak:['雷','火','水','雷','冰','岩','火'][i],resist:survival ? undefined : resist[i],armor:i===3,
   range:[2,1,4,1,5,4,1][i],atk:catalog[i].atk+(survival?(wave-1)*3:0)}))
+ if(kind==='thunderbend'){
+  const c=creatureCatalog.thunderhart
+  Object.assign(enemies[0],{wildSpecies:c,storm:true,name:c.name,icon:c.icon,color:c.color,weak:'岩',resist:'雷',atk:48})
+ }
  return {title:survival?`第 ${wave}/${waveCount} 波 · ${title}`:title,enemies}
 }
 export function skillFor(c,index){

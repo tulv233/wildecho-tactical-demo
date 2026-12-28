@@ -1,3 +1,4 @@
+import {bend} from './thunderBend.js'
 import {habitats} from './habitats.js'
 import * as T from 'three'
 
@@ -33,6 +34,9 @@ export function createWoodland(parent,moss){
   ctx.save();ctx.translate(x,z);ctx.scale(rx,rz);ctx.globalAlpha=opacity
   wash(0,0,1.35,hex);ctx.restore()
  }
+ trail([[85,-37],[113,-61],[134,-63],[bend.x,bend.z+4],[175,-96],[194,-114]],2.2)
+ patch(bend.x,bend.z,12,10,'#314564',.98)
+ patch(bend.x,bend.z,6,5,'#9984bf',.75)
  for(const h of habitats){
   patch(h.x,h.z,10,9,'#294644',.88)
   patch(h.x,h.z,5,5,h.hue,.58)
@@ -58,7 +62,7 @@ export function createWoodland(parent,moss){
  }
 
  function populate(crown,foliage,wood,bark){
-  const clearings=[...habitats.map(h=>[h.x,h.z]),[-30,18],[43,-18],[-31,39],[-270,-208],[348,-208],[-275,302],[366,302],[-296,82],[414,120]]
+  const clearings=[[bend.x,bend.z],...habitats.map(h=>[h.x,h.z]),[-30,18],[43,-18],[-31,39],[-270,-208],[348,-208],[-275,302],[366,302],[-296,82],[414,120]]
   const clusters=new Map(),dummy=new T.Object3D()
   const pixels=ctx.getImageData(0,0,map.width,map.height).data
   for(let i=0;i<1580;i++){

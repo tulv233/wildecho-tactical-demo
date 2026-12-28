@@ -6,6 +6,7 @@ const palette={
   火:['#e55228','#762b29','#ff8114','#fff2ce'],
   水:['#1485ab','#123554','#80f6ff','#d6fffa'],
   雷:['#463258','#261933','#ffb62e','#fff0c9'],
+  霆:['#474f91','#242849','#ffc64d','#fff4cb'],
   冰:['#75b4d1','#3c609d','#abfcff','#efffff'],
   岩:['#a17955','#564039','#8bc34b','#f3e6bc'],
   风:['#338675','#164c57','#82ffe4','#f1ffe3'],
@@ -109,6 +110,7 @@ function plume(t){
 export function shapeCompanion(T,type,model,head,crown,{legs,eyes,ears,wings,tailParts}){
   const [coat,dark,accent,cream]=palette[type]
   const fire=type==='火',water=type==='水',volt=type==='雷',owl=type==='风'
+  const stag=type==='霆'
   const hare=type==='稀有',rock=type==='岩',frost=type==='冰'
   const b=sculpt(T,model,'躯干'),h=sculpt(T,head,'额冠'),e=sculpt(T,crown,'进化饰羽')
   const hip=volt?.42:owl?.37:rock?.51:fire?.699:water?.55:.63
@@ -246,6 +248,15 @@ export function shapeCompanion(T,type,model,head,crown,{legs,eyes,ears,wings,tai
         h.oval(x,y+.032,z,r*.86,r*.84,r*.99,i%2?'#659640':'#86b34d',7)
         if(i===2||i===6)h.oval(x,y+.074,z+r*.82,.034,.038,.029,'#fff0ab',7)
       }
+    }
+    if(stag){
+      const gold=(u,v)=>v>.81?'#fffac4':u>.49?'#ffe783':'#dc8831'
+      h.strand([[s*.16,.19,0,.084],[s*.31,.47,-.05,.075],[s*.69,.65,-.12,.052],[s*.87,1.03,-.23,.004]],gold,9,12)
+      h.strand([[s*.43,.54,-.09,.06],[s*.42,.8,.03,.046],[s*.56,1.14,.05,.002]],gold,8,10)
+      h.strand([[s*.66,.65,-.12,.043],[s*.9,.69,.04,.029],[s*1.08,.84,.09,.002]],gold,7,9)
+      h.oval(s*.85,.602,.041,.042,.084,.042,cream,9)
+      h.strand([[s*.12,.05,.33,.008],[s*.08,.167,.266,.03],[0,.245,.225,.003]],accent,7,10)
+      for(let i=0;i<5;i++)b.oval(s*(.287-.014*i),hip+.117+.045*Math.sin(i),.11-.107*i,.047,.041,.047,i%2?cream:accent,8)
     }
     if(frost){
       h.strand([[s*.163,.17,0,.081],[s*.21,.362,.014,.066],[s*.219,.53,-.133,.051],[s*.354,.822,-.17,.004]],accent,7,9)

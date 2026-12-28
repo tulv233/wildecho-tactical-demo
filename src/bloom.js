@@ -1,3 +1,4 @@
+import {bend} from './thunderBend.js'
 import * as T from 'three'
 import {habitats,copper} from './habitats.js'
 
@@ -9,7 +10,7 @@ export function plantGlades(parent){
  const petals=new T.SphereGeometry(1,7,5)
  const foliage=new T.MeshStandardMaterial({roughness:.72})
  const time={value:0}
- for(const h of habitats){
+ for(const h of [...habitats,{...bend,hue:'#ffb54f'}]){
   const root=new T.Group()
   root.position.set(h.x,0,h.z);parent.add(root)
   const flower=new T.InstancedMesh(petals,foliage,2100)

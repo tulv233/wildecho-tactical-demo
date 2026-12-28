@@ -61,7 +61,7 @@
 .skill-cmd[data-element="none"]{--skill-color:#d7e8df}
 .skill-cmd.picked{box-shadow:inset 0 0 0 1px var(--skill-color),0 0 12px rgba(142,240,190,.22)}
 .move-category,.move-class{display:inline-block;padding:1px 5px;border-radius:999px;font-size:9px;color:#d7e8df;background:rgba(255,255,255,.1);vertical-align:1px}.move-class{background:rgba(142,240,190,.12);color:#b8f4d4}.skill-cmd[data-move-class="物理"] .move-class{color:#ffd19c}.skill-cmd[data-move-class="变化"] .move-class{color:#d6c5ff}.matchup.strong{color:#ffd687}.matchup.resist{color:#a9c8c0}
-body.fighting .roster,body.fighting .hint,body.fighting .mobile-controls,body.fighting .interaction,body.fighting .quest{display:none}body.fighting .level-menu-button{display:block}body.fighting #world-labels{z-index:11}
+body.fighting .roster,body.fighting .hint,body.fighting .mobile-controls,body.fighting .interaction,body.fighting .quest{display:none}body.fighting .level-menu-button{display:block}body.fighting #world-labels{z-index:9}
 .modal,.level-select{touch-action:pan-y}.modal-card,.level-card{max-height:94dvh;overflow-y:auto}.btn:disabled{opacity:.4;cursor:not-allowed}
 @media(max-width:700px){.hud{padding:12px 12px}.brand-title{font-size:18px}.brand-sub{font-size:8px}.hud-stats{font-size:10px;gap:8px;padding-top:4px}.level-menu-button{top:58px;right:9px}.dock{bottom:8px;width:calc(100vw - 12px);padding:7px}.turn{top:57px;font-size:10px}.notice{font-size:10px}.cmd{padding:7px 5px;font-size:10px}.orders .btn{padding:8px 9px;font-size:10px}.forecast{font-size:10px}.lineup{gap:4px}.tag{font-size:10px;padding:4px 7px}}
 @media(max-width:700px){.skill-lineup{grid-template-columns:repeat(2,minmax(0,1fr))}}

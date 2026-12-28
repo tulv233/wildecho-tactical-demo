@@ -30,6 +30,7 @@ export const EVOLUTION_RULES = Object.freeze([
   { from: 'frosthorn', to: 'glacihorn', level: 3, name: '霜冠兽', type: '冰', description: '霜角进化为霜冠兽，冻结敌人额外持续 1 回合。', stat: { hp: 18, atk: 5 } },
   { from: 'mossback', to: 'stonebloom', level: 3, name: '石花背', type: '岩', description: '苔背进化为石花背，入战时全队获得 15 点护盾。', stat: { hp: 26, atk: 3 } },
   { from: 'galeowl', to: 'stormowl', level: 3, name: '风暴鸮', type: '风', description: '风鸮进化为风暴鸮，击退距离增加 1 格。', stat: { hp: 12, atk: 7 } },
+  { from: 'thunderhart', to: 'stormcrown', level: 3, name: '天霆鹿', type: '雷', description: '霆枝鹿进化为天霆鹿，连锁传导额外造成 12 点伤害。', stat: { hp: 16, atk: 5 } },
   { from: 'moonhare', to: 'moonstag', level: 3, name: '月冠茸', type: '稀有', description: '月茸进化为月冠茸，生命上限 +22，攻击力 +6。', stat: { hp: 22, atk: 6 } },
 ]);
 
