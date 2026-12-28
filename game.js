@@ -105,6 +105,28 @@ function distantRidge(points,z,depth,material,bevel=.24){
 }
 distantRidge([[-35,0],[-35,4.2],[-30,5.4],[-26,4.9],[-22,7.1],[-17,5.9],[-12,8.2],[-7,6.8],[-2,9.6],[3,8.0],[8,9.2],[13,7.2],[18,8.7],[23,6.5],[28,7.9],[33,5.7],[39,6.4],[44,4.5],[48,0]],-27,4.8,ridgeBackMat,.3);
 distantRidge([[-31,0],[-31,3.2],[-26,4.1],[-21,3.6],[-16,5.4],[-11,4.6],[-6,6.2],[-1,5.0],[4,6.0],[9,4.8],[14,5.8],[19,4.5],[24,5.4],[30,4.0],[36,4.7],[43,3.3],[47,0]],-22.3,2.6,ridgeMidMat,.2);
+// Subtle triangulated faces sit on the front of each ridge. They keep the
+// continuous silhouette while adding broad readable planes that shift from
+// cool light on the crest to blue-green shadow at the valley floor.
+function ridgeFacetSurface(points,z,depth,palette,alpha=1){
+ const pos=[],cols=[],idx=[];const front=z+depth+.035;
+ const cTop=new THREE.Color(palette[0]),cMid=new THREE.Color(palette[1]),cLow=new THREE.Color(palette[2]);
+ const addVertex=(x,y,c)=>{pos.push(x,y,front);cols.push(c.r,c.g,c.b);return pos.length/3-1};
+ for(let i=0;i<points.length-1;i++){
+  const [x0,y0]=points[i],[x1,y1]=points[i+1];
+  const midY=Math.max(.38,(y0+y1)*.45+.18*Math.sin(i*2.7));
+  const mix=(y)=>y>5?cTop.clone().lerp(cMid,Math.min(1,(y-5)/4)):cMid.clone().lerp(cLow,Math.max(0,1-y/5));
+  const a=addVertex(x0,y0,mix(y0)),b=addVertex(x1,y1,mix(y1)),c=addVertex(x1,midY,mix(midY)),d=addVertex(x0,midY,mix(midY));
+  idx.push(a,b,c,a,c,d);
+  const e=addVertex(x0,midY,mix(midY).multiplyScalar(.92)),f=addVertex(x1,midY,mix(midY).multiplyScalar(.92));
+  const g=addVertex((x0+x1)*.5,.08,mix(.08).multiplyScalar(.82));
+  idx.push(e,f,g,e,g,d);
+ }
+ const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));geo.setIndex(idx);geo.computeVertexNormals();
+ const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.98,transparent:alpha<1,opacity:alpha,flatShading:false}));mesh.castShadow=false;mesh.receiveShadow=false;world.add(mesh);return mesh;
+}
+ridgeFacetSurface([[-35,0],[-35,4.2],[-30,5.4],[-26,4.9],[-22,7.1],[-17,5.9],[-12,8.2],[-7,6.8],[-2,9.6],[3,8.0],[8,9.2],[13,7.2],[18,8.7],[23,6.5],[28,7.9],[33,5.7],[39,6.4],[44,4.5],[48,0]],-27,4.8,['#5b8790','#3e6873','#203f4a'],.52);
+ridgeFacetSurface([[-31,0],[-31,3.2],[-26,4.1],[-21,3.6],[-16,5.4],[-11,4.6],[-6,6.2],[-1,5.0],[4,6.0],[9,4.8],[14,5.8],[19,4.5],[24,5.4],[30,4.0],[36,4.7],[43,3.3],[47,0]],-22.3,2.6,['#7da29b','#557d7d','#294f5b'],.46);
 // Thin, irregular strata follow the mountain faces and catch the cool rim
 // light, giving the far silhouettes surface depth without noisy detail.
 const ridgeStrataMat=new THREE.MeshStandardMaterial({color:'#5c8580',roughness:1,transparent:true,opacity:.34,emissive:'#204b4a',emissiveIntensity:.08});
@@ -133,6 +155,11 @@ for(const [x,y,z,sx,sy,sz,rot] of [[-12,2.1,-16.1,3.2,.16,1.1,-.12],[-8.4,2.85,-
 // than machined tubes. The ridges follow the same curve and remain decorative.
 const barkRidgeMat=new THREE.MeshStandardMaterial({color:'#2d4939',roughness:.98,emissive:'#10241a',emissiveIntensity:.1});
 const barkHighlightMat=new THREE.MeshStandardMaterial({color:'#89a875',roughness:.94,emissive:'#21452d',emissiveIntensity:.1});
+// A restrained moss texture is shared by the hero roots. Bump detail stays
+// shallow so the bark reads as stylised low-poly art instead of visual noise.
+const rootBarkTexture=new THREE.TextureLoader().load('./assets/moss.webp');
+rootBarkTexture.wrapS=rootBarkTexture.wrapT=THREE.RepeatWrapping;rootBarkTexture.repeat.set(3.2,1.1);rootBarkTexture.anisotropy=4;
+const rootBarkMat=()=>new THREE.MeshStandardMaterial({color:'#667258',map:rootBarkTexture,bumpMap:rootBarkTexture,bumpScale:.075,roughness:.94,emissive:'#1b3023',emissiveIntensity:.14});
 function barkRidges(curve,radius){
  const samples=18;
  for(const [phase,matr,thick] of [[0,barkRidgeMat,.028],[2.1,barkRidgeMat,.023],[4.2,barkHighlightMat,.022]]){
@@ -147,7 +174,7 @@ function barkRidges(curve,radius){
 }
 function rootBridge(){
  const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(-1,2,-16),new THREE.Vector3(2,6,-15),new THREE.Vector3(7,8,-13),new THREE.Vector3(12,6,-10),new THREE.Vector3(16,3,-8)]);
- const root=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.72,7,false),new THREE.MeshStandardMaterial({color:'#5b7058',roughness:.93,emissive:'#1d3423',emissiveIntensity:.18}));root.castShadow=true;root.receiveShadow=true;world.add(root);
+ const root=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.72,9,false),rootBarkMat());root.castShadow=true;root.receiveShadow=true;world.add(root);
  const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.14,5,false),new THREE.MeshStandardMaterial({color:'#9ab980',roughness:.92,emissive:'#2b5734',emissiveIntensity:.14}));moss.position.y=.18;moss.castShadow=true;world.add(moss);
  barkRidges(curve,.72);
  for(const [t,side] of [[.18,-1],[.42,1],[.68,-1]]){const p=curve.getPointAt(t);const branch=new THREE.Mesh(new THREE.CylinderGeometry(.1,.24,3.4,6),barkMat());branch.position.copy(p);branch.rotation.z=side*.65;branch.rotation.x=.3;branch.castShadow=true;world.add(branch)}
@@ -158,7 +185,7 @@ rootBridge()
 // gives the ruin a clear visual endpoint before the player reaches it.
 function canopyRootArc(){
  const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(4,6.8,-18),new THREE.Vector3(8,9.8,-14),new THREE.Vector3(14,10.8,-9),new THREE.Vector3(20,8.9,-6),new THREE.Vector3(24,6.2,-4)]);
- const root=new THREE.Mesh(new THREE.TubeGeometry(curve,36,1.05,8,false),new THREE.MeshStandardMaterial({color:'#59705a',roughness:.93,emissive:'#1b3223',emissiveIntensity:.17}));root.castShadow=true;root.receiveShadow=true;world.add(root);
+ const root=new THREE.Mesh(new THREE.TubeGeometry(curve,36,1.05,10,false),rootBarkMat());root.castShadow=true;root.receiveShadow=true;world.add(root);
  const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,36,.18,6,false),new THREE.MeshStandardMaterial({color:'#9fba82',roughness:.92,transparent:true,opacity:.92,emissive:'#2b5734',emissiveIntensity:.14}));moss.position.y=.14;moss.castShadow=true;world.add(moss);
  barkRidges(curve,1.05);
 }
@@ -275,6 +302,24 @@ for(const [dx,dy,s] of [[-1.35,2.1,.7],[-.55,1.35,.95],[.45,2.45,.62],[1.28,1.55
  foam.position.set(-8+dx,dy,-18.62);foam.rotation.z=(dx*.08);world.add(foam);
 }
 const waterfallFill=new THREE.PointLight('#73dbd6',.48,13,2);waterfallFill.position.set(-8,3.5,-16.5);scene.add(waterfallFill);
+// The fall now has a readable source. A shallow rock lip, an upstream ribbon
+// and a broken foam edge connect the curtain to the river instead of leaving
+// it suspended against the distant bank.
+const fallSourceRock=new THREE.Mesh(new THREE.DodecahedronGeometry(1,2),new THREE.MeshStandardMaterial({color:'#4d7068',roughness:.97,emissive:'#173a38',emissiveIntensity:.08}));
+fallSourceRock.position.set(-8,7.18,-19.08);fallSourceRock.scale.set(3.1,.38,1.1);fallSourceRock.rotation.set(.08,.22,-.04);fallSourceRock.castShadow=true;fallSourceRock.receiveShadow=true;world.add(fallSourceRock);
+const fallSourceMoss=new THREE.Mesh(new THREE.TorusGeometry(1.55,.12,7,24,Math.PI*1.15),new THREE.MeshStandardMaterial({color:'#8ca978',roughness:.92,emissive:'#234b2e',emissiveIntensity:.12}));
+fallSourceMoss.rotation.set(Math.PI/2,0,0);fallSourceMoss.position.set(-8,7.42,-19.02);fallSourceMoss.scale.set(1.65,.52,1);world.add(fallSourceMoss);
+const fallSourceStream=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-8.05,8.05,-19.12),new THREE.Vector3(-8.02,7.65,-19.08),new THREE.Vector3(-8.0,7.18,-19.02)]),14,.22,7,false),new THREE.MeshPhysicalMaterial({color:'#9ce8e2',emissive:'#286c70',emissiveIntensity:.18,roughness:.16,transparent:true,opacity:.7,depthWrite:false,clearcoat:.4}));world.add(fallSourceStream);
+const fallSourceFoam=[];
+for(let i=0;i<14;i++){
+ const foam=new THREE.Mesh(new THREE.SphereGeometry(.045+Math.random()*.055,7,5),new THREE.MeshBasicMaterial({color:'#e3fff4',transparent:true,opacity:.48,depthWrite:false}));
+ foam.position.set(-9.25+Math.random()*2.5,7.3+Math.random()*.16,-19.03+Math.random()*.25);foam.userData={phase:Math.random()*6.28,base:foam.position.clone()};world.add(foam);fallSourceFoam.push(foam);
+}
+const waterfallMistCount=30,waterfallMistPositions=new Float32Array(waterfallMistCount*3),waterfallMistPhases=[];
+for(let i=0;i<waterfallMistCount;i++){waterfallMistPositions[i*3]=-8+(Math.random()-.5)*4.2;waterfallMistPositions[i*3+1]=.18+Math.random()*2.5;waterfallMistPositions[i*3+2]=-18.7+Math.random()*.72;waterfallMistPhases.push(Math.random()*6.28)}
+const waterfallMistGeometry=new THREE.BufferGeometry();waterfallMistGeometry.setAttribute('position',new THREE.BufferAttribute(waterfallMistPositions,3));
+const waterfallMistMaterial=new THREE.PointsMaterial({color:'#d8fff3',size:.12,transparent:true,opacity:.28,depthWrite:false,sizeAttenuation:true});
+const waterfallMistParticles=new THREE.Points(waterfallMistGeometry,waterfallMistMaterial);world.add(waterfallMistParticles);
 // The concept frame reads as a layered water source instead of a single
 // rectangle.  Several curved ribbons and a pale spray veil give the falls a
 // hand-painted silhouette while remaining cheap enough for browser play.
@@ -2044,6 +2089,10 @@ function animate(now=performance.now()){
   fireflyAttr.needsUpdate=true;fireflyMaterial.opacity=.48+.26*(.5+.5*Math.sin(elapsed*2.6));
   for(const lantern of ruinLanterns){const pulse=.72+.28*(.5+.5*Math.sin(elapsed*2.2+lantern.phase));lantern.glow.scale.setScalar(.88+pulse*.22);lantern.light.intensity=.24+pulse*.28}
   waterfallFill.intensity=.38+.12*(.5+.5*Math.sin(elapsed*1.6));
+  for(const foam of fallSourceFoam){const p=foam.userData.phase;foam.position.y=foam.userData.base.y+.045*Math.sin(elapsed*2.1+p);foam.position.x=foam.userData.base.x+.035*Math.sin(elapsed*1.4+p)}
+  const mistAttr=waterfallMistParticles.geometry.attributes.position;
+  for(let i=0;i<waterfallMistCount;i++){const p=waterfallMistPhases[i];mistAttr.array[i*3]+=(.012+.01*Math.sin(elapsed*.8+p))*dt;mistAttr.array[i*3+1]+=(.018+.012*Math.sin(elapsed*1.1+p))*dt;if(mistAttr.array[i*3]>-5.7)mistAttr.array[i*3]=-10.2+(i%7)*.12;if(mistAttr.array[i*3+1]>3.1)mistAttr.array[i*3+1]=.18+(i%8)*.18}
+  mistAttr.needsUpdate=true;waterfallMistMaterial.opacity=.18+.14*(.5+.5*Math.sin(elapsed*1.7));
   for(const cue of scenicLights){if(cue.light)cue.light.intensity=.52+.22*Math.sin(elapsed*1.8+cue.phase);if(cue.mat)cue.mat.emissiveIntensity=.22+.16*Math.sin(elapsed*1.5+cue.phase);if(cue.halo)cue.halo.material.opacity=.13+.08*(.5+.5*Math.sin(elapsed*1.45+cue.phase))}
   for(const frag of ruinFragments){const p=frag.mesh.position;const phase=frag.phase;frag.mesh.rotation.y+=dt*(.7+Math.sin(phase)*.12);p.y+=Math.sin(elapsed*1.5+phase)*dt*.035;}
   updateRecruitEffects(dt)
