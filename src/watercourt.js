@@ -37,6 +37,12 @@ export function createCourt(world, high, steps) {
  const ruinDark=scenicMat('#34463f',.98,'#10241f',.2)
  const rootKnotMat=scenicMat('#747653',.98,'#293822',.22)
  const rootMossMat=scenicMat('#8aa477',.92,'#274b31',.16)
+ // The hero roots use the same moss grain as the ground, with a longer UV
+ // stretch so the surface reads as bark grain instead of a smooth tube. The
+ // texture is cloned so the distant mountain material keeps its own scale.
+ const rootGrain=moss.clone();rootGrain.wrapS=rootGrain.wrapT=T.RepeatWrapping;rootGrain.repeat.set(3.4,1.15);rootGrain.anisotropy=8
+ const heroRootMat=new T.MeshStandardMaterial({color:'#8a7156',map:rootGrain,bumpMap:rootGrain,bumpScale:.105,roughness:.91,emissive:'#4b3c2c',emissiveIntensity:.24})
+ const rootEdgeMat=new T.MeshStandardMaterial({color:'#9caf78',map:rootGrain,bumpMap:rootGrain,bumpScale:.055,roughness:.9,emissive:'#2b5132',emissiveIntensity:.14})
  const waterfallClock={value:0}
  const add=(g,m,x,y,z,sx=1,sy=1,sz=1,rot=0)=>{
   const o=new T.Mesh(g,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.y=rot;o.castShadow=true;o.receiveShadow=true;horizon.add(o);return o
@@ -116,6 +122,14 @@ export function createCourt(world, high, steps) {
  ridgeMistGeo.setAttribute('position',new T.Float32BufferAttribute(ridgeMist.flatMap(p=>[p.x,p.y,p.z]),3))
  const ridgeMistPoints=new T.Points(ridgeMistGeo,new T.PointsMaterial({color:'#b7d9d0',size:.24,transparent:true,opacity:.085,depthWrite:false,sizeAttenuation:true}))
  ridgeMistPoints.frustumCulled=false;horizon.add(ridgeMistPoints)
+ // Soft 3D haze pockets sit in the valley itself. They are flattened volumes,
+ // rather than full-screen planes, so the mountain silhouette still shifts
+ // correctly when the camera orbits and the playable river remains in front.
+ const valleyHazeMat=new T.MeshBasicMaterial({color:'#9fc9c0',transparent:true,opacity:.055,depthWrite:false,side:T.DoubleSide})
+ for(const [x,y,z,sx,sy,sz] of [[-15,1.9,-22,7.2,2.3,1.2],[-1,1.5,-21,6.4,1.8,1.0],[14,2.1,-22,8.6,2.5,1.35],[30,1.3,-20.5,6.4,1.7,1.0]]){
+  const haze=new T.Mesh(new T.SphereGeometry(1,20,12),valleyHazeMat)
+  haze.position.set(x,y,z);haze.scale.set(sx,sy,sz);haze.renderOrder=-1;horizon.add(haze)
+ }
  // The far bank is a stack of ledges, with two distinct water drops. These
  // are thick boxes and curtains, so the camera sees parallax and occlusion as
  // it moves instead of a single painted waterfall.
@@ -201,6 +215,25 @@ export function createCourt(world, high, steps) {
    waterfallChannels.push(stream)
   }
  }
+ // A thin wet lip and a broken foam seam connect each curtain to its source
+ // ledge. These small continuous forms remove the “cyan blocks in mid-air”
+ // read from steep camera angles and make the falls feel carved into the bank.
+ const waterLipMat=new T.MeshStandardMaterial({color:'#83d9d5',roughness:.2,metalness:.05,transparent:true,opacity:.74,emissive:'#2b8f91',emissiveIntensity:.22})
+ const wetSeamMat=new T.MeshStandardMaterial({color:'#c7fff2',roughness:.18,transparent:true,opacity:.68,emissive:'#5ac8c2',emissiveIntensity:.24})
+ for(const [x,z,w,h] of falls){
+  const lipCurve=new T.CatmullRomCurve3([
+   new T.Vector3(x-w*.76,h+.12,z-.45),new T.Vector3(x-w*.24,h+.15,z-.5),
+   new T.Vector3(x+w*.28,h+.13,z-.47),new T.Vector3(x+w*.76,h+.11,z-.43)
+  ])
+  const lip=add(new T.TubeGeometry(lipCurve,20,.045,6,false),waterLipMat,0,0,0)
+  lip.castShadow=false;lip.receiveShadow=false
+  const seamCurve=new T.CatmullRomCurve3([
+   new T.Vector3(x-w*.52,.105,z+.12),new T.Vector3(x-w*.18,.12,z+.2),
+   new T.Vector3(x+w*.22,.11,z+.18),new T.Vector3(x+w*.58,.095,z+.12)
+  ])
+  const seam=add(new T.TubeGeometry(seamCurve,18,.028,5,false),wetSeamMat,0,0,0)
+  seam.castShadow=false;seam.receiveShadow=false
+ }
  const mistGeo=new T.BufferGeometry();mistGeo.setAttribute('position',new T.Float32BufferAttribute(waterfallMist.flatMap(p=>[p.x,p.y,p.z]),3))
  const mistPoints=new T.Points(mistGeo,new T.PointsMaterial({color:'#d7f7ee',size:.13,transparent:true,opacity:.52,depthWrite:false,sizeAttenuation:true}));horizon.add(mistPoints)
  // Foot spray spreads outward from the impact pools. These larger, dimmer
@@ -255,10 +288,12 @@ export function createCourt(world, high, steps) {
  add(new T.BoxGeometry(1,1,1),scenicMat('#243d38',.9,'#10241f',.28),gateX,2.12,gateZ-.16,3.6,3.9,.20)
  const gateArch=new T.Mesh(new T.TorusGeometry(1.8,.22,8,28,Math.PI),ruinFar);gateArch.rotation.set(Math.PI/2,0,Math.PI);gateArch.position.set(gateX,3.98,gateZ-.28);gateArch.castShadow=true;gateArch.receiveShadow=true;horizon.add(gateArch)
  const gateRune=new T.Mesh(new T.TorusGeometry(.82,.055,8,24),new T.MeshStandardMaterial({color:'#83dfd1',emissive:'#2ca79a',emissiveIntensity:.7,roughness:.4}));gateRune.rotation.x=Math.PI/2;gateRune.position.set(gateX,2.42,gateZ-.42);horizon.add(gateRune)
+ const ruinGlow=new T.PointLight('#f1b965',1.05,11,2.15);ruinGlow.position.set(gateX,3.1,gateZ+.35);horizon.add(ruinGlow)
+ const runeGlow=new T.PointLight('#63d9d2',.34,5.5,2.2);runeGlow.position.set(gateX,2.5,gateZ-.4);horizon.add(runeGlow)
  // Roots cross the gate stones and pull the landmark into the forest palette.
  for(const side of [-1,1]){
   const curve=new T.CatmullRomCurve3([new T.Vector3(gateX+side*2.3,.16,gateZ+.1),new T.Vector3(gateX+side*2.0,1.8,gateZ-.04),new T.Vector3(gateX+side*.9,3.2,gateZ-.12),new T.Vector3(gateX+side*.25,4.9,gateZ+.1)])
-  add(new T.TubeGeometry(curve,24,.17,7,false),barkFar,0,0,0)
+  add(new T.TubeGeometry(curve,24,.17,8,false),heroRootMat,0,0,0)
  }
  // Two long roots arc above the ruin and the waterfall. Unlike a backdrop
  // plane, their changing thickness and overlap create a clear near/mid/far
@@ -268,8 +303,8 @@ export function createCourt(world, high, steps) {
   [[new T.Vector3(-10,1.0,-1.4),new T.Vector3(-8,4.0,-2.8),new T.Vector3(-4,5.8,-4.4),new T.Vector3(1,4.8,-5.6)],.3]
  ]){
   const curve=new T.CatmullRomCurve3(pts)
-  add(new T.TubeGeometry(curve,36,r*.86,8,false),barkFar,0,0,0)
-  add(new T.TubeGeometry(curve,36,r*.16,6,false),cliffMoss,0,.13,0)
+  add(new T.TubeGeometry(curve,42,r*.86,10,false),heroRootMat,0,0,0)
+  add(new T.TubeGeometry(curve,42,r*.16,7,false),rootEdgeMat,0,.13,0)
   // Three fine longitudinal grooves catch the cool rim light and break the
   // large root tubes into layered bark instead of a single smooth pipe.
   const grooveMat=scenicMat('#303e35',.98,'#101d19',.08)
@@ -313,11 +348,50 @@ export function createCourt(world, high, steps) {
   [[-8,4,-2.8],[-9.2,2.5,-1.35],.13],[[-4,5.8,-4.4],[-2.9,4.2,-3.1],.15],[[1,4.8,-5.6],[2.5,3.2,-4.2],.12]
  ]){
   const curve=new T.CatmullRomCurve3([new T.Vector3(sx,sy,sz),new T.Vector3(sx+.18,sy-.35,sz+.06),new T.Vector3(ex,ey,ez)])
-  add(new T.TubeGeometry(curve,14,r,7,false),barkFar,0,0,0)
+  add(new T.TubeGeometry(curve,18,r,8,false),heroRootMat,0,0,0)
   const mossCurve=new T.CatmullRomCurve3([new T.Vector3(sx,sy+.08,sz-.02),new T.Vector3(sx+.18,sy-.23,sz+.04),new T.Vector3(ex,ey+.08,ez-.02)])
   add(new T.TubeGeometry(mossCurve,12,r*.22,5,false),rootMossMat,0,0,0)
   const knot=add(new T.DodecahedronGeometry(1,1),rootKnotMat,sx,sy,sz,r*1.25,r*.86,r*1.1,rand()*Math.PI)
   knot.rotation.z=rand()*.5
+ }
+ // Hero root bridge. A broad, offset arc is built from a continuous spline
+ // with two smaller companion roots. It frames the ruin like the PDF key art
+ // and gives the camera a real near/mid/far landmark instead of a single pipe.
+ const addRootArc=(points,radius)=>{
+  const curve=new T.CatmullRomCurve3(points)
+  const bark=add(new T.TubeGeometry(curve,52,radius,12,false),heroRootMat,0,0,0)
+  bark.castShadow=true;bark.receiveShadow=true
+  const cap=add(new T.TubeGeometry(curve,52,radius*.19,7,false),rootEdgeMat,0,radius*.64,0)
+  cap.castShadow=true;cap.receiveShadow=false
+  for(const t of [.18,.38,.61,.82]){
+   const p=curve.getPointAt(t),n=curve.getTangentAt(t).normalize()
+   const plate=new T.Mesh(new T.SphereGeometry(1,12,8),heroRootMat)
+   plate.position.copy(p).add(new T.Vector3(0,radius*.28,0));plate.scale.set(radius*(.75+.1*Math.sin(t*11)),radius*.22,radius*(.42+.08*Math.cos(t*9)))
+   plate.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),n);plate.castShadow=true;plate.receiveShadow=true;horizon.add(plate)
+  }
+  return curve
+ }
+ addRootArc([
+  new T.Vector3(-12,.7,-8.4),new T.Vector3(-8,4.5,-8.1),new T.Vector3(-1,7.1,-7.2),
+  new T.Vector3(7,8.35,-6.0),new T.Vector3(15,7.2,-4.8),new T.Vector3(22,3.6,-3.55)
+ ],.53)
+ addRootArc([
+  new T.Vector3(-5,.45,-10.2),new T.Vector3(-1,3.1,-10.0),new T.Vector3(5,5.25,-8.8),
+  new T.Vector3(11,5.65,-7.0),new T.Vector3(17,3.4,-5.0)
+ ],.25)
+ // A nearer shoulder of the same root crosses the ruin approach. Its lower
+ // end stays outside the walkable pocket, while the raised middle forms the
+ // unmistakable arch seen in the art guide when the camera faces the gate.
+ addRootArc([
+  new T.Vector3(1.5,1.1,-1.2),new T.Vector3(4.2,4.35,-2.0),new T.Vector3(8.8,6.85,-3.2),
+  new T.Vector3(14.1,7.15,-3.7),new T.Vector3(19.2,4.4,-3.0)
+ ],.36)
+ // A few hanging rootlets sell the bridge as a living system and soften its
+ // silhouette against the mountains without blocking the play space.
+ const rootletMat=new T.MeshStandardMaterial({color:'#536648',roughness:.97,emissive:'#1c3425',emissiveIntensity:.12})
+ for(const [x,y,z,lean] of [[-6,5.1,-8.1,-.18],[-1,7.05,-7.2,.12],[5,8.2,-6.2,-.1],[12,7.2,-5.1,.16],[18,4.3,-3.9,-.11]]){
+  const curve=new T.CatmullRomCurve3([new T.Vector3(x,y,z),new T.Vector3(x+lean,y-1.15,z+.08),new T.Vector3(x+lean*1.7,y-2.25,z+.2)])
+  add(new T.TubeGeometry(curve,16,.065,6,false),rootletMat,0,0,0)
  }
  const stone=(color,scale=.23)=>{
   const m=new T.MeshStandardMaterial({map:moss,bumpMap:moss,bumpScale:.09,roughness:.84,color})
@@ -609,6 +683,8 @@ export function createCourt(world, high, steps) {
    steps.children.forEach((o,i)=>o.material=value?step:stepOriginal[i])
   },update(time){
    pool.uniforms.time.value=time;waterfallClock.value=time;updateRoll(time)
+   ruinGlow.intensity=1.02+.12*Math.sin(time*.72)
+   runeGlow.intensity=.28+.08*(.5+.5*Math.sin(time*1.4+1.1))
    pollen.position.set(.22*Math.sin(time*.28),.18*Math.cos(time*.43),.16*Math.sin(time*.57))
    const pos=mistGeo.attributes.position
    for(let i=0;i<waterfallMist.length;i++){const p=waterfallMist[i];pos.setY(i,p.y+.025*Math.sin(time*1.8+p.phase));pos.setX(i,p.x+.035*Math.sin(time*1.2+p.phase));pos.setZ(i,p.z+.02*Math.cos(time*1.4+p.phase))}
