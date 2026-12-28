@@ -63,6 +63,17 @@ export function createCourt(world, high, steps) {
  ridgeVolume([
   [-25,0],[-25,3.0],[-20,4.0],[-16,3.5],[-11,5.1],[-6,4.4],[-1,5.7],[4,4.6],[9,5.3],[14,4.2],[20,5.0],[25,3.9],[31,4.4],[38,3.2],[44,0]
  ],-20.4,2.6,scenicMat('#3e6569',1,'#1a3b40',.08),.16)
+ // Cool, broken strata are deliberately sparse. They soften the large
+ // silhouette and keep the distant mountains from reading as flat cutouts.
+ const ridgeLineMat=scenicMat('#6e9390',.98,'#234b4b',.08)
+ for(const [y,z,opacity] of [[4.35,-24.84,.34],[6.15,-24.72,.24],[3.55,-20.18,.28]]){
+  const curve=new T.CatmullRomCurve3([
+   new T.Vector3(-27,y,z),new T.Vector3(-18,y+.42,z-.03),new T.Vector3(-8,y-.22,z+.02),
+   new T.Vector3(2,y+.5,z-.04),new T.Vector3(13,y-.18,z+.02),new T.Vector3(25,y+.34,z-.02),new T.Vector3(39,y-.08,z+.01)
+  ])
+  const line=new T.Mesh(new T.TubeGeometry(curve,36,.035,5,false),ridgeLineMat)
+  line.material= ridgeLineMat.clone();line.material.transparent=true;line.material.opacity=opacity;line.castShadow=false;line.receiveShadow=false;horizon.add(line)
+ }
  // The far bank is a stack of ledges, with two distinct water drops. These
  // are thick boxes and curtains, so the camera sees parallax and occlusion as
  // it moves instead of a single painted waterfall.
@@ -96,7 +107,7 @@ export function createCourt(world, high, steps) {
   uniforms:{time:waterfallClock,moss:{value:moss}},transparent:true,depthWrite:false,side:T.DoubleSide,
   vertexShader:`varying vec2 vUv;uniform float time;void main(){vUv=uv;vec3 p=position;p.x+=.045*sin(p.y*9.+time*1.8)+.018*sin(p.y*31.-time*2.6);p.z+=.022*cos(p.y*7.+time*1.2);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
   fragmentShader:`varying vec2 vUv;uniform float time;uniform sampler2D moss;void main(){float edge=smoothstep(0.,.12,vUv.x)*smoothstep(1.,.88,vUv.x);float threads=.5+.5*sin(vUv.x*42.+vUv.y*8.-time*4.);float grain=texture2D(moss,vUv*vec2(1.7,2.8)+vec2(0.,-time*.08)).g;float foam=smoothstep(.65,.98,threads+grain*.35)*(.32+.68*(1.-vUv.y));float alpha=edge*(.42+.32*threads)+foam*.34;vec3 color=mix(vec3(.12,.55,.66),vec3(.86,1.,.97),threads*.62+foam*.42);gl_FragColor=vec4(color,alpha*(.58+.42*(1.-vUv.y)));}`})
- const waterfallRibbon=new T.PlaneGeometry(1,1,12,24),waterfallMist=[]
+ const waterfallRibbon=new T.PlaneGeometry(1,1,12,24),waterfallMist=[],waterfallChannels=[]
  const falls=[[-4.2,-2.0,1.2,2.2],[-1.9,-2.05,1.35,2.75],[1.2,-2.35,1.1,1.9],[5.1,-3.0,.92,2.45],[8.5,-2.52,.82,1.85]]
  const waterfallFoam=[]
  const wetRockMat=new T.MeshStandardMaterial({color:'#3b7473',roughness:.46,metalness:.06,transparent:true,opacity:.72,emissive:'#123f43',emissiveIntensity:.18})
@@ -121,6 +132,17 @@ export function createCourt(world, high, steps) {
   // A few droplets travel the full drop height. They soften the hard edge of
   // the curtain and make the water read as volume when the camera rotates.
   for(let i=0;i<12;i++)waterfallMist.push({x:x+(rand()-.5)*w*.74,y:.2+rand()*h*.88,z:z+.12+(rand()-.5)*.12,phase:rand()*6.28})
+  // Curved foreground threads give each fall an actual water volume. The
+  // translucent ribbon remains the broad silhouette while these narrower
+  // streams catch highlights as the camera moves around the court.
+  for(let k=-1;k<=1;k++){
+   const ox=k*w*.23
+   const curve=new T.CatmullRomCurve3([new T.Vector3(x+ox,.16,z+.16),new T.Vector3(x+ox*.72,h*.34,z+.11),new T.Vector3(x+ox*1.12,h*.7,z+.09),new T.Vector3(x+ox*.82,h+.12,z+.08)])
+   const stream=add(new T.TubeGeometry(curve,18,.035+.018*(1-Math.abs(k)),6,false),waterFar,0,0,0)
+   stream.castShadow=false;stream.receiveShadow=false
+   stream.userData={phase:rand()*6.28,baseX:0}
+   waterfallChannels.push(stream)
+  }
  }
  const mistGeo=new T.BufferGeometry();mistGeo.setAttribute('position',new T.Float32BufferAttribute(waterfallMist.flatMap(p=>[p.x,p.y,p.z]),3))
  const mistPoints=new T.Points(mistGeo,new T.PointsMaterial({color:'#d7f7ee',size:.13,transparent:true,opacity:.52,depthWrite:false,sizeAttenuation:true}));horizon.add(mistPoints)
@@ -507,6 +529,11 @@ export function createCourt(world, high, steps) {
     const pulse=f.base*(.82+.18*Math.sin(time*2.4+f.phase))
     f.mesh.scale.set(pulse,1+.16*Math.sin(time*2.1+f.phase),pulse)
     f.mesh.position.y+=.0007*Math.sin(time*1.7+f.phase)
+   }
+   for(const stream of waterfallChannels){
+    const phase=stream.userData.phase
+    stream.position.x=.018*Math.sin(time*1.35+phase)
+    stream.scale.y=1+.012*Math.sin(time*1.8+phase)
    }
   }}
 }

@@ -91,6 +91,27 @@ function broadCanopy(x,z,s=1){
  world.add(g);return g;
 }
 for(const t of [[-19,-14,1.35],[-20,-3,1.1],[-18,12,1.55],[23,-12,1.45],[22,1,1.2],[19,14,1.65],[-14,-17,.9],[8,-17,1.05]])broadCanopy(...t)
+// Continuous mountain volumes sit behind the canopy. Their beveled silhouettes
+// and broken strata keep the far view reading as a valley instead of a row of
+// floating low-poly blocks. They are scenic only and never affect traversal.
+const ridgeBackMat=new THREE.MeshStandardMaterial({color:'#294f59',roughness:.98,metalness:.01,emissive:'#102c34',emissiveIntensity:.12,flatShading:false});
+const ridgeMidMat=new THREE.MeshStandardMaterial({color:'#3e686c',roughness:.96,metalness:.01,emissive:'#173b3f',emissiveIntensity:.09,flatShading:false});
+function distantRidge(points,z,depth,material,bevel=.24){
+ const shape=new THREE.Shape();shape.moveTo(points[0][0],0);shape.lineTo(points[0][0],points[0][1]);
+ for(let i=1;i<points.length;i++)shape.lineTo(points[i][0],points[i][1]);
+ shape.lineTo(points[points.length-1][0],0);shape.closePath();
+ const geo=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:true,bevelSegments:3,bevelSize:bevel,bevelThickness:bevel*.72,curveSegments:4});
+ const mesh=new THREE.Mesh(geo,material);mesh.position.set(0,.02,z);mesh.castShadow=false;mesh.receiveShadow=false;world.add(mesh);return mesh;
+}
+distantRidge([[-35,0],[-35,4.2],[-30,5.4],[-26,4.9],[-22,7.1],[-17,5.9],[-12,8.2],[-7,6.8],[-2,9.6],[3,8.0],[8,9.2],[13,7.2],[18,8.7],[23,6.5],[28,7.9],[33,5.7],[39,6.4],[44,4.5],[48,0]],-27,4.8,ridgeBackMat,.3);
+distantRidge([[-31,0],[-31,3.2],[-26,4.1],[-21,3.6],[-16,5.4],[-11,4.6],[-6,6.2],[-1,5.0],[4,6.0],[9,4.8],[14,5.8],[19,4.5],[24,5.4],[30,4.0],[36,4.7],[43,3.3],[47,0]],-22.3,2.6,ridgeMidMat,.2);
+// Thin, irregular strata follow the mountain faces and catch the cool rim
+// light, giving the far silhouettes surface depth without noisy detail.
+const ridgeStrataMat=new THREE.MeshStandardMaterial({color:'#5c8580',roughness:1,transparent:true,opacity:.34,emissive:'#204b4a',emissiveIntensity:.08});
+for(const [yy,zz,scale] of [[4.15,-26.72,1],[5.7,-26.58,1.06],[3.45,-21.98,.86]]){
+ const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(-31,yy,zz),new THREE.Vector3(-19,yy+.55,zz-.04),new THREE.Vector3(-7,yy-.25,zz+.02),new THREE.Vector3(5,yy+.7,zz-.06),new THREE.Vector3(18,yy-.2,zz+.03),new THREE.Vector3(33,yy+.4,zz-.02)]);
+ const ridgeLine=new THREE.Mesh(new THREE.TubeGeometry(curve,28,.045*scale,5,false),ridgeStrataMat);ridgeLine.castShadow=false;ridgeLine.receiveShadow=false;world.add(ridgeLine);
+}
 function rockCluster(x,z,s=1){
  const g=new THREE.Group();g.position.set(x,.03,z);
  for(const [dx,dz,sc,rot] of [[0,0,1,.2],[-.72,.18,.66,1.1],[.62,.24,.56,2.3],[.12,-.62,.44,.4]]){
@@ -101,10 +122,34 @@ function rockCluster(x,z,s=1){
  world.add(g);return g
 }
 for(const r of [[-5,-14,1.2],[-2,-10,.85],[2,-7,1.1],[7,-4,.95],[12,7,1.15],[14,7.8,.7],[-13,4,1.0]])rockCluster(...r)
+// A few soft foreground strata break the hard silhouette of the nearest rocks
+// while preserving their existing positions and collision footprint.
+const shelfMat=new THREE.MeshStandardMaterial({color:'#71877a',roughness:.98,emissive:'#1d332c',emissiveIntensity:.06});
+for(const [x,y,z,sx,sy,sz,rot] of [[-12,2.1,-16.1,3.2,.16,1.1,-.12],[-8.4,2.85,-14.1,2.5,.14,.82,.18],[-4.4,2.2,-12.2,2.1,.12,.7,-.22]]){
+ const shelf=new THREE.Mesh(new THREE.CylinderGeometry(1,1,1,7,1),shelfMat);shelf.position.set(x,y,z);shelf.scale.set(sx,sy,sz);shelf.rotation.y=rot;shelf.rotation.z=(rot*.6);shelf.castShadow=true;shelf.receiveShadow=true;world.add(shelf);
+ const cap=new THREE.Mesh(new THREE.CylinderGeometry(1.02,1.02,1,7,1),new THREE.MeshStandardMaterial({color:'#819b73',roughness:1,transparent:true,opacity:.82}));cap.position.set(x,y+sy*.8,z-.02);cap.scale.set(sx*.96,.055,sz*.94);cap.rotation.y=rot+.16;world.add(cap);
+}
+// Longitudinal bark ridges make the hero roots feel grown and weathered rather
+// than machined tubes. The ridges follow the same curve and remain decorative.
+const barkRidgeMat=new THREE.MeshStandardMaterial({color:'#23362e',roughness:1,emissive:'#0d1c18',emissiveIntensity:.08});
+const barkHighlightMat=new THREE.MeshStandardMaterial({color:'#708b67',roughness:.96,emissive:'#1b3528',emissiveIntensity:.08});
+function barkRidges(curve,radius){
+ const samples=18;
+ for(const [phase,matr,thick] of [[0,barkRidgeMat,.028],[2.1,barkRidgeMat,.023],[4.2,barkHighlightMat,.022]]){
+  const pts=[];
+  for(let i=0;i<=samples;i++){
+   const t=i/samples,p=curve.getPointAt(t);
+   const wobble=Math.sin(t*9+phase)*.06;
+   pts.push(new THREE.Vector3(p.x+Math.cos(phase)*radius*.72+wobble,p.y+Math.sin(phase)*radius*.42,p.z+Math.sin(phase+1.1)*radius*.72));
+  }
+  const ridge=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),22,thick,5,false),matr);ridge.castShadow=true;world.add(ridge);
+ }
+}
 function rootBridge(){
  const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(-1,2,-16),new THREE.Vector3(2,6,-15),new THREE.Vector3(7,8,-13),new THREE.Vector3(12,6,-10),new THREE.Vector3(16,3,-8)]);
  const root=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.72,7,false),new THREE.MeshStandardMaterial({color:'#3b4b40',roughness:1}));root.castShadow=true;root.receiveShadow=true;world.add(root);
  const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,32,.12,5,false),new THREE.MeshStandardMaterial({color:'#708f68',roughness:.95}));moss.position.y=.18;moss.castShadow=true;world.add(moss);
+ barkRidges(curve,.72);
  for(const [t,side] of [[.18,-1],[.42,1],[.68,-1]]){const p=curve.getPointAt(t);const branch=new THREE.Mesh(new THREE.CylinderGeometry(.1,.24,3.4,6),barkMat());branch.position.copy(p);branch.rotation.z=side*.65;branch.rotation.x=.3;branch.castShadow=true;world.add(branch)}
 }
 rootBridge()
@@ -115,6 +160,7 @@ function canopyRootArc(){
  const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(4,6.8,-18),new THREE.Vector3(8,9.8,-14),new THREE.Vector3(14,10.8,-9),new THREE.Vector3(20,8.9,-6),new THREE.Vector3(24,6.2,-4)]);
  const root=new THREE.Mesh(new THREE.TubeGeometry(curve,36,1.05,8,false),new THREE.MeshStandardMaterial({color:'#354a40',roughness:.98}));root.castShadow=true;root.receiveShadow=true;world.add(root);
  const moss=new THREE.Mesh(new THREE.TubeGeometry(curve,36,.15,6,false),new THREE.MeshStandardMaterial({color:'#78966d',roughness:1,transparent:true,opacity:.88}));moss.position.y=.14;moss.castShadow=true;world.add(moss);
+ barkRidges(curve,1.05);
 }
 canopyRootArc()
 function groundPatch(x,z,rx,rz,color,opacity=.42){const m=new THREE.Mesh(new THREE.CircleGeometry(1,32),new THREE.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.set(x,.012,z);m.scale.set(rx,rz,1);world.add(m);return m}
@@ -233,12 +279,25 @@ const waterfallFill=new THREE.PointLight('#73dbd6',.48,13,2);waterfallFill.posit
 // rectangle.  Several curved ribbons and a pale spray veil give the falls a
 // hand-painted silhouette while remaining cheap enough for browser play.
 const waterfallRibbons=[];
+const waterfallChannels=[];
 function waterfallRibbon(x,z,w,h,phase=0){
  const shape=new THREE.Shape();shape.moveTo(-w*.5,0);shape.quadraticCurveTo(-w*.2,h*.08,-w*.34,h*.34);shape.quadraticCurveTo(-w*.08,h*.58,-w*.18,h);shape.lineTo(w*.2,h);shape.quadraticCurveTo(w*.08,h*.62,w*.32,h*.34);shape.quadraticCurveTo(w*.42,h*.08,w*.5,0);shape.closePath();
  const mesh=new THREE.Mesh(new THREE.ShapeGeometry(shape,12),new THREE.MeshStandardMaterial({color:'#8bd9d6',emissive:'#255d61',emissiveIntensity:.16,transparent:true,opacity:.27,roughness:.18,side:THREE.DoubleSide,depthWrite:false}));
  mesh.position.set(x,.1,z);mesh.rotation.y=Math.PI;mesh.userData={phase,baseX:x};world.add(mesh);waterfallRibbons.push(mesh);return mesh;
 }
 waterfallRibbon(-9.25,-18.7,1.45,6.5,.2);waterfallRibbon(-8.15,-18.65,1.9,7.3,1.4);waterfallRibbon(-7.05,-18.6,1.3,5.8,2.8);
+// Volumetric channels sit in front of the translucent silhouettes. Their
+// changing radius and offset read as separate curtains when the camera orbits,
+// while the ribbons keep the painterly PDF-style edge light.
+const channelMat=new THREE.MeshPhysicalMaterial({color:'#83d9d6',emissive:'#1f6268',emissiveIntensity:.18,roughness:.2,metalness:.03,transparent:true,opacity:.42,depthWrite:false,clearcoat:.25,side:THREE.DoubleSide});
+for(const [x,w,h,phase] of [[-9.45,.16,6.2,.2],[-8.78,.22,7.0,1.3],[-8.14,.28,7.25,2.4],[-7.48,.18,6.1,3.1],[-6.86,.13,5.45,4.2]]){
+ const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(x,.24,-18.58),new THREE.Vector3(x+Math.sin(phase)*.12,h*.34,-18.64),new THREE.Vector3(x+Math.cos(phase)*.1,h*.72,-18.72),new THREE.Vector3(x+Math.sin(phase+1)*.08,h,-18.68)]);
+ const channel=new THREE.Mesh(new THREE.TubeGeometry(curve,22,w,7,false),channelMat);channel.userData={phase,baseX:x,baseY:.24};channel.castShadow=false;world.add(channel);waterfallChannels.push(channel);
+ for(let j=0;j<3;j++){
+  const drop=new THREE.Mesh(new THREE.SphereGeometry(.055+.025*(j%2),7,5),new THREE.MeshBasicMaterial({color:'#d9fff4',transparent:true,opacity:.6,depthWrite:false}));
+  drop.position.set(x+(j-1)*w*1.7,.65+j*h*.24,-18.72);drop.userData={phase:phase+j*1.7,baseX:drop.position.x,baseY:drop.position.y};world.add(drop);waterfallChannels.push(drop);
+ }
+}
 const sprayVeil=new THREE.Mesh(new THREE.PlaneGeometry(8.2,3.8),new THREE.MeshBasicMaterial({color:'#d4fff2',transparent:true,opacity:.075,depthWrite:false,side:THREE.DoubleSide}));sprayVeil.position.set(-8,2.1,-16.8);sprayVeil.rotation.y=Math.PI;world.add(sprayVeil);
 // Layered water and mist catch the cool forest light. These are deliberately
 // low-poly shapes, but their overlapping transparent edges create a richer
@@ -1965,6 +2024,7 @@ function animate(now=performance.now()){
   nodes.camp.userData.flame.scale.y=1+.1*Math.sin(elapsed*11)+.06*Math.sin(elapsed*17)
   for(const ripple of scenicRipples){const p=ripple.userData.phase;const wave=.5+.5*Math.sin(elapsed*1.7+p);const pulse=.86+wave*.22;ripple.scale.set(ripple.userData.rx*pulse,ripple.userData.rz*pulse,1);ripple.material.opacity=.09+wave*.12}
   for(const ribbon of waterfallRibbons){const p=ribbon.userData.phase;const sway=Math.sin(elapsed*1.25+p)*.07;ribbon.position.x=ribbon.userData.baseX+sway;ribbon.material.opacity=.22+.06*(.5+.5*Math.sin(elapsed*2.1+p));}
+  for(const channel of waterfallChannels){const p=channel.userData.phase;const sway=Math.sin(elapsed*1.35+p)*.035;if(channel.geometry.type==='SphereGeometry'){channel.position.x=channel.userData.baseX+sway;channel.position.y=channel.userData.baseY+.045*Math.sin(elapsed*2.6+p);}else{channel.position.x=sway;channel.material.opacity=.34+.1*(.5+.5*Math.sin(elapsed*1.8+p));}}
   const sparkleAttr=waterSparkles.geometry.attributes.position;
   for(let i=0;i<waterSparkleCount;i++){
     const phase=waterSparklePhases[i];
