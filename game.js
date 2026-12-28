@@ -1429,7 +1429,9 @@ function useCourt(enabled){
  court.enable(enabled)
  for(const a of [...sentries,moon])a.visible=enabled
  document.body.classList.toggle('court',enabled)
- scene.background.set(enabled?'#94bdd1':'#183f3d')
+ // The court follows the art guide's deep forest-blue background. A bright
+ // sky wash made the far ridge silhouettes read like floating low-poly props.
+ scene.background.set(enabled?'#203a43':'#183f3d')
  sun.position.set(...(enabled?[12,16,-7]:[-12,22,10]))
  sun.intensity=enabled?4.1:1.6
  sun.shadow.camera.left=sun.shadow.camera.bottom=enabled?-11:-22;sun.shadow.camera.top=sun.shadow.camera.right=enabled?11:22;sun.shadow.camera.updateProjectionMatrix()
@@ -1502,7 +1504,10 @@ function frameCamera(battle){
  const prior=new THREE.Vector3().subVectors(camera.position,controls.target)
  if(state.currentLevel===5){
   const t=!!battle||!!fieldCast||surveying
-  const angle=Math.atan2(prior.x,prior.z)
+  // Start the flagship at the scenic approach bearing. This avoids inheriting
+  // the pre-court origin bearing and guarantees the first view looks into the
+  // river valley instead of at the dark outer fog.
+  const angle=(!battle&&!fieldCast&&!surveying)?.62:Math.atan2(prior.x,prior.z)
    const d=t?Math.max(surveying&&!battle&&!fieldCast?17:14.5,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(14.4,Math.max(9.5,6.5*innerHeight/innerWidth)):8.4
   if(t){
    center.set(11,0,5)

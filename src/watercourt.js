@@ -23,15 +23,18 @@ export function createCourt(world, high, steps) {
  // reference texture for water reflections, but build the horizon from the
  // actual volume scenery already in the world instead.
  const horizon=new T.Group();group.add(horizon)
- const scenicMat=(color,roughness=1,emissive='#000000',emissiveIntensity=0)=>new T.MeshStandardMaterial({color,roughness,flatShading:true,emissive,emissiveIntensity})
+ const scenicMat=(color,roughness=1,emissive='#000000',emissiveIntensity=0)=>new T.MeshStandardMaterial({color,roughness,flatShading:false,emissive,emissiveIntensity,bumpMap:moss,bumpScale:.045})
  const cliffMat=scenicMat('#56736c',.96,'#1b302c',.12)
  const cliffMoss=scenicMat('#779b78',.98,'#1c3329',.08)
  const barkFar=scenicMat('#59634d',1,'#1d2a23',.14)
  const leafFar=scenicMat('#2d6654',.94,'#12352d',.2)
  const leafLight=scenicMat('#4d8967',.9,'#1a3d2b',.16)
- const waterFar=new T.MeshStandardMaterial({color:'#69c8c9',roughness:.18,metalness:.08,transparent:true,opacity:.78})
- const ruinFar=new T.MeshStandardMaterial({color:'#6e8177',roughness:.9,flatShading:true})
- const ruinDark=new T.MeshStandardMaterial({color:'#34463f',roughness:.98,flatShading:true})
+ const waterFar=new T.MeshStandardMaterial({color:'#69c8c9',roughness:.16,metalness:.08,transparent:true,opacity:.64,depthWrite:false,emissive:'#0d4e58',emissiveIntensity:.18})
+ const ruinFar=scenicMat('#778c80',.9,'#172822',.08)
+ const ruinDark=scenicMat('#34463f',.98,'#10241f',.2)
+ const rootKnotMat=scenicMat('#5d6047',.98,'#1a2a22',.16)
+ const rootMossMat=scenicMat('#78936a',.94,'#1d3b2b',.1)
+ const waterfallClock={value:0}
  const add=(g,m,x,y,z,sx=1,sy=1,sz=1,rot=0)=>{
   const o=new T.Mesh(g,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.y=rot;o.castShadow=true;o.receiveShadow=true;horizon.add(o);return o
  }
@@ -39,40 +42,62 @@ export function createCourt(world, high, steps) {
  // silhouette. Their bases overlap the existing boundary props, while their
  // peaks step down toward the walkable pocket so the playable space remains
  // the brightest and most legible layer.
- const ridge=new T.IcosahedronGeometry(1,2)
+ // Higher tessellation keeps the distant silhouettes soft after scaling. The
+ // ridge is deliberately low and blue-grey so it sits in the far forest layer
+ // from the art guide instead of reading as a row of dark floating boulders.
+ const ridge=new T.SphereGeometry(1,20,12)
  for(const [x,z,s,h,c] of [
-  [-13,-8,5.4,8,'#355b57'],[-7,-10,4.4,6.4,'#466a61'],[1,-11,5.8,8.7,'#315750'],[9,-12,5.1,7.2,'#3e6259'],[18,-10,6.6,9.2,'#294d48'],
-  [-14,3,5.4,8,'#3d6158'],[25,2,7.2,10.5,'#294b47'],[-12,15,6,9.5,'#294e49'],[1,16,5.1,8,'#355b53'],[14,16,6.4,10,'#274942'],[25,14,5.2,8,'#355a51']
- ])add(ridge, scenicMat(c,1,'#18352f',.14),x,h*.30,z,s*.56,h*.46,s*.46)
+  [-13,-8,5.4,8,'#3b6468'],[-7,-10,4.4,6.4,'#4a7071'],[1,-11,5.8,8.7,'#386166'],[9,-12,5.1,7.2,'#477174'],[18,-10,6.6,9.2,'#31595f'],
+  [-14,3,5.4,8,'#426a6e'],[25,2,7.2,10.5,'#31585f'],[-12,15,6,9.5,'#315b61'],[1,16,5.1,8,'#3b6568'],[14,16,6.4,10,'#2f565d'],[25,14,5.2,8,'#426a6d']
+ ]){
+  // Push the silhouette beyond the playable bowl. Keeping the horizon this
+  // far away prevents a mountain from becoming a foreground wall when the
+  // orbit camera looks along the valley edge.
+  const fx=11+(x-11)*2.3, fz=5+(z-5)*2.3
+  add(ridge, scenicMat(c,1,'#1c3d42',.06),fx,h*.13,fz,s*.62,h*.24,s*.52)
+ }
  // The far bank is a stack of ledges, with two distinct water drops. These
  // are thick boxes and curtains, so the camera sees parallax and occlusion as
  // it moves instead of a single painted waterfall.
+ const cliffChunk=new T.DodecahedronGeometry(1,1)
  for(const [x,z,w,d,y] of [[-1.6,-2.55,8.6,2.2,.72],[4.6,-3.75,7.8,2.1,1.32],[10.8,-3.15,6.4,2.5,.58]]){
-  add(new T.BoxGeometry(1,1,1),cliffMat,x,y,z,w,y*1.8,d)
-  add(new T.BoxGeometry(1,1,1),cliffMoss,x,y+.17,z+.05,w*.96,.16,d*.92)
+  for(let i=-2;i<=2;i++){
+   const px=x+i*w*.19,py=y*(.82+.18*(1-Math.abs(i)/2))
+   const rock=add(cliffChunk,cliffMat,px,py,z+(Math.abs(i)%2)*.18,w*.27*(.9+.16*rand()),py*1.05,d*.64*(.88+.15*rand()),rand()*Math.PI)
+   rock.rotation.z=(rand()-.5)*.12
+   const cap=add(cliffChunk,cliffMoss,px+.04,py+.22,z-.03,w*.25,.11,d*.6,rand()*Math.PI)
+   cap.rotation.z=(rand()-.5)*.1
+  }
  }
- // The front lip of each drop is visible from the playable bank. A second,
- // thinner curtain hangs just in front of the ledge so water reads as volume
- // and can be seen moving across the edge during camera rotation.
- for(const [x,y,w,h] of [[-4.1,1.28,1.12,2.3],[-1.7,1.05,1.28,1.9],[1.1,.92,1.05,1.6],[5.0,1.42,.86,2.2]]){
-  const curtain=add(new T.BoxGeometry(1,1,1),waterFar,x,y,-1.42,w,h,.11)
-  curtain.material=waterFar
- }
+ // Curved streams and a translucent animated veil keep each drop readable as
+ // local water volume instead of a stack of cyan rectangles.
+ const waterfallMat=new T.ShaderMaterial({
+  uniforms:{time:waterfallClock,moss:{value:moss}},transparent:true,depthWrite:false,side:T.DoubleSide,
+  vertexShader:`varying vec2 vUv;uniform float time;void main(){vUv=uv;vec3 p=position;p.x+=.045*sin(p.y*9.+time*1.8)+.018*sin(p.y*31.-time*2.6);p.z+=.022*cos(p.y*7.+time*1.2);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+  fragmentShader:`varying vec2 vUv;uniform float time;uniform sampler2D moss;void main(){float edge=smoothstep(0.,.12,vUv.x)*smoothstep(1.,.88,vUv.x);float threads=.5+.5*sin(vUv.x*42.+vUv.y*8.-time*4.);float grain=texture2D(moss,vUv*vec2(1.7,2.8)+vec2(0.,-time*.08)).g;float foam=smoothstep(.65,.98,threads+grain*.35)*(.32+.68*(1.-vUv.y));float alpha=edge*(.42+.32*threads)+foam*.34;vec3 color=mix(vec3(.12,.55,.66),vec3(.86,1.,.97),threads*.62+foam*.42);gl_FragColor=vec4(color,alpha*(.58+.42*(1.-vUv.y)));}`})
+ const waterfallRibbon=new T.PlaneGeometry(1,1,12,24),waterfallMist=[]
  const falls=[[-4.2,-2.0,1.2,2.2],[-1.9,-2.05,1.35,2.75],[1.2,-2.35,1.1,1.9],[5.1,-3.0,.92,2.45],[8.5,-2.52,.82,1.85]]
  for(const [x,z,w,h] of falls){
-  add(new T.BoxGeometry(1,1,1),waterFar,x,h*.5+.18,z,w,h,.12)
-  add(new T.BoxGeometry(1,1,1),waterFar,x,.06,z+.18,w*1.24,.12,.7)
+  const veil=add(waterfallRibbon,waterfallMat,x,h*.54,z+.08,w*1.22,h*1.08,1,0);veil.rotation.y=(rand()-.5)*.12
+  const sideVeil=add(waterfallRibbon,waterfallMat,x+w*.18,h*.49,z+.02,w*.62,h*.98,1,.14);sideVeil.rotation.y=-.2
+  for(let j=-1;j<=1;j++){
+   const ox=j*w*.23,curve=new T.CatmullRomCurve3([new T.Vector3(x+ox,h+.34,z),new T.Vector3(x+ox*.7,h*.66,z-.03),new T.Vector3(x+ox*1.18,.14,z+.12)])
+   add(new T.TubeGeometry(curve,18,.075+(.03*(1-Math.abs(j))),7,false),waterFar,0,0,0)
+  }
+  add(new T.CylinderGeometry(w*.72,w*.92,.08,20),waterFar,x,.06,z+.2,1,1,.74)
+  for(let i=0;i<10;i++)waterfallMist.push({x:x+(rand()-.5)*w*1.3,y:.11+rand()*.17,z:z+.13+(rand()-.5)*.32,phase:rand()*6.28})
  }
+ const mistGeo=new T.BufferGeometry();mistGeo.setAttribute('position',new T.Float32BufferAttribute(waterfallMist.flatMap(p=>[p.x,p.y,p.z]),3))
+ const mistPoints=new T.Points(mistGeo,new T.PointsMaterial({color:'#d7f7ee',size:.17,transparent:true,opacity:.42,depthWrite:false,sizeAttenuation:true}));horizon.add(mistPoints)
  // A stone bridge is built from piers and curved tube arches. It remains a
  // background landmark, but every arch has thickness and catches the warm rim
  // light as the view rotates.
- const bridgeStone=new T.MeshStandardMaterial({color:'#72877c',roughness:.82,flatShading:true})
- for(let i=0;i<5;i++)add(new T.BoxGeometry(1,1,1),bridgeStone,-6+i*2.2,2.1,-4.65,.72,4.2,.8)
+ const bridgeStone=scenicMat('#72877c',.82,'#1c2c26',.06)
+ for(let i=0;i<5;i++)add(new T.CylinderGeometry(.42,.62,4.2,10),bridgeStone,-6+i*2.2,2.1,-4.65,1,1,.9)
  for(let i=0;i<4;i++){
   const curve=new T.CatmullRomCurve3([new T.Vector3(-6.35+i*2.2,.55,-4.72),new T.Vector3(-5.25+i*2.2,4.1,-4.72),new T.Vector3(-4.15+i*2.2,.55,-4.72)])
   add(new T.TubeGeometry(curve,18,.18,7,false),bridgeStone,0,0,0,1,1,1).position.set(0,0,0)
  }
- add(new T.BoxGeometry(1,1,1),bridgeStone,-2,4.3,-4.65,10.5,.52,1.0)
  // Deep-rooted trees frame the path. Trunks use cylinders and the crowns are
  // deliberately layered cones, which read as low-poly forms rather than flat
  // cutouts when the player circles the clearing.
@@ -108,6 +133,19 @@ export function createCourt(world, high, steps) {
   const curve=new T.CatmullRomCurve3(pts)
   add(new T.TubeGeometry(curve,36,r,8,false),barkFar,0,0,0)
   add(new T.TubeGeometry(curve,36,r*.18,6,false),cliffMoss,0,.13,0)
+ }
+ // Knotted joints and short offshoots break the hero roots into a living
+ // system while staying behind the playable clearing.
+ for(const [[sx,sy,sz],[ex,ey,ez],r] of [
+  [[21,5.2,-2.6],[20.3,3.5,-1.5],.16],[[16,7.3,-4],[15.1,5.2,-2.8],.19],[[9,5.8,-5.2],[8.1,4.0,-3.7],.14],
+  [[-8,4,-2.8],[-9.2,2.5,-1.35],.13],[[-4,5.8,-4.4],[-2.9,4.2,-3.1],.15],[[1,4.8,-5.6],[2.5,3.2,-4.2],.12]
+ ]){
+  const curve=new T.CatmullRomCurve3([new T.Vector3(sx,sy,sz),new T.Vector3(sx+.18,sy-.35,sz+.06),new T.Vector3(ex,ey,ez)])
+  add(new T.TubeGeometry(curve,14,r,7,false),barkFar,0,0,0)
+  const mossCurve=new T.CatmullRomCurve3([new T.Vector3(sx,sy+.08,sz-.02),new T.Vector3(sx+.18,sy-.23,sz+.04),new T.Vector3(ex,ey+.08,ez-.02)])
+  add(new T.TubeGeometry(mossCurve,12,r*.22,5,false),rootMossMat,0,0,0)
+  const knot=add(new T.DodecahedronGeometry(1,1),rootKnotMat,sx,sy,sz,r*1.25,r*.86,r*1.1,rand()*Math.PI)
+  knot.rotation.z=rand()*.5
  }
  const stone=(color,scale=.23)=>{
   const m=new T.MeshStandardMaterial({map:moss,bumpMap:moss,bumpScale:.09,roughness:.84,color})
@@ -397,5 +435,11 @@ export function createCourt(world, high, steps) {
  return {sync,group,carve,roll,enable(value){
    group.visible=value;high.material=value?step:original
    steps.children.forEach((o,i)=>o.material=value?step:stepOriginal[i])
-  },update(time){pool.uniforms.time.value=time;updateRoll(time);pollen.position.set(.22*Math.sin(time*.28),.18*Math.cos(time*.43),.16*Math.sin(time*.57))}}
+  },update(time){
+   pool.uniforms.time.value=time;waterfallClock.value=time;updateRoll(time)
+   pollen.position.set(.22*Math.sin(time*.28),.18*Math.cos(time*.43),.16*Math.sin(time*.57))
+   const pos=mistGeo.attributes.position
+   for(let i=0;i<waterfallMist.length;i++){const p=waterfallMist[i];pos.setY(i,p.y+.025*Math.sin(time*1.8+p.phase));pos.setX(i,p.x+.035*Math.sin(time*1.2+p.phase));pos.setZ(i,p.z+.02*Math.cos(time*1.4+p.phase))}
+   pos.needsUpdate=true
+  }}
 }
