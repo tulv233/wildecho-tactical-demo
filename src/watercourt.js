@@ -4,7 +4,7 @@ import { createValley } from './valley.js'
 export function createCourt(world, high, steps) {
  const group=new T.Group()
  world.add(group)
- const COURT_MIN_X=-12, COURT_MIN_Z=-16, COURT_W=48, COURT_H=44
+ const COURT_MIN_X=-20, COURT_MIN_Z=-22, COURT_W=64, COURT_H=56
  const tex=name=>{
   const t=new T.TextureLoader().load(new URL('../assets/'+name+'.webp',import.meta.url).href)
   t.colorSpace=T.SRGBColorSpace;t.anisotropy=8
@@ -34,7 +34,7 @@ export function createCourt(world, high, steps) {
   return m
  }
  const rock=stone('#87a3c7',.32,true),ground=stone('#b2c7e8'),step=stone('#92adbd',.36)
- const floor=mesh(new T.PlaneGeometry(56,50,224,200),ground,11,-.02,5.5)
+ const floor=mesh(new T.PlaneGeometry(72,64,288,256),ground,11,-.02,5.5)
  const positions=floor.geometry.attributes.position
  for(let i=0;i<positions.count;i++)positions.setZ(i,(rand()-.5)*.037)
  floor.geometry.computeVertexNormals();floor.rotation.x=-Math.PI/2;floor.receiveShadow=true
@@ -152,6 +152,30 @@ export function createCourt(world, high, steps) {
  ruinedPillar(30.2,-8.8,1.18)
  ruinedPillar(-8.7,15.8,.92)
  reedFence(8.4,23.5,1.2)
+ // A second ring of silhouettes makes the outer basin readable from the core.
+ // Each landmark is intentionally simple so it stays a bearing, not a map pin.
+ cairn(-16.8,-18.7,1.42)
+ ruinedPillar(38.2,-14.8,1.2)
+ ruinedPillar(-16.7,28.2,1.05)
+ reedFence(30.5,29.5,1.4)
+ cairn(38.1,27.4,1.18)
+
+ // Distinct outer shelves keep the new space legible at the normal camera
+ // height. Broad moss stains and taller fern clusters mark the water's three
+ // tributaries without adding labels or a minimap.
+ const shelfPatch=(x,z,rx,rz,color,opacity=.24)=>{
+  const m=new T.Mesh(new T.CircleGeometry(1,48),new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false}))
+  m.rotation.x=-Math.PI/2;m.position.set(x,.018,z);m.scale.set(rx,rz,1);group.add(m);return m
+ }
+ shelfPatch(-12,9,6.2,3.2,'#214e4b',.34)
+ shelfPatch(30,-9,5.6,4.4,'#254b4d',.31)
+ shelfPatch(-14,26,5.5,4.6,'#315647',.32)
+ shelfPatch(31,23,6.4,4.8,'#3c5547',.22)
+ for(const [x,z,s] of [
+  [-18,8,1.35],[-15,6,1.1],[-9,12,1.22],[-6,8,.9],
+  [25,-11,1.18],[29,-14,.9],[35,-9,1.28],[34,-4,.82],
+  [-18,23,1.15],[-18,29,1.3],[-11,22,.92],[-9,29,1.12],
+  [27,20,1.2],[34,21,1.05],[30,27,1.28]]) fern(x,0,z,s)
 
  // World-space water. The mask packs wet, frozen and chasm cells. Smooth the
  // shoreline only near a transition so adjoining tiles have no internal seams.
@@ -196,7 +220,7 @@ export function createCourt(world, high, steps) {
    vec2 p=wp.xz;
    float t=time*.7;
    float n=texture2D(moss,p*.43).r;
-   vec3 bank=texture2D(mask,(p+vec2(12.5,16.5))/vec2(48.,44.)).rgb;
+   vec3 bank=texture2D(mask,(p+vec2(20.5,22.5))/vec2(64.,56.)).rgb;
    float edge=max(bank.r,bank.g)+.22*min(bank.r,bank.g)+n*.45;
    if(bank.b>.47){gl_FragColor=vec4(vec3(.011,.026,.034)*(.1+n*4.+(1.-bank.b)*3.),1.);}
    else{
@@ -226,7 +250,7 @@ export function createCourt(world, high, steps) {
    }
    #include <colorspace_fragment>
   }`})
- const water=mesh(new T.PlaneGeometry(48,44),pool,11,.045,5)
+ const water=mesh(new T.PlaneGeometry(64,56),pool,11,.045,5)
  water.rotation.x=-Math.PI/2
  const bark=stone('#a1715a',.5),thorn=new T.ConeGeometry(.046,.22,8)
  const vines=new T.Group()

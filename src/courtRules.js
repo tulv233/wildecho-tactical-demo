@@ -2,9 +2,9 @@ import {seedRuins} from './fieldAbilities.js'
 // The watercourt is a broad playable basin. The inner ruin remains the tactical
 // focus, while the outer shelves give the player room to circle, scout and
 // approach the same encounter from a different direction. Keep this inside
-// the 48x44 world mask used by the water shader so every reachable cell still
+// the 64x56 world mask used by the water shader so every reachable cell still
 // has a visible terrain state.
-export const courtBounds=(x,z)=>x>=-12&&x<=35&&z>=-16&&z<=27
+export const courtBounds=(x,z)=>x>=-20&&x<=43&&z>=-22&&z<=33
 // Route hints around the captive deliberately stay inside the original ruin
 // approach. The expanded shelves remain fully walkable for manual exploration,
 // while a click-to-route cannot silently bypass the sentry line from beyond
@@ -47,6 +47,13 @@ export function prepareCourt(field,route){
  for(const [z,left,right] of [[5,9,14],[6,11,14],[7,12,15],[8,13,15],[5,5,7],[3,6,7],[2,5,6],[3,11,11]]){
   for(let x=left;x<=right;x++)if(!field.get(x,z))field.set(x,z,'water')
  }
+ // The enlarged basin has three shallow outer tributaries. They remain
+ // walkable water, so they add scouting routes and conductive surfaces without
+ // changing the sentry puzzle around the ruin.
+ for(let x=-16;x<=-8;x++)for(let z=8;z<=10;z++)if((x+z)%4!==0)field.set(x,z,'water')
+ for(let x=27;x<=34;x++)for(let z=-12;z<=-7;z++)if((x+z)%3!==0)field.set(x,z,'water')
+ for(let x=-17;x<=-11;x++)for(let z=23;z<=29;z++)if((x+z)%3!==1)field.set(x,z,'water')
+ for(const [x,z] of [[-17,11],[-7,9],[26,-8],[35,-7],[-18,26],[-10,30],[28,-13],[34,-6]])field.set(x,z,'vegetation')
  seedRuins(field,route)
  if(route==='搬石架桥')field.set(8,4,'water')
 }

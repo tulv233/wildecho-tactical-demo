@@ -1642,14 +1642,14 @@ function useCourt(enabled){
  scene.fog=enabled?new THREE.Fog('#84a5bf',18,86):new THREE.Fog('#183f3d',52,128)
  sun.position.set(...(enabled?[12,16,-7]:[-12,22,10]))
  sun.intensity=enabled?4.1:1.6
- sun.shadow.camera.left=sun.shadow.camera.bottom=enabled?-42:-22;sun.shadow.camera.top=sun.shadow.camera.right=enabled?42:22;sun.shadow.camera.updateProjectionMatrix()
+ sun.shadow.camera.left=sun.shadow.camera.bottom=enabled?-64:-22;sun.shadow.camera.top=sun.shadow.camera.right=enabled?64:22;sun.shadow.camera.updateProjectionMatrix()
  sun.target.position.set(...(enabled?[10,0,6]:[0,0,0]));sun.target.updateMatrixWorld()
  const hemi=scene.children.find(o=>o.isHemisphereLight)
  hemi.color.set(enabled?'#c9e1ff':'#95c8c2');hemi.intensity=enabled?1.65:1.02
  controls.minDistance=enabled?4.5:8
- controls.maxDistance=enabled?64:48
+ controls.maxDistance=enabled?90:48
  controls.maxPolarAngle=enabled?1.455:Math.PI*.44
- if(enabled){controls.target.set(11,1.5,5.5);camera.position.set(27,21,39)}
+ if(enabled){controls.target.set(11,1.5,5.5);camera.position.set(38,28,55)}
 }
 sun.shadow.camera.left=-22;sun.shadow.camera.right=22;sun.shadow.camera.top=22;sun.shadow.camera.bottom=-22;sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.04
 const palette={water:'#3b96a2',ice:'#9ed9dc',fire:'#c84f2e',rock:'#78685d',vegetation:'#738f58',plank:'#80543b',vine:'#4f743f',river:'#246f78',gap:'#122327'}
@@ -1716,7 +1716,7 @@ function frameCamera(battle){
   // the pre-court origin bearing and guarantees the first view looks into the
   // river valley instead of at the dark outer fog.
   const angle=(!battle&&!fieldCast&&!surveying)?.62:Math.atan2(prior.x,prior.z)
-   const d=t?Math.max(surveying&&!battle&&!fieldCast?22:16.5,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(16.2,Math.max(10.5,7.2*innerHeight/innerWidth)):12.2
+   const d=t?Math.max(surveying&&!battle&&!fieldCast?42:16.5,10/Math.min(1,innerWidth/innerHeight)):portrait?Math.min(16.2,Math.max(10.5,7.2*innerHeight/innerWidth)):12.2
   if(t){
    center.set(11,0,5)
    if(battle){
@@ -1767,8 +1767,8 @@ function refreshFollowerActors(){
  setCreatureEvolution(a,c.level);world.add(a);return a
  })
 }
-wildActors=createWildlife(THREE,world,['brookit','voltkit','galeowl'].map(id=>creatureCatalog[id]),{positions:[[0,0,10],[3,0,10],[6,0,12]]})
-wildActors.forEach((a,i)=>{a.userData.wander.radius=.6;a.userData.label=['溪角 · 喂养','闪尾 · 救助','风鸮 · 挑战'][i];a.userData.id='wildlife'})
+wildActors=createWildlife(THREE,world,['brookit','voltkit','galeowl','mossback','frosthorn','emberling'].map(id=>creatureCatalog[id]),{positions:[[-1,0,11],[3,0,11],[7,0,13],[-13,0,9],[31,0,-9],[-14,0,26]]})
+wildActors.forEach((a,i)=>{a.userData.wander.radius=i<3?.6:1.25;a.userData.label=['溪角 · 喂养','闪尾 · 救助','风鸮 · 挑战','苔背 · 观察','霜角 · 观察','焰芽 · 观察'][i];a.userData.id='wildlife'})
 Object.assign(nodes.wild.userData,{label:'藤桥 · 火 / 岩'})
 nodes.river.userData.label='浅滩 · 水 / 冰';nodes.cliff.userData.label='风口 · 风';nodes.cave.userData.label='晶洞 · 终点'
 function interactablesNow(){return [...wildActors,...interactables].filter(a=>a.visible)}
@@ -2155,7 +2155,7 @@ function updateExplore(dt){
     const speed=state.currentLevel===5&&['water','fire'].includes(state.elementTerrain.get(player.position.x,player.position.z))?3.6:5
     let px=player.position.x+dx*speed*dt,pz=player.position.z+dz*speed*dt
     const terrain=state.elementTerrain
-    const canStep=(x,z)=>x>-24&&x<40&&z>-23&&z<32&&canTraverse(terrain,x,z)&&(state.currentLevel!==5||courtBounds(Math.round(x),Math.round(z)))
+    const canStep=(x,z)=>x>-32&&x<52&&z>-29&&z<40&&canTraverse(terrain,x,z)&&(state.currentLevel!==5||courtBounds(Math.round(x),Math.round(z)))
     // Slide along a blocked bank. The camera follows only the actual displacement.
     if(!canStep(px,pz)){
      const xFree=canStep(px,player.position.z),zFree=canStep(player.position.x,pz)
@@ -2226,7 +2226,7 @@ function animate(now=performance.now()){
   const placement=state.currentLevel===5?courtPlacement(state.elementTerrain,player,elapsed):null
   updateFollowers(followerActors,player,dt,{heightAt,spacing:placement?1.68:1.54,placement})
   for(const actor of followerActors)if(actor.visible)updateCreatureAvatar(actor,elapsed,dt)
-  updateWildlife(wildActors,elapsed,dt,{minX:-7,maxX:8,minZ:8,maxZ:15})
+  updateWildlife(wildActors,elapsed,dt,{minX:-18,maxX:35,minZ:-21,maxZ:31})
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){
    court.update(elapsed,camera.position.distanceTo(controls.target))
