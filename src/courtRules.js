@@ -1,3 +1,4 @@
+import {seedMill} from './tideMill.js'
 import {bend,seedBend,groundCircuit} from './thunderBend.js'
 import {seedHabitats,powerCrossing,habitats} from './habitats.js'
 import {seedRuins} from './fieldAbilities.js'
@@ -88,6 +89,7 @@ export function prepareCourt(field,route){
  for(const [x,z] of [[-270,-208],[-250,-194],[-214,-169],[348,-208],[320,-190],[291,-169]])field.set(x,z,'gap')
  for(const [x,z] of [[-275,302],[-250,270],[-214,232]])field.set(x,z,'vine')
  for(const [x,z] of [[366,302],[334,272],[291,235],[214,174],[166,141]])field.set(x,z,'gap')
+ seedMill(field)
  seedBend(field)
  seedHabitats(field)
  seedRuins(field,route)

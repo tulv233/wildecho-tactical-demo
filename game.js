@@ -1,3 +1,4 @@
+import {makeMill,millFed,turnMill,inlet} from './src/tideMill.js'
 import {bend,atBend,bendPositions} from './src/thunderBend.js'
 import {createBendScenery} from './src/bendScenery.js'
 import {habitats,copper,escapePath,imprint} from './src/habitats.js'
@@ -602,7 +603,11 @@ function outerLandmark(x,z,kind,label,color){
  const halo=new THREE.Mesh(new THREE.RingGeometry(1.02,1.1,32),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.18,depthWrite:false,side:THREE.DoubleSide}));halo.rotation.x=-Math.PI/2;halo.position.y=.025;g.add(halo);
  g.userData.halo=halo;world.add(g);interactables.push(g);return g
 }
+const tideMill=makeMill(THREE,world)
+interactables.push(tideMill.root)
+let wheelFed=false
 const outerLandmarks=[
+ tideMill.root,
  outerLandmark(-30,18,'wetland','西侧潮痕 · 水能让它苏醒','#63c9ff'),
  outerLandmark(43,-18,'windcut','东北风蚀台 · 风会回应回声','#b5f4df'),
  outerLandmark(-31,39,'stoneway','西南残柱 · 岩能移开封石','#c5a477'),
@@ -700,7 +705,7 @@ $('survey').onclick=()=>{
 }
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.19 · 鸣雷洄湾</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.20 · 回潮与天引</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -954,7 +959,10 @@ function rescuedMoon(route=records.moonRoute||records.routes.slice().reverse().f
  // The way the rare partner is rescued becomes its first battle tendency.
  // This keeps the final choice meaningful after the cutscene and gives
  // continuous runs a different reason to replay the approach.
- if(route.startsWith('守林之约')){
+ if(route.startsWith('回潮')){
+  moon.bond=4;moon.bondMethod='回潮';moon.bondStory='记得水车的声音吗？它至今还会跟着那个节拍摇耳朵。'
+  moon.recruitTrait='潮音倾向 · 技能射程 +1';moon.bonuses={...(moon.bonuses||{}),range:1}
+ }else if(route.startsWith('守林之约')){
   moon.bond=5;moon.bondMethod='和平守林';moon.bondStory='它记住了你愿意先保护这片森林。';
   moon.recruitTrait='和鸣倾向 · 支援效果 +6';moon.bonuses={...(moon.bonuses||{}),supportPower:6}
  }else if(route.startsWith('双印共鸣')){
@@ -978,13 +986,14 @@ function rescuedMoon(route=records.moonRoute||records.routes.slice().reverse().f
  }
  return moon
 }
-function rescue(route){
+function rescue(route,witness){
  moon.visible=false
  records.moonRoute=route
  const partner=rescuedMoon(route)
  if(state.creatures.length===3){
-  // Keep the partner just befriended at the spring in the trial suggestion.
-  const [removed]=state.creatures.splice(state.creatures[2].springBond?1:2,1)
+  // Keep the witness in the trial party, then favor the spring rescue.
+  const keepLast=state.creatures[2]===witness||(state.creatures[2].springBond&&state.creatures[1]!==witness)
+  const [removed]=state.creatures.splice(keepLast?1:2,1)
   state.reserve[removed.id]=removed
  }
  state.creatures.push(partner);state.activeId=partner.id;record('seen',partner.id);refreshFollowerActors()
@@ -1134,7 +1143,35 @@ function useFieldOption(option,target){
  }
  return true
 }
+function visitMill(){
+ const f=state.elementTerrain,actor=tideMill.root
+ const fed=millFed(f),wind=fieldOptions(['风'])[0],water=fieldOptions(['水'])[0]
+ const ready=fed||wind
+ const note=fed?'水声沿着石渠，一路流向沉眠水庭。':'上游的池塘和轮下的水槽之间，露出一截干燥的河床。'
+ const lever=mode=>button(mode,(fed?'':wind.c.name+'鼓风 · ')+(mode==='ebb'?'退水，露出西滩':'放水，漫过哨岗'),mode==='flood'?'gold':'')
+ dialog('月井支流','回潮水车','<p>'+note+'</p>',
+  button('millBack','离开','secondary')+button('millTeam','编队','secondary')+
+  (!fed&&water?button('prime',water.c.name+' · 引水','gold'):'')+
+  (ready?(f.millMode!=='ebb'?lever('ebb'):'')+(f.millMode!=='flood'?lever('flood'):''):''))
+ $('millBack').onclick=close
+ $('millTeam').onclick=()=>manage(visitMill)
+ if($('prime'))$('prime').onclick=()=>{
+  close()
+  if(useFieldOption(water,inlet)&&millFed(f))visitMill()
+  else showToast('水流被挡住了。')
+ }
+ for(const mode of ['ebb','flood'])if($(mode))$(mode).onclick=()=>{
+  if(!fed&&!activateAbility(wind))return
+  if(!turnMill(f,mode,!fed))return
+  close()
+  actor.userData.label='已回应 · 回潮水车'
+  spawnRecruitEffect(actor,'#96faff');syncTerrain();sound(280,730,.56)
+  const msg=mode==='flood'?'水流涌向了守卫的脚下':'水庭西岸露出了石滩'
+  if(!fieldGrowth('mill',30,msg))showToast(msg,true)
+ }
+}
 function useFlagshipLandmark(actor){
+ if(actor===tideMill.root)return visitMill()
  if(actor?.userData?.id==='outer-landmark'){
   const spec={
    wetland:['水','west-wetland','西侧潮痕被溪角的水晶点亮了 · 外圈水路显现'],
@@ -1202,12 +1239,12 @@ function showFinalApproach(){
  function talk(){
  const witnesses=state.creatures.filter(c=>c.bondMethod==='救助'&&bondValue(c)>=4)
  const witness=witnesses.find(c=>c.mark)||witnesses[0]
- const proof=witness?.mark?'<p>守卫望向'+witness.name+'耳边的花。「原来是你把它带出了'+habitats.find(h=>h.id===witness.id).name+'。」</p>':witness?.springBond?'<p>霜角走到你身边。守卫认出了冷泉里失踪的小家伙，慢慢收起了利爪。</p>':
+ const proof=witness?.id==='thunderhart'?'<p>'+witness.name+'垂下枝角。守卫伸手触了触断开的金线。「是你解开了雷缚。」</p>':witness?.mark?'<p>守卫望向'+witness.name+'耳边的花。「原来是你把它带出了'+habitats.find(h=>h.id===witness.id).name+'。」</p>':witness?.springBond?'<p>霜角走到你身边。守卫认出了冷泉里失踪的小家伙，慢慢收起了利爪。</p>':
   witness?`<p>${witness.name}走上前，向守卫讲起你们一起赶走追兵的那天。</p>`:''
  dialog('遗迹守卫','「谁来守住林火？」',`<p>月茸正用月光压制林火。守卫在等你做出选择。</p>${proof}`,button('back','返回','secondary')+button('editTruce','编队')+(witness?button('witness','请'+witness.name+'作证','gold'):'')+button('truce','接手守林','gold'))
  $('back').onclick=showFinalApproach
  $('editTruce').onclick=()=>manage(talk)
- if(witness)$('witness').onclick=()=>rescue('守林之约 · '+witness.name+'作证，和平营救月茸')
+ if(witness)$('witness').onclick=()=>rescue('守林之约 · '+witness.name+'作证，和平营救月茸',witness)
  $('truce').onclick=beginTruce
  }
 }
@@ -1655,6 +1692,17 @@ function finishTacticalBattle(won,bs){
  if(!won){
  if(wave)return trialResult(false)
  if(b.kind==='thunderbend')return meetStag()
+ if(b.kind==='final'){
+  for(const a of sentries)a.visible=true
+  if(b.retreat){
+   state.guardCooldown=elapsed+1
+   if(guardedAt(state.elementTerrain,player.position.x,player.position.z)){
+    const steps=courtPath(state.elementTerrain,player.position,{x:11,z:9},'retreat')
+    if(steps)state.walkOrder={steps,retreat:true}
+   }
+   updateHUD();return
+  }
+ }
  if(b.kind.startsWith('level1-')){
    if(state.currentLevel===1){for(const a of wildActors)a.visible=!a.userData.habitat&&!a.userData.storm;nodes.camp.visible=true}
    return showWildChoice(state.wild)
@@ -1711,7 +1759,8 @@ function processEvents(bs){
  if(e.kind==='reaction'){state.stats.chains+=(e.chainCount||0);state.stats.fire+=(e.fireDamage||0)}
  if(e.kind==='knockback')state.stats.push++
  if(e.kind==='bolt'){
-  bendArt.flash(e.pos,elapsed)
+  state.stats.chains+=e.chainCount||0
+  bendArt.flash({...e.pos,y:heightAt(e.pos.x,e.pos.z)},elapsed)
   surge.play(e.pos,{conduction:e.cells})
   sound(195,39,.44)
  }
@@ -1739,14 +1788,15 @@ function renderBattle(){
  const skill=b.skill
  const name=id=>bs.units.find(v=>v.id===id)?.name
  const bolt=bs.threats.find(t=>t.kind==='storm')
- const threat=bolt?(bolt.blooms===2?'⚡ 双花齐鸣 · 雷缚将解除':'⚡ 落雷 · '+(bolt.hits.map(h=>name(h.id)+' −'+h.damage).join('　')||'已避开')):bs.threats.filter(t=>t.kind==='attack'||t.kind==='escape').map(t=>name(t.enemyId)+(t.kind==='escape'?' → 入水灭火':' → '+name(t.targetId)+' −'+t.damage)).join('　')
+ const threat=bolt?(bolt.blooms===2?'⚡ 双花齐鸣 · 雷缚将解除':(bolt.enemyId?'⚡ 落雷 · ':'⚡ 回合末 · ')+(bolt.hits.map(h=>(h.ally?'⚠ ':'')+name(h.id)+' −'+h.damage).join('　')||(bolt.enemyId?'已避开':'地面锁定'))):bs.threats.filter(t=>t.kind==='attack'||t.kind==='escape').map(t=>name(t.enemyId)+(t.kind==='escape'?' → 入水灭火':' → '+name(t.targetId)+' −'+t.damage)).join('　')
  // Keep the objective diegetic. The seals remain discoverable in the scene,
  // but the HUD should not announce the alternate solution up front.
  const goal=bs.seals.length?'沉眠水庭 · 遗迹营救':b.title
  const cast=i=>{const s=skillFor(u,i),key=s.key||s.id,maxPP=movePP(key);return {...s,maxPP,pp:u.pp?.[key]??maxPP}}
  const plan=b.pos?tacticalBattle.check(skill,b.pos):null
- const preview=plan?.reaction?.blooms===2?plan.reaction.text:plan?.ok&&plan.hits?.length?
-  plan.hits.map(h=>name(h.id)+' −'+h.damage+(h.stun?' · 控制':'')+(h.moved?' · 位移':'')).join('　')+
+ const entering=plan?.path&&bolt&&!bolt.blooms&&bolt.cells.some(p=>p.x===plan.pos.x&&p.z===plan.pos.z)
+ const preview=entering?plan.text+'　⚠ 落点有雷':plan?.reaction?.blooms===2?plan.reaction.text:plan?.ok&&plan.hits?.length?
+  (plan.lock?'回合末 · ':'')+plan.hits.map(h=>(h.ally?'⚠ ':'')+name(h.id)+' −'+h.damage+(h.stun?' · 控制':'')+(h.moved?' · 位移':'')).join('　')+
   (plan.reaction?.conduction?.length?'　⚡ 传导':'')+(plan.reaction?.mist?.length?'　蒸雾':'')+(plan.text.includes('正面减伤')?'　正面减伤':'')+(plan.seals?.length?'　印记共鸣':''):
   plan?.text||(!bs.ap?'行动点已用完':skill?'选择落点':'')
  const status=bs.ap+' / '+bs.maxAP+' AP'
@@ -1764,11 +1814,11 @@ function renderBattle(){
  el.classList.remove('hidden')
  el.innerHTML=`<div class="turn"><b>${goal}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat||getCreatureProfile(u).passiveLabel}</span></div>
  <div class="dock">
- <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd party-slot ${(helping?plan?.target===v:u===v)?'picked':''}" ${!v.hp?'disabled':''}>${portrait(v)}<span><b>${v.name}</b> Lv.${v.level||1}${v.shield?' 🛡'+v.shield:''}<small>${v.hp}/${v.maxHp} HP ${battleStatusText(v)}</small>${hpBar(v,plan?.selfDamage&&v===u?plan.selfDamage:0)}</span></button>`).join('')}</div>
+ <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd party-slot ${(helping?plan?.target===v:u===v)?'picked':''}" ${!v.hp?'disabled':''}>${portrait(v)}<span><b>${v.name}</b> Lv.${v.level||1}${v.shield?' 🛡'+v.shield:''}<small>${v.hp}/${v.maxHp} HP ${battleStatusText(v)}</small>${hpBar(v,plan?.selfDamage&&v===u?plan.selfDamage:plan?.hits?.find(h=>h.ally&&h.id===v.id)?.damage||0)}</span></button>`).join('')}</div>
  ${targetLine}
  <div class="lineup skill-lineup">${[0,1,2,3].map(i=>{
  const s=cast(i),empty=s.pp<=0,pp=s.pp===Infinity?'∞':s.pp+'/'+s.maxPP
- return `<button title="${s.desc}" data-element="${s.element||'none'}" data-move-class="${s.moveClass}" data-skill="${i}" class="cmd skill-cmd ${skill?.key===s.key?'picked':''}" ${empty||bs.ap<s.cost?'disabled':''}><b><em>${s.element||'无'}</em>${s.name}</b><span>${s.cost} AP</span><small>${s.moveClass}　${empty?'PP 耗尽':'PP '+pp}</small></button>`
+ return `<button title="${s.desc}" data-element="${s.element||'none'}" data-move-class="${s.moveClass}" data-skill="${i}" class="cmd skill-cmd ${skill?.key===s.key?'picked':''}" ${empty||bs.ap<s.cost||s.id==='skybolt'&&bs.pendingBolt?'disabled':''}><b><em>${s.element||'无'}</em>${s.name}</b><span>${s.cost} AP</span><small>${s.moveClass}　${empty?'PP 耗尽':'PP '+pp}</small></button>`
  }).join('')}</div>
  ${skill?`<div class="skill-detail">${skillDetail}</div>`:''}
  <div title="${plan?.text||''}" class="forecast ${plan&&!plan.ok?'danger':''}">${helping?'选择接受支援的伙伴 · ':''}${preview}</div>
@@ -1799,7 +1849,7 @@ function renderBattle(){
  if(skill){callCreature(u);tacticalBattle.useSkill(skill,b.pos)}else tacticalBattle.moveTo(b.pos)
  if(tacticalBattle)resetAim()
  if(plan.reaction?.roll&&state.currentLevel===5) court.roll(plan.reaction.roll,heightAt)
- else if(state.currentLevel===5)surge.play(plan.pos,plan.reaction)
+ else if(state.currentLevel===5&&!plan.lock)surge.play(plan.pos,plan.reaction)
  }
  $('move').onclick=resetAim
  $('endTurn').onclick=()=>{tacticalBattle.endTurn();if(tacticalBattle)resetAim()}
@@ -1810,7 +1860,7 @@ function selectUnit(id){if(tacticalBattle.select(id))resetAim()}
 function resetAim(){state.battle.skill=null;state.battle.pos=null;tacticalBattle.preview();renderBattle()}
 function aim(pos,unit){
  const b=state.battle;if(!b||paused())return
- if(unit?.team==='player'&&!['heal','shield','tideguard','stoneguard','moonheal'].includes(b.skill?.id))return selectUnit(unit.id)
+ if(unit?.team==='player'&&b.skill?.id!=='skybolt'&&!['heal','shield','tideguard','stoneguard','moonheal'].includes(b.skill?.id))return selectUnit(unit.id)
  if(unit?.team==='enemy'){
   b.targetId=unit.id
   if(b.skill)b.pos=locate(unit)
@@ -1895,6 +1945,7 @@ function syncTerrain(){
  if(state.currentLevel===5){
   for(const [,m] of terrainActors)m.removeFromParent()
   terrainActors.clear()
+  wheelFed=millFed(f)
   reconcileCourt(f,state.levelPaths)
   rootGateActor.visible=f.get(12,4)==='vine'
   boulderActor.visible=f.get(8,4)==='rock'
@@ -2135,7 +2186,7 @@ function interact(a=near()){
  else if(state.truce&&a.userData.id==='fireSite')quench(a)
  else if(state.truce&&a===nodes.ruin){
   if(fireSites.some(v=>v.visible))return showFinalApproach()
-  rescue('守林之约 · 扑灭火种，和平营救月茸')
+  rescue(state.elementTerrain.millMode==='flood'&&hearths.every(p=>state.elementTerrain.get(p.x,p.z)==='water')?'回潮 · 引水守林，和平营救月茸':'守林之约 · 扑灭火种，和平营救月茸')
  }
  else if(state.currentLevel===5&&(a===rootGateActor||a===runeDialActor||a===boulderActor||a===overlookActor||a.userData.id==='outer-landmark'))useFlagshipLandmark(a)
  else if(state.currentLevel===5&&a===nodes.ruin)showFinalApproach()
@@ -2242,7 +2293,7 @@ function drawLabels(){
  }
  if(bs&&!paused())for(const bolt of bs.threats){
   if(bolt.kind!=='storm')continue
-  const color=bolt.blooms===2?'#62ffdd':'#ff7955'
+  const color=bolt.blooms===2?'#62ffdd':bolt.enemyId||bolt.hits.some(h=>h.ally)?'#ff7955':'#ffdc54'
   svg+=footprint(bolt.cells,project,color,.28+.08*Math.sin(elapsed*5))
   const p=project(bolt.position,.25)
   svg+='<ellipse cx="'+p.x+'" cy="'+p.y+'" rx="23" ry="16" fill="none" stroke="#fff8a3" stroke-width="3"/>'
@@ -2257,10 +2308,11 @@ function drawLabels(){
  }
  if(bs&&b.pos&&!paused()){
  const plan=bs.preview.check
+ if(plan?.lock)svg+=footprint(plan.reaction.cells,project,plan.hits.some(h=>h.ally)?'#ff7955':'#ffdc54',.38)
  svg+=reactionOverlay(plan?.reaction,project)
  const line=(p,q,col)=>{const a=project(p,.2),v=project(q,.2)
  return `<line x1="${a.x}" y1="${a.y}" x2="${v.x}" y2="${v.y}" stroke="${col}" stroke-width="3" stroke-dasharray="6 4"/><circle cx="${v.x}" cy="${v.y}" r="11" fill="none" stroke="${col}" stroke-width="3"/>`}
- for(const tile of plan?.reaction?.cells||[]){
+ if(!plan?.lock)for(const tile of plan?.reaction?.cells||[]){
   const color=palette[tile.value]||'#fff5ba'
   const points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([dx,dz])=>{
     const p=project({x:tile.x+dx*.46,y:heightAt(tile.x,tile.z),z:tile.z+dz*.46},.16)
@@ -2279,7 +2331,7 @@ function drawLabels(){
    svg+=line(from,{x,z},'#ff8070')+footprint([{x,z}],project,'#ff8070',.28)
   }else svg+=line(bs.selected.mesh.position,b.pos,plan?.ok?'#ffea89':'#ff655b')
  }
- for(const hit of plan?.hits||[])if(hit.moved)svg+=line(hit.from,hit,'white');else if(plan.hits.length>1&&!plan.reaction?.conduction?.length)svg+=line(b.pos,hit,'#9df5ff')
+ for(const hit of plan?.hits||[])if(hit.moved)svg+=line(hit.from,hit,'white');else if(!plan.lock&&plan.hits.length>1&&!plan.reaction?.conduction?.length)svg+=line(b.pos,hit,'#9df5ff')
  }
  if(aimSvg._last!==svg){aimSvg.innerHTML=svg;aimSvg._last=svg}
 }
@@ -2475,7 +2527,7 @@ function updateExplore(dt){
   const terrain=state.elementTerrain,x=Math.round(player.position.x),z=Math.round(player.position.z)
   const watched=guardedAt(terrain,x,z,true)
   if(!watched&&terrain.get(x,z)!=='fire')state.lastSafe={x,z}
-  if(terrain.get(x,z)==='ford')state.infiltration='落石为桥'
+  if(terrain.get(x,z)==='ford')state.infiltration=z===4&&terrain.millFords?.has(x)?'回潮 · 西滩潜入':'落石为桥'
   else if(z===4&&x<=7&&terrain.get(x,z)==='ice')state.infiltration='踏冰潜入'
   else if(terrain.mist(x,z)&&watched)state.infiltration='雾中潜行'
   else if(z>=5)state.infiltration=''
@@ -2616,6 +2668,7 @@ function animate(now=performance.now()){
   // the old core rectangle. The bounds intentionally leave a small rim so
   // the outer silhouettes remain a destination rather than a hard wall.
   if(state.currentLevel===5&&!paused()&&!state.battle&&!fieldCast)updateNests(dt)
+  if(tideMill.root.visible)tideMill.update(dt,elapsed,player.position.distanceTo(tideMill.root.position)<88,state.elementTerrain.millMode,wheelFed)
   const inBend=state.currentLevel===5&&player.position.distanceTo(stag.position)<105
   const anchor=stag.visible?stag.position:tacticalBattle?.state.units.find(u=>u.storm)?.mesh.position
   bendArt.update(elapsed,inBend,anchor,state.elementTerrain.bend?.freed)

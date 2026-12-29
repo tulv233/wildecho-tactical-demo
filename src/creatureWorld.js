@@ -30,7 +30,7 @@ const traits = {
   frosthorn: ['#e1fbff','踏霜','在冰面上移动距离 +2 格','calm','它在河边轻轻跺脚，冰面上留下浅浅的蹄印。','它能把河面冻结成可通行的冰桥。'],
   mossback: ['#d8e5ae','苔壳','每次受到的伤害 -4','steady','你靠近时，它把背壳转向你，壳上的小花晃了晃。','它可以移开岩石并制造掩体。'],
   galeowl: ['#e6fff6','借风','移动距离 +1 格','playful','它乘着上升气流，轻松追上飞奔的伙伴。','它能跨越沟壑并把敌人推入危险区域。'],
-  thunderhart: ['#ffdf83','踏电','冲刺落在水面时护盾补至 20 点','calm','两道金线从枝角垂到河岸。','雷网能触及水边的敌人。'],
+  thunderhart: ['#ffdf83','踏电','冲刺落在水面时护盾补至 20 点','calm','两道金线从枝角垂到河岸。','落雷前，记得先离开水面。'],
   moonhare: ['#f2d9ff','月听','感知隐藏通道','dreamy','月茸竖起长耳，静静听着遗迹深处的回声。','它能感知遗迹里的隐藏通道。']
 };
 export const CREATURE_PROFILES = Object.fromEntries(EVOLUTION_RULES.map(rule => {

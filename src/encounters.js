@@ -15,7 +15,7 @@ const waves=[
 export const waveCount=waves.length
 export function movePP(id){
  if(id?.startsWith('echo-'))return 3
- const table={cast:10,blast:6,bridge:8,emberburst:5,frostfield:5,voltmark:6,gustpull:7,quake:5,dash:8,shield:6,heal:6,tideguard:6,stoneguard:6,moonheal:5,basic:Infinity,emberstream:6,springecho:6,stormnet:5,iceburst:5,faultring:5,updraft:6,starfall:5}
+ const table={cast:10,blast:6,skybolt:4,bridge:8,emberburst:5,frostfield:5,voltmark:6,gustpull:7,quake:5,dash:8,shield:6,heal:6,tideguard:6,stoneguard:6,moonheal:5,basic:Infinity,emberstream:6,springecho:6,stormnet:5,iceburst:5,faultring:5,updraft:6,starfall:5}
  return table[id] ?? 8
 }
 
@@ -66,9 +66,9 @@ export function skillFor(c,index){
     (id==='basic'||['quake','gustpull'].includes(id))?'物理':'特殊',
   accuracy:100,
   priority:id==='dash'?1:0,
-  status:({cast:'元素状态',blast:'麻痹',bridge:'冻结地面',emberburst:'灼烧',frostfield:'冻结',voltmark:'导电标记',gustpull:'牵引',quake:'压制',dash:'抢位',shield:'护盾',heal:'恢复',tideguard:'护盾',stoneguard:'护盾',moonheal:'恢复'}[id]||''),
-  usage:id==='basic'?'可重复':'有限 PP · AP 足够可连续使用',
-  environment:({cast:'改变地面元素',blast:'沿积水传导',bridge:'冻结水面开路',emberburst:'扩大燃烧区',frostfield:'冻结范围区域',voltmark:'标记雷击目标',gustpull:'改变单位位置',quake:'制造岩系压制',dash:'跨越障碍'}[id]||''),
+  status:({cast:'元素状态',skybolt:'延时落雷',blast:'麻痹',bridge:'冻结地面',emberburst:'灼烧',frostfield:'冻结',voltmark:'导电标记',gustpull:'牵引',quake:'压制',dash:'抢位',shield:'护盾',heal:'恢复',tideguard:'护盾',stoneguard:'护盾',moonheal:'恢复'}[id]||''),
+  usage:id==='skybolt'?'每回合一次':id==='basic'?'可重复':'有限 PP · AP 足够可连续使用',
+  environment:({cast:'改变地面元素',skybolt:'落雷时沿水路传导',blast:'沿积水传导',bridge:'冻结水面开路',emberburst:'扩大燃烧区',frostfield:'冻结范围区域',voltmark:'标记雷击目标',gustpull:'改变单位位置',quake:'制造岩系压制',dash:'跨越障碍'}[id]||''),
   maxPP:movePP(key)
  })
  const raw=c.skills?.[index]
@@ -96,7 +96,7 @@ export function skillFor(c,index){
  const id=rawId || creatureCatalog[c.id]?.skills.find(s=>s[0]===name)?.[4] || (index===2?'basic':index===0?'cast':({'水':'heal','火':'shield','雷':'blast','冰':'bridge','风':'dash','岩':'quake','稀有':'shield'})[c.type])
  const isBasic=id==='basic'
  const baseRange=isBasic?1:(role==='support'||effect==='heal'||effect==='shield'?6:8)
- const damage=Math.round(c.atk*(id==='blast'?1.65:id==='cast'?.65:1.3))+(isBasic?(b.basicPower||0):(b.elementPower||0))
+ const damage=Math.round(c.atk*(id==='skybolt'?2.25:id==='blast'?1.65:id==='cast'?.65:1.3))+(isBasic?(b.basicPower||0):(b.elementPower||0))
  return {id,name,icon,desc,element:isBasic?null:c.type,role,effect,
   key:id,
   cost:Math.max(1,baseCost+(b.skillCost||0)),

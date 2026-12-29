@@ -490,12 +490,12 @@ export function createTacticalBattle({
     s.id ||= s.element?'cast':'basic';
     s.key ||= s.id;
     s.cost=Number(s.cost ?? 1);
-    const elements={cast:u.type,blast:'雷',bridge:'冰',emberburst:'火',frostfield:'冰',voltmark:'雷',gustpull:'风',quake:'岩',dash:null,
+    const elements={cast:u.type,blast:'雷',skybolt:'雷',bridge:'冰',emberburst:'火',frostfield:'冰',voltmark:'雷',gustpull:'风',quake:'岩',dash:null,
       shield:null,heal:null,tideguard:null,stoneguard:null,moonheal:null,basic:null};
     if (s.element == null && Object.hasOwn(elements,s.id)) s.element=elements[s.id];
     if (s.id==='basic') s.element=null;
     s.role ||= support(s) ? 'support' : 'attack';
-    s.range=Number(s.range ?? ({basic:1,dash:6,quake:5,bridge:4,emberburst:7,frostfield:6,gustpull:7,voltmark:7}[s.id] ?? 4));
+    s.range=Number(s.range ?? ({basic:1,skybolt:7,dash:6,quake:5,bridge:4,emberburst:7,frostfield:6,gustpull:7,voltmark:7}[s.id] ?? 4));
     s.damage=Number(s.damage ?? u.atk ?? 20);
     s.maxPP=Number(s.maxPP ?? movePP(s.key));
     s.pp=u.pp[s.key] ?? s.maxPP;
@@ -530,6 +530,9 @@ export function createTacticalBattle({
     const heightReach = height(at(u)) > height(p) ? 1 : 0;
     if (distance(at(u),p)>s.range + heightReach) return '目标超出技能范围';
     if (support(s)) return unitAt(p,'player') ? '' : '请选择存活的伙伴';
+    // Lightning comes from above. A bank, fog or a wall can hide a target
+    // without protecting the ground underneath it.
+    if (s.id==='skybolt') return state.pendingBolt?'天引已锁定落点':'';
     if (s.key!=='updraft' && blocked(at(u),p)) {
       if (field?.blocker?.(at(u),p) || !field?.obscured?.(at(u),p)) return '被掩体遮挡';
       // Gusts can shift a cloud. Other ranged attacks need a clear line,
@@ -684,6 +687,11 @@ export function createTacticalBattle({
     if (reason) return no(reason);
     const target=unitAt(p,support(s)?'player':'enemy');
     const result={ok:true,pos:p,target,targetId:target?.id || null,damage:0,hits:[],reaction:null,cost:s.cost};
+    if (s.id==='skybolt') {
+      const lock={position:p,damage:s.damage};
+      const forecast=forecastBolt(lock);
+      return {...result,lock,hits:forecast.hits,reaction:forecast,text:'回合末落雷 · 锁定地面'};
+    }
     if (support(s)) {
       const heal=['heal','moonheal'].includes(s.id) || s.effect==='heal';
       const base=heal?(s.id==='moonheal'?48:40):(s.id==='stoneguard'?48:(s.id==='tideguard'?38:35));
@@ -776,7 +784,7 @@ export function createTacticalBattle({
     } else {
       const s=normalizeSkill(rawSkill,u);
       result=planSkill(u,s,targetFor(s,pos,u));
-      if (result.ok && !result.path)
+      if (result.ok && !result.path && !result.lock)
         result.seals=state.seals.filter(seal=>matchesSeal(seal,result.pos,s)).map(seal=>({...seal}));
     }
     result.seals??=[];
@@ -805,7 +813,7 @@ export function createTacticalBattle({
       reposition(u,taken);
     }
   }
-  function resolveAction(result) {
+  function resolveAction(result,notify=true) {
     for (const seal of state.seals) {
       if (seal.active || !result.seals.some(next=>next.element===seal.element && !distance(seal,next))) continue;
       seal.active=true;
@@ -817,7 +825,7 @@ export function createTacticalBattle({
       state.sealsWon=true;
       return finish(true);
     }
-    refresh();
+    if(notify)refresh();
   }
   function moveTo(pos) {
     const u=state.selected, result=check(null,pos);
@@ -839,6 +847,12 @@ export function createTacticalBattle({
     if (s.id!=='basic') u.pp[s.key || s.id]=Math.max(0,(u.pp[s.key || s.id] ?? s.maxPP)-1);
     if (s.id!=='basic') u.used.add(s.key || s.id);
     animate(u,'attack');
+    if (result.lock) {
+      state.pendingBolt=result.lock;
+      log(u.name+' · 天引蓄势');
+      resolveAction(result);
+      return true;
+    }
     spellVisual(u,s,p);
     if (s.id==='dash') {
       travel(u,result.path);
@@ -908,13 +922,26 @@ export function createTacticalBattle({
       const chosen=party[(state.round-1)%party.length];
       enemy.lock={round:state.round,position:at(chosen)};
     }
-    const position=enemy.lock.position;
+    return forecastBolt(enemy.lock,enemy);
+  }
+  function forecastBolt({position,damage},enemy) {
     const bolt=strike(field,position,inBounds);
     const hits=living().filter(t=>bolt.cells.some(p=>distance(at(t),p)===0)).map(t=>{
-      const raw=t.team==='enemy'?70:enemy.atk;
-      return {id:t.id,raw,damage:Math.max(0,reduced(t,raw)-t.shield)};
+      const raw=enemy?(t.team==='enemy'?70:enemy.atk):damage;
+      return {id:t.id,...at(t),raw,ally:t.team==='player',damage:Math.max(0,reduced(t,raw)-t.shield)};
     });
-    return {...bolt,hits:bolt.blooms===2?[]:hits,kind:'storm',enemyId:enemy.id,position};
+    return {...bolt,hits:bolt.blooms===2?[]:hits,kind:'storm',enemyId:enemy?.id,position};
+  }
+  function discharge(intent) {
+    const p=intent.position;
+    const bolt=strike(field,p,inBounds,false);
+    const text=bolt.text||'落雷';
+    feedback({kind:'bolt',pos:p,cells:bolt.cells,text,color:colors.雷,
+      chainCount:bolt.conduction.length?intent.hits.filter(h=>!h.ally).length:0});
+    log(text);
+    if(bolt.blooms===2)return;
+    for(const hit of intent.hits)applyHit(state.units.find(u=>u.id===hit.id),hit.raw,'落雷');
+    if(field?.waterCourt)connectDial(field,'雷',p,{conduction:bolt.conduction},false);
   }
   function threat(enemy) {
     if (enemy.storm && !enemy.stunned && living('player').length) return stormIntent(enemy);
@@ -938,6 +965,7 @@ export function createTacticalBattle({
   }
   function updateThreats() {
     state.threats=living('enemy').map(threat);
+    if(state.pendingBolt)state.threats.unshift(forecastBolt(state.pendingBolt));
   }
   // Only water reachable this turn is worth giving up an attack for.
   // Forecast and execution use the same safe route around rocks and units.
@@ -967,12 +995,7 @@ export function createTacticalBattle({
       const p=intent.position;
       face(enemy,p);
       animate(enemy,'attack');
-      const bolt=strike(field,p,inBounds,false);
-      const text=bolt.text||'落雷';
-      feedback({kind:'bolt',pos:p,cells:bolt.cells,text,color:colors.雷});
-      log(text);
-      if(bolt.blooms===2)return;
-      for(const hit of intent.hits)applyHit(state.units.find(u=>u.id===hit.id),hit.raw,'落雷');
+      discharge(intent);
       return;
     }
     if (intent.kind==='escape') {
@@ -1037,6 +1060,20 @@ export function createTacticalBattle({
   function endTurn() {
     if (!state.active || state.turn!=='player') return false;
     state.turn='enemy';
+    if(state.pendingBolt){
+      const {position}=state.pendingBolt;
+      discharge(forecastBolt(state.pendingBolt));
+      state.pendingBolt=null;
+      // Conduction may operate a bridge. The combat seal still needs a
+      // direct strike. Do not give a defeated enemy its scheduled action.
+      const seals=state.seals.filter(seal=>matchesSeal(seal,position,{element:'雷',id:'skybolt'}));
+      const sealsWon=seals.length>0&&seals.length===state.seals.filter(s=>!s.active).length;
+      if(seals.length)resolveAction({seals,sealsWon},false);
+      if(!state.active)return true;
+      if(!living('enemy').length||!living('player').length||levelId==='thunderbend'&&field.bend.freed){
+        refresh();return true;
+      }
+    }
     for (const enemy of living('enemy')) enemyAction(enemy);
     if (levelId==='thunderbend' && field.bend.freed) {finish(true);return true;}
     for (const u of living()) if (burning(at(u))) applyHit(u,fireDamage,'燃烧');
@@ -1087,6 +1124,7 @@ export function createTacticalBattle({
     if (!state.active) return false;
     state.active=false;
     state.result={won,round:state.round,levelId:state.levelId};
+    state.pendingBolt=null;
     state.threats=[];
     state.preview={mode:'move',cells:[],skill:null,check:null};
     feedback({kind:won?'victory':'defeat',text:won?'战斗胜利':'队伍已退出战斗',color:won?'#8ef0be':'#ff6f83'});
@@ -1107,7 +1145,7 @@ export function createTacticalBattle({
     if (config.field) field=config.field;
     if (config.heightAt) heightAt=config.heightAt;
     const ap=Number(config.initialAP??initialAP);
-    Object.assign(state,{active:true,turn:'player',round:1,maxAP:ap,ap,result:null,levelId:config.levelId??levelId,
+    Object.assign(state,{active:true,pendingBolt:null,turn:'player',round:1,maxAP:ap,ap,result:null,levelId:config.levelId??levelId,
       seals:(config.seals??seals).map(seal=>({...seal,active:!!seal.active})),sealsWon:false,
       feedback:null,feedbackHistory:[]});
     allies.forEach((d,i)=>actor(d,'player',preset.party?.[i] || {x:origin.x+i*2-allies.length+1,z:origin.z+2}));

@@ -39,7 +39,7 @@ export const creatureCatalog = {
     ['惊蛰','ϟ',1,'电击目标，沿积水传导','cast'],
     ['逐电','➤',1,'跨越障碍，落在水面时护盾补至 20 点','dash'],
     ['普攻','✧',1,'近距攻击，可重复使用','basic'],
-    ['枝鸣','⚡',2,'引爆场上的积水','blast']],
+    ['天引','⚡',2,'锁定地面，回合末雷击十字与相连水域，敌我皆伤','skybolt',null,null,7]],
     skillPool:[{name:'鸣枝雷网',icon:'⚡',cost:2,range:5,desc:'电流沿水面跃上相邻河岸，麻痹敌人',id:'blast',key:'stormnet'}]},
   moonhare:{id:'moonhare',name:'月茸',type:'稀有',icon:'🌙',color:'#e7b8ff',hp:118,atk:30,explore:'感知隐藏通道',desc:'被遗迹囚禁的稀有生物。',skills:[
     ['月光脉冲','☾',1,'对敌人造成神秘伤害','cast'],

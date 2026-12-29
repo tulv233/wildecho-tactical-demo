@@ -39,7 +39,7 @@ export function createBendScenery(T,world){
   g.setAttribute('position',new T.BufferAttribute(new Float32Array(25*3),3))
   const arc=new T.Line(g,filament);arc.frustumCulled=false;group.add(arc);return arc
  })
- const bolt=new T.Group();bolt.name='willow-bolt';group.add(bolt);bolt.visible=false
+ const bolt=new T.Group();bolt.name='willow-bolt';world.add(bolt);bolt.visible=false
  const rod=new T.CylinderGeometry(1,1,1,7)
  const up=new T.Vector3(0,1,0)
  for(let i=0;i<16;i++){
@@ -54,15 +54,15 @@ export function createBendScenery(T,world){
  flare.rotation.x=-Math.PI/2
  let flashTime=-10
  function flash(p,t){
-  flashTime=t;bolt.position.set(p.x-bend.x,0,p.z-bend.z)
+  flashTime=t;bolt.position.set(p.x,p.y||0,p.z)
  }
  function update(t,show,anchor,free){
   group.visible=show
-  if(!show)return
   const age=t-flashTime
   bolt.visible=age<.53
   bright.opacity=Math.max(0,1-age/.53)
   flare.scale.setScalar(.25+age*3)
+  if(!show)return
   filament.opacity=.63+.24*Math.sin(t*9)
   gold.color.set(free?'#80fff4':'#fff39a')
   flowers.forEach(({gem,ring,root},i)=>{

@@ -30,10 +30,10 @@ export function strike(field,p,inBounds,preview=true){
  const circuit=new Map()
  for(const v of area){
   if(circuit.has(v.x+','+v.z))continue
-  for(const t of field.react('雷',v,v,[],true,{inBounds}).conduction)circuit.set(t.x+','+t.z,t)
+  for(const t of field?.react?.('雷',v,v,[],true,{inBounds})?.conduction||[])circuit.set(t.x+','+t.z,t)
  }
  const result={area,conduction:[...circuit.values()]}
- groundCircuit(field,result,preview)
+ if(field)groundCircuit(field,result,preview)
  result.cells=[...area.filter(v=>!circuit.has(v.x+','+v.z)),...result.conduction]
  return result
 }
