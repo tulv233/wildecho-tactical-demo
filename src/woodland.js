@@ -90,7 +90,12 @@ export function createWoodland(parent,moss){
     if(clearings.some(([cx,cz])=>(cx-X)**2+(cz-Z)**2<81))continue
     const idx=(Math.floor(Z*2+520)*map.width+Math.floor(X*2+660))*4
     if(i<1080&&pixels[idx]>pixels[idx+1]+7)continue
-    const h=(3+rand()**2*13)*(Z>105?1.25:1)*(basinDistance>150?.76:1)
+    // Keep the near forest as a frame instead of a curtain. The wide valley
+    // camera now reaches the outer basin, so the first tree ring needs a
+    // lower silhouette to keep the ranger, companions and landmarks legible.
+    // Farther trees retain their full height and preserve the sense of scale.
+    const nearRing=basinDistance<118?.68+.32*Math.max(0,basinDistance-58)/60:1
+    const h=(3+rand()**2*13)*(Z>105?1.25:1)*(basinDistance>150?.76:1)*nearRing
     const key=Math.floor(X/64)+','+Math.floor(Z/64)
     if(!clusters.has(key))clusters.set(key,[])
     clusters.get(key).push([X,Z,h])
