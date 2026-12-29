@@ -713,7 +713,7 @@ $('survey').onclick=()=>{
 }
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.40 · 循迹而来</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.41 · 破阵冲锋</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -1687,8 +1687,6 @@ function startBattle(kind,flanking=false){
   for(const a of sentries)a.visible=false
  }
  if(kind==='final'){
-  const guard=enemies[0]
-  guard.armor=true
   if(flank){
 
     title='侧翼切入 · 绕开正面重甲'
@@ -1854,12 +1852,26 @@ function processEvents(bs){
 }
 const locate=u=>({x:Math.round(u.mesh.position.x),z:Math.round(u.mesh.position.z)})
 const battleStatusText=u=>{
- const labels={wet:'潮湿',burning:'灼烧',stunned:'麻痹',paralyzed:'麻痹',frozen:'冻结',offBalance:'失衡',exposed:'暴露'};
+ const labels={wet:'潮湿',burning:'灼烧',stunned:'麻痹',paralyzed:'麻痹',frozen:'冻结',offBalance:'失衡',breached:'破甲',exposed:'暴露'};
  const seen=new Set();
  return Object.entries(u?.statuses||{}).filter(([id,v])=>v?.turns&&!(id==='paralyzed'&&u.statuses?.stunned?.turns)&&!(id==='stunned'&&u.statuses?.frozen?.turns)).map(([id,v])=>{if(seen.has(id))return '';seen.add(id);return (labels[id]||id)+(v.turns>1?v.turns:'')}).filter(Boolean).join(' · ');
 }
 // Ground casts must still reach cells hidden behind an enemy label or model.
 const groundAim=s=>s&&(s.id==='dash'||s.id==='bridge'||(s.element==='岩'&&s.id==='cast'))
+function chargePreview(bs,plan){
+ return plan?.chargeLine!==undefined?plan.chargeLine:bs.threats.find(t=>t.kind==='charge')
+}
+function chargeCue(line,name){
+ if(line===undefined)return ''
+ if(!line)return '冲锋中断'
+ const loss=line.selfDamage?' · 守卫 −'+line.selfDamage:''
+ const prefix=line.slide?'滑冲':'冲锋'
+ if(line.outcome==='hit')return (line.friendly?'误撞':prefix)+' → '+name(line.targetId)+(line.damage?' −'+line.damage:' 格挡')+loss
+ if(line.outcome==='fall')return '冲锋坠崖'
+ if(line.lethal)return '撞墙 · 守卫倒下'
+ if(line.outcome==='burn')return '冲锋 · 烈焰击倒'
+ return (line.outcome==='crash'?'撞墙':prefix+'扑空')+loss+' · 破甲'
+}
 function renderBattle(){
  if(!tacticalBattle)return
  const bs=tacticalBattle.state,b=state.battle,el=$('battle'),u=bs.selected
@@ -1893,7 +1905,7 @@ function renderBattle(){
  // hid high-ground, cover and matchup information exactly when the player was
  // deciding whether a position was worth spending AP on.
  const tacticalHints=[...new Set(String(plan?.text||'').replace(plan?.reaction?.text||'','').split(' · ').filter(part=>
-  /高地|低地|掩护|效果拔群|效果减弱|正面减伤|侧后破甲|孤立|失衡|暴露|火区|断崖坠落|传导/.test(part)
+  /高地|低地|掩护|效果拔群|效果减弱|正面减伤|正甲失效|侧后破甲|孤立|失衡|暴露|火区|断崖坠落|传导/.test(part)
  ))]
  const impact=plan?.reaction?.impact
  if(plan?.reaction?.slide)tacticalHints.push('冰滑 +'+plan.reaction.slide+' 格')
@@ -1918,7 +1930,7 @@ function renderBattle(){
   return `<button data-target="${v.id}" class="cmd target-cmd ${plan?.targetId===v.id?'picked':''}"><b>${v.name}</b> <span>${v.hp}${hit?.damage?' → '+Math.max(0,v.hp-hit.damage):''} HP</span>${hpBar(v,hit?.damage)}</button>`
  }).join('')}</div>`
  el.classList.remove('hidden')
- const combatCue=[threat,elevationCue].filter(Boolean).join('　')||getCreatureProfile(u).passiveLabel
+ const combatCue=[chargeCue(chargePreview(bs,plan),name),threat,elevationCue].filter(Boolean).join('　')||getCreatureProfile(u).passiveLabel
  el.innerHTML=`<div class="turn"><b>${goal}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${combatCue}</span></div>
  <div class="dock">
  <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd party-slot ${(helping?plan?.target===v:u===v)?'picked':''}" ${!v.hp?'disabled':''}>${portrait(v)}<span><b>${v.name}</b> Lv.${v.level||1}${v.shield?' 🛡'+v.shield:''}<small>${v.hp}/${v.maxHp} HP ${battleStatusText(v)}</small>${hpBar(v,plan?.selfDamage&&v===u?plan.selfDamage:plan?.hits?.find(h=>h.ally&&h.id===v.id)?.damage||0)}</span></button>`).join('')}</div>
@@ -2464,6 +2476,20 @@ function drawLabels(){
   if(rangeShape?.cells!==range.cells||key!==rangeShape.key)
    rangeShape={cells:range.cells,key,svg:footprint(range.cells,project,color,aimPos?.035:.085)+footprint(range.cells.filter(p=>p.track),project,'#ffda62',.36)}
   svg+=rangeShape.svg
+ }
+ const rush=bs&&!paused()&&chargePreview(bs,plan)
+ if(rush?.cells.length){
+  const danger=rush.outcome==='hit'&&!rush.friendly
+  const tint=danger?'#ff5246':'#ffc446'
+  svg+=footprint(rush.cells,project,tint,.33)
+  let prev=project(rush.from,.22)
+  for(const cell of rush.cells){
+   const next=project(cell,.22),dx=next.x-prev.x,dy=next.y-prev.y
+   const t=.44+.4*((elapsed*1.75)%1)
+   const scale=Math.min(1,Math.hypot(dx,dy)/25)
+   svg+='<g transform="translate('+(prev.x+t*dx)+' '+(prev.y+t*dy)+') rotate('+Math.atan2(dy,dx)*180/Math.PI+') scale('+scale+')" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M-3 -7L3 0L-3 7" stroke="#531e19" stroke-width="6"/><path d="M-3 -7L3 0L-3 7" stroke="'+(danger?'#ffae92':'#ffe682')+'" stroke-width="3"/></g>'
+   prev=next
+  }
  }
  if(plan){
  if(plan?.lock)svg+=footprint(plan.reaction.cells,project,plan.hits.some(h=>h.ally)?'#ff7955':'#ffdc54',.38)

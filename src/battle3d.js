@@ -1,3 +1,4 @@
+import {createField} from './elements.js';
 import {tracks,matchesTrack} from './wildTracks.js';
 import {bend,strike} from './thunderBend.js';
 import {connectDial,captive} from './courtRules.js';
@@ -103,7 +104,7 @@ export function createTacticalBattle({
     }
   }
   function statusWords(u) {
-    const labels = { wet:'潮湿', burning:'灼烧', stunned:'麻痹', paralyzed:'麻痹', frozen:'冻结', offBalance:'失衡', exposed:'暴露' };
+    const labels = { wet:'潮湿', burning:'灼烧', stunned:'麻痹', paralyzed:'麻痹', frozen:'冻结', offBalance:'失衡', breached:'破甲', exposed:'暴露' };
     const words=[], seen=new Set();
     for (const [id, value] of Object.entries(u?.statuses || {})) {
       if (!value?.turns || seen.has(id)) continue;
@@ -433,6 +434,31 @@ export function createTacticalBattle({
       u.anim+=dt;
       updateCreatureAvatar(u.avatar,now,dt);
       updateTravel(u,dt);
+      if (u.charge) {
+        const {parts,coat}=u.avatar.userData;
+        const exposed=hasStatus(u,'breached');
+        // A point-blank ram has no travel cells. Follow through with the
+        // upper body only, never displacing the collision root or its ring.
+        if (u.ramTime!=null) {
+          const t=u.ramTime+=dt;
+          if (t>=.32) delete u.ramTime;
+          else if (t>0) {
+            const drive=t<.1?t/.1:Math.pow(1-(t-.1)/.22,2);
+            parts.model.position.z=drive*.45;
+            parts.model.rotation.x+=drive*.18;
+            coat.charge.value+=drive;
+          }
+        }
+        const ready=(u.heading && !u.stunned) || u.ramTime<.1;
+        if (u.frontMarker) u.frontMarker.visible=!exposed;
+        const tilt=exposed?-1.12:ready?.39:0;
+        u.crownTilt=(u.crownTilt||0)+(tilt-(u.crownTilt||0))*(1-Math.exp(-10*dt));
+        parts.head.userData.crescents?.forEach((horn,i)=>{
+          horn.rotation.z=(i?1:-1)*u.crownTilt;
+        });
+        parts.head.rotation.x+=ready?.29:exposed?.42:0;
+        if (ready) coat.charge.value+=.55+.4*Math.sin(now*7);
+      }
       const ring=u.avatar?.userData?.ring;
       if (ring?.material?.color && u.avatar.userData.state!=='hit') {
         const statusColor=u.stunned ? '#b8f1ff' : hasStatus(u,'frozen') ? '#9be7ff' : hasStatus(u,'burning') ? '#ff8b55' : u.shield>0 ? '#9be7ff' : (u.team==='enemy' ? '#ff4255' : colors[u.type] || '#8ef0be');
@@ -628,7 +654,8 @@ export function createTacticalBattle({
     if (affinity && t.weak===affinity) { damage*=2; notes.push('效果拔群 ×2'); }
     else if (affinity && t.resist===affinity) { damage*=.5; notes.push('效果减弱 ×0.5'); }
     if (t.armor===true) {
-      if (frontFacing(t,u)) { damage*=.2; notes.push('正面减伤 80% · 移至侧后破甲'); }
+      if (hasStatus(t,'breached')) notes.push('正甲失效');
+      else if (frontFacing(t,u)) { damage*=.2; notes.push('正面减伤 80% · 移至侧后破甲'); }
       else notes.push('侧后破甲');
     }
     if (hasStatus(t,'offBalance')) { damage*=1.15; notes.push('失衡 +15%'); }
@@ -827,6 +854,10 @@ export function createTacticalBattle({
       const names=result.seals.map(seal=>seal.element+'印').join('、');
       result.text='点亮'+names+(result.sealsWon?' · 全部点亮，即刻获胜':'')+' · '+result.text;
     }
+    if (result.ok) {
+      const charger=living('enemy').find(t=>t.heading&&!t.stunned);
+      if (charger) result.chargeLine=traceCharge(charger,result);
+    }
     const {target,...summary}=result;
     showCircuit(result.reaction?.conduction);
     state.preview.check=summary;
@@ -940,6 +971,10 @@ export function createTacticalBattle({
             x:hit.from.x+dx*(i+1)/steps,z:hit.from.z+dz*(i+1)/steps
           })));
         }
+        if (hit.moved && t.heading) {
+          const pos=at(t);
+          face(t,{x:pos.x+t.heading.x,z:pos.z+t.heading.z});
+        }
         if (hit.fall) {
           applyHit(t,t.hp,'坠入断崖',0,true);
           log(t.name+' 被风推下断崖');
@@ -990,7 +1025,172 @@ export function createTacticalBattle({
     for(const hit of intent.hits)applyHit(state.units.find(u=>u.id===hit.id),hit.raw,'落雷');
     if(field?.waterCourt)connectDial(field,'雷',p,{conduction:bolt.conduction},false);
   }
+  // Lock a direction once, before the player acts. A pushed attacker keeps its
+  // heading. The actual lane is traced again after each change on the board.
+  function lockCharge(enemy) {
+    if (!enemy.charge || enemy.chargeRound===state.round) return;
+    enemy.chargeRound=state.round;
+    enemy.heading=null;
+    if (state.round%2===0 || enemy.stunned) return;
+    const from=at(enemy);
+    const target=living('player').map(at).filter(p=>
+      (p.x===from.x || p.z===from.z) && distance(from,p)<=enemy.charge &&
+      !blocked(from,p)).sort((a,b)=>distance(from,a)-distance(from,b))[0];
+    if (target) {
+      enemy.heading={x:Math.sign(target.x-from.x),z:Math.sign(target.z-from.z)};
+      face(enemy,target);
+    }
+  }
+
+  // Evaluate the same charge for the committed turn and the hovered action.
+  // Local snapshots let a shield, a KO, a push or a new wall change the
+  // outcome without rolling back live units or advancing any terrain timers.
+  function traceCharge(enemy,plan) {
+    const delta=new Map((plan?.reaction?.cells||[]).map(p=>[key(p),p.value]));
+    if (plan?.extinguish) delta.set(key(plan.pos),field.fireUnderlay.get(key(plan.pos))||'');
+    const floor=p=>delta.get(key(p))??terrainAt(p.x,p.z);
+    // A delayed bolt resolves first. Only rebuild its circuit for a cast
+    // that actually changes the ground, on a disposable view of the floor.
+    const bolt=plan?.lock||state.pendingBolt;
+    let blast;
+    if (bolt) {
+      const pending=state.seals.filter(seal=>!seal.active && !plan?.seals.some(s=>!distance(s,seal)));
+      if (pending.length===1 && matchesSeal(pending[0],bolt.position,{element:'雷',id:'skybolt'})) return null;
+      const board=delta.size?createField():field;
+      if (delta.size) {
+        for (let x=bounds.minX;x<=bounds.maxX;x++)
+          for (let z=bounds.minZ;z<=bounds.maxZ;z++) board.set(x,z,floor({x,z}));
+      }
+      blast=strike(board,bolt.position,inBounds);
+    }
+    const units=living().map(u=>{
+      const hit=!plan?.lock && plan?.hits.find(h=>h.id===u.id);
+      const move=u===state.selected && plan?.path;
+      const benefit=plan?.benefits?.find(b=>b.id===u.id)?.amount||0;
+      let hp=u.hp-(move?plan.selfDamage:hit?.damage||0)+(plan?.heal?benefit:0);
+      const fire=move?plan.path.filter(burning).length*reduced(u,fireDamage):0;
+      let shield=Math.max(0,u.shield-fire-(hit?.raw?reduced(u,hit.raw):0))+
+        (plan?.heal?0:benefit)+(move?plan.charge||0:0);
+      const pos=move?plan.pos:hit?.moved?cell(hit):at(u);
+      if (blast?.cells.some(p=>!distance(pos,p))) {
+        const shock=reduced(u,bolt.damage);
+        hp-=Math.max(0,shock-shield);
+        shield=Math.max(0,shield-shock);
+      }
+      return {u,hp,shield,pos,stun:hit?.stun};
+    }).filter(v=>v.hp>0);
+    const self=units.find(v=>v.u===enemy);
+    if (!self || self.stun || plan?.sealsWon || !units.some(v=>v.u.team==='player')) return null;
+    const from=self.pos,dir=enemy.heading;
+    const path=[],cells=[];
+    const line={kind:'charge',enemyId:enemy.id,from,path,cells,damage:0,selfDamage:0,
+      outcome:'miss',slide:0};
+    const hurt=raw=>{
+      const incoming=reduced(enemy,raw);
+      const damage=Math.max(0,incoming-self.shield);
+      self.shield=Math.max(0,self.shield-incoming);
+      self.hp-=damage;
+      line.selfDamage+=damage;
+    };
+    for (let i=1;i<=enemy.charge+1;i++) {
+      if (i>enemy.charge && floor(path.at(-1))!=='ice') break;
+      const p={x:from.x+dir.x*i,z:from.z+dir.z*i};
+      if (!inBounds(p.x,p.z) || levelId==='final'&&!distance(p,captive) ||
+          field?.stray&&!distance(p,field.stray)) break;
+      const tile=floor(p);
+      if (tile==='river') break;
+      if (i>enemy.charge) line.slide++;
+      cells.push(p);
+      const victim=units.find(v=>!distance(p,v.pos));
+      if (victim) {
+        const raw=enemy.atk*2;
+        const incoming=reduced(victim.u,raw);
+        const guarded=victim.u.team==='player' && units.some(v=>v.u.team==='player' &&
+          v.u.bondMethod==='救助' && distance(p,v.pos)===1)?Math.min(incoming,8):0;
+        const damage=Math.max(0,incoming-guarded-victim.shield);
+        Object.assign(line,{outcome:'hit',targetId:victim.u.id,raw,guarded,damage,
+          friendly:victim.u.team==='enemy'});
+        break;
+      }
+      if (tile==='gap') {
+        line.outcome='fall';
+        line.selfDamage+=self.hp;
+        break;
+      }
+      if (['rock','block','vine'].includes(tile)) {
+        line.outcome='crash';
+        line.recoil=enemy.atk*2;
+        hurt(line.recoil);
+        line.lethal=self.hp<=0;
+        break;
+      }
+      path.push(p);
+      if (tile==='fire') hurt(fireDamage);
+      if (self.hp<=0) {line.outcome='burn';break;}
+    }
+    line.position=cells.at(-1)||from;
+    return line;
+  }
+
+  function chargeVisual({path,position,outcome}) {
+    function atStep(step,draw) {
+      const first=pulses.length;
+      draw();
+      for (const m of pulses.slice(first)) {
+        m.userData.life=-step/12;
+        m.visible=!step;
+      }
+    }
+    path.forEach((p,i)=>atStep(i+1,()=>{
+      const tile=terrainAt(p.x,p.z);
+      const water=wet(tile);
+      const color=water?'#affbff':tile==='fire'?'#ff773a':'#ffda8c';
+      terrainPulse(p,color,.55);
+      spellBurst(p,{element:water?'水':tile==='fire'?'火':'岩'},color,.38);
+    }));
+    const collision=outcome==='crash'||outcome==='hit';
+    atStep(path.length+(collision?1:0),()=>{
+      const crash=outcome==='crash';
+      spellBurst(position,{element:crash?'岩':'风'},crash?'#ffbd54':'#ff7857',1.35);
+      terrainPulse(position,'#fff6bf',1.32);
+    });
+  }
+  function resolveCharge(enemy,line) {
+    const {path,position:p,outcome}=line;
+    face(enemy,p);
+    if (path.length) travel(enemy,path);
+    else {
+      // If the player ended the turn during a push, finish that motion
+      // before playing a stationary impact at the new origin.
+      enemy.movePath=[];
+      enemy.avatar.position.set(0,0,0);
+      animate(enemy,'idle');
+    }
+    if (outcome==='crash'||outcome==='hit') enemy.ramTime=-path.length/12;
+    if (enemy.hp>0) {
+      if (outcome==='hit') {
+        const victim=state.units.find(t=>t.id===line.targetId);
+        applyHit(victim,line.raw,line.friendly?'冲锋误撞':'破阵冲锋',line.guarded);
+      } else if (outcome==='fall') {
+        applyHit(enemy,enemy.hp,'冲锋坠崖',0,true);
+      } else {
+        if (outcome==='crash') {
+          field?.wearCover?.(p.x,p.z);
+          applyHit(enemy,line.recoil,'撞墙');
+        }
+        if (enemy.hp>0) {
+          // One tick elapses at the end of this enemy phase.
+          setStatus(enemy,'breached',2);
+          log(enemy.name+(outcome==='crash'?' 撞墙':' 扑空')+' · 下回合正甲失效');
+        }
+      }
+    }
+    feedback({kind:'charge',unitId:enemy.id,from:line.from,pos:p,outcome,
+      color:line.friendly?'#ffc556':'#ff7452',text:'破阵冲锋'});
+    chargeVisual(line);
+  }
   function threat(enemy) {
+    if (enemy.heading && !enemy.stunned) return traceCharge(enemy);
     if (enemy.storm && !enemy.stunned && living('player').length) return stormIntent(enemy);
     const a=at(enemy), baseRange=Number(enemy.range||1);
     const targets=living('player').sort((t,v)=>distance(a,at(t))-distance(a,at(v)));
@@ -1011,7 +1211,8 @@ export function createTacticalBattle({
     return {...info,kind,raw,damage,guarded,blocked:obstructed,distance:d,position:b};
   }
   function updateThreats() {
-    state.threats=living('enemy').map(threat);
+    living('enemy').forEach(lockCharge);
+    state.threats=living('enemy').map(threat).filter(Boolean);
     if(state.pendingBolt)state.threats.unshift(forecastBolt(state.pendingBolt));
   }
   // Only water reachable this turn is worth giving up an attack for.
@@ -1038,6 +1239,7 @@ export function createTacticalBattle({
     }
     enemy.immune=false;
     const intent=threat(enemy);
+    if (intent.kind==='charge') return resolveCharge(enemy,intent);
     if (intent.kind==='storm') {
       const p=intent.position;
       face(enemy,p);
@@ -1121,7 +1323,7 @@ export function createTacticalBattle({
         refresh();return true;
       }
     }
-    for (const enemy of living('enemy')) enemyAction(enemy);
+    for (const enemy of living('enemy')) if (enemy.hp>0 && living('player').length) enemyAction(enemy);
     if (levelId==='thunderbend' && field.bend.freed) {finish(true);return true;}
     for (const u of living()) if (burning(at(u))) applyHit(u,fireDamage,'燃烧');
     shareFood();

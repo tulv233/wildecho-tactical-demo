@@ -49,6 +49,7 @@ export function encounter(kind,catalog,hidden=false){
   name:survival&&wave===5&&n===0?'森林领主':catalog[i].name,
   weak:['雷','火','水','雷','冰','岩','火'][i],resist:survival ? undefined : resist[i],armor:i===3,
   range:[2,1,4,1,5,4,1][i],atk:catalog[i].atk+(survival?(wave-1)*3:0)}))
+ if(kind==='final')Object.assign(enemies[0],{charge:4,armor:true})
  if(kind==='thunderbend'){
   const c=creatureCatalog.thunderhart
   Object.assign(enemies[0],{wildSpecies:c,storm:true,name:c.name,icon:c.icon,color:c.color,weak:'岩',resist:'雷',atk:48})

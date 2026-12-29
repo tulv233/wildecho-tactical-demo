@@ -313,7 +313,7 @@ export function shapeSentry(T,creature,model,head,legs,eyes){
   const warden=creature.armor||creature.name==='遗迹守卫'
   const ranged=!warden&&creature.range>1
   const seam=warden?'#ff9e54':ranged?'#ff9291':'#bd7bb3'
-  const plate=warden?'#3e2144':ranged?'#482d62':'#372750'
+  const plate=warden?'#20314c':ranged?'#482d62':'#372750'
   const b=carve(T,model,'荆甲',enamel),h=carve(T,head,'角冠',enamel)
   const width=warden?.65:.542
   b.loft([[.304,.045,.069,ink],[.393,.348,.545,ink],[.577,width,.73,'#382346'],[.926,.431,.608,plate,-.071],[1.027,.219,.476,ink,-.122]])
@@ -355,8 +355,23 @@ export function shapeSentry(T,creature,model,head,legs,eyes){
     const tine=[[s*.23,.098,-.026,.156],[s*.31,.322,-.146,.116],[s*.402,ranged?.771:.519,-.337,.061],
       [s*.448,ranged?.926:.597,-.571,.003]]
     if(chipped)tine.splice(2,2,[s*.351,.363,-.209,.093],[s*.367,.357,-.23,.001])
-    h.strand(tine,(u,v)=>chipped&&v>.67?'#ffdfa5':plate,7,9)
-    h.strand(tine.map(([x,y,z,r])=>[x,y,z+r,r*.18]),seam,5,9)
+    if(creature.charge){
+      // Two hinged crescents close over the brow for a ram and splay
+      // outward on a breach. Keep their pivots on the moving skull.
+      const hinge=joint(T,head,s*.246,.15,-.041)
+      ;(head.userData.crescents??=[]).push(hinge)
+      const horn=carve(T,hinge,'日轮角甲',enamel)
+      const curve=[[0,0,0,.16],[s*.24,.21,-.18,.205],[s*.57,.33,-.17,.153],
+        [s*.755,.48,.056,.124],[s*.7,.648,.29,.087],[s*.448,.75,.461,.004]]
+      horn.strand(curve,(u,v)=>v<.17?plate:v<.28?'#914a22':v<.31?'#fff0ab':
+        v<.55?'#d68831':v<.6?'#914a22':v<.78?'#ffcf6f':'#fff0ab',12,30,.79)
+      horn.strand(curve.map(([x,y,z,r])=>[x,y+r*.56,z+r*.58,r*.23]),'#ffbd24',6,21)
+      horn.oval(s*.235,.277,-.022,.085,.116,.042,'#ff4458')
+      horn.finish()
+    }else{
+      h.strand(tine,(u,v)=>chipped&&v>.67?'#ffdfa5':plate,7,9)
+      h.strand(tine.map(([x,y,z,r])=>[x,y,z+r,r*.18]),seam,5,9)
+    }
     if(ranged){
       h.strand([[s*.233,.168,.106,.03],[s*.527,.283,.362,.015],[s*.572,.417,.595,.006]],plate,6,9)
       h.oval(s*.572,.417,.595,.026,.042,.027,'#ff4458',8)

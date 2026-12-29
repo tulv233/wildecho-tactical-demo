@@ -97,9 +97,14 @@ export function createField(seed = {}) {
     hitCover(a, b) {
       if (this.obscured(a,b)) return false;
       // Permanent scenery can shield a player-built barricade behind it.
-      const cell = this.blocker(a, b), cover = this.covers.get(cell);
+      const cell = this.blocker(a, b);
+      return cell ? this.wearCover(...coords(cell)) : false;
+    },
+    // Physical impacts use the same charges, even when mist blocks sight.
+    wearCover(x,z) {
+      const cover=this.covers.get(key(x,z));
       if (!cover) return false;
-      if (--cover.charges === 0) this.set(...coords(cell), cover.base);
+      if (--cover.charges === 0) this.set(x,z,cover.base);
       else this.version++;
       return true;
     },
