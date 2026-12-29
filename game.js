@@ -2046,7 +2046,12 @@ function frameCamera(battle){
    // route, the water edge and one distant bearing at the same time.
    // Keep exploration wide enough to read the valley as one connected space.
    // Tactical framing remains close and unchanged in the battle branch above.
-   const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?54:58
+   // The flagship is authored as a broad basin.  A closer default made the
+   // same space read like a tiny clearing, especially on the compact browser
+   // viewport used for the first visit.  Pull the exploration frame back one
+   // measured step so the next bank, route bend and a distant landmark share
+   // the first composition.  Tactical and field-cast views stay unchanged.
+   const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?66:74
   if(t){
    if(battle&&state.battle?.kind==='thunderbend')center.set(bend.x,0,bend.z)
    if(battle&&state.battle?.kind==='final')center.set(11,0,5)
