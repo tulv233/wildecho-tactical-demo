@@ -137,7 +137,8 @@ button{color:inherit}
 }
 @media(max-height:560px) and (orientation:landscape){
  .dock{width:36vw;right:4px;left:auto;transform:none;max-height:98dvh;overflow:auto;touch-action:pan-y}
- .turn{left:10px;top:65px;transform:none;max-width:55vw;white-space:normal}
+ .turn{left:6px;top:6px;transform:none;max-width:min(190px,32vw);padding:5px 8px;white-space:normal}
+ .turn b{display:none}
  body.fighting .level-menu-button{right:38vw;top:10px}
  .skill-lineup{grid-template-columns:1fr 1fr}.party-slot img,.hud-stats,.notice,.creature-moves{display:none}
  .orders .btn{padding:5px;font-size:10px}.cmd b{font-size:10px}.cmd small{font-size:9px}

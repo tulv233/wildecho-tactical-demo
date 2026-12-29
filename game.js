@@ -2361,8 +2361,9 @@ function drawLabels(){
   if(player.position.distanceTo(a.position)<130)a.userData.revealed=true
   return a.userData.revealed
  }):[]
- const list=paused()||fieldCast?[]:scouting?[homeSite,...revealedLandmarks,...blooms,...(stag.visible?[stag]:[])]:bs?[...bs.units.filter(u=>u.hp&&(u.team==='enemy'||u===bs.selected)),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<(a.userData.habitat||a===stag||a.userData.attuned?9:5))
+ const list=paused()||fieldCast?[]:scouting?[homeSite,...revealedLandmarks,...blooms,...(stag.visible?[stag]:[])]:bs?[...bs.units.filter(u=>u.hp&&(u.team==='enemy'||(u===bs.selected&&!groundAim(b.skill)))),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<(a.userData.habitat||a===stag||a.userData.attuned?9:5))
  const taken=[]
+ const banner=bs&&!paused()&&$('battle').querySelector('.turn')?.getBoundingClientRect()
  const aimPos=b?.hover||b?.pos
  const plan=bs&&aimPos&&!paused()?bs.preview.check:null
  // Keep projected landings visible, especially for a push away from the camera.
@@ -2400,7 +2401,8 @@ function drawLabels(){
  const x=Math.max(w/2+4,Math.min(innerWidth-w/2-4,p.x))
  let y=scouting?Math.max(78,Math.min(innerHeight-22,p.y)):Math.max(28,p.y)
  const gap=Math.max(27,el.offsetHeight+2)
- const overlaps=v=>taken.some(q=>Math.abs(x-q.x)<(w+q.w)/2+2&&Math.abs(v-q.y)<gap)
+ const overlaps=v=>(banner&&x+w/2>banner.left-2&&x-w/2<banner.right+2&&
+  v-20<banner.bottom+2&&v+gap-20>banner.top-2)||taken.some(q=>Math.abs(x-q.x)<(w+q.w)/2+2&&Math.abs(v-q.y)<gap)
  if(scouting){
   const room=v=>v>=74&&v<=innerHeight-18&&!overlaps(v)&&
    !avoid.some(r=>x+w/2>r.left-3&&x-w/2<r.right+3&&v+gap-18>r.top&&v-22<r.bottom)
