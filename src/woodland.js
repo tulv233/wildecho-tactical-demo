@@ -21,7 +21,11 @@ export function createWoodland(parent,moss){
   const x=rand()*760-330,z=rand()*640-260
   wash(x,z,5+rand()*35,i%3===0?'#283f38':x>100?'#b9a967':z>85?'#a59345':'#85a664')
  }
- wash(11,5,21,'#c0b685')
+ // The authored basin is much wider than the first courtyard read. Keep a
+ // broad, slightly warm clearing under the exploration frame so the playable
+ // space reads as one valley floor instead of a small patch surrounded by
+ // dark wallpaper. The darker outer wash still preserves the forest ring.
+ wash(11,5,46,'#a99c6d')
  const trail=(points,width)=>{
   ctx.lineJoin=ctx.lineCap='round'
   ctx.beginPath()
@@ -65,9 +69,12 @@ export function createWoodland(parent,moss){
   const clearings=[[bend.x,bend.z],...habitats.map(h=>[h.x,h.z]),[-30,18],[43,-18],[-31,39],[-270,-208],[348,-208],[-275,302],[366,302],[-296,82],[414,120]]
   const clusters=new Map(),dummy=new T.Object3D()
   const pixels=ctx.getImageData(0,0,map.width,map.height).data
-  for(let i=0;i<1580;i++){
+  // Keep the forest frame legible without filling the whole far basin with
+  // overlapping crowns. The authored routes stay intact, while the distant
+  // floor becomes readable as part of the same valley.
+  for(let i=0;i<1450;i++){
    let x=rand()*748-324,z=rand()*628-254
-   if(i>=1080){
+   if(i>=1010){
     if(i%2)x=(i%4===1?-319:419)
     else z=(i%4===0?-249:369)
    }
@@ -77,11 +84,13 @@ export function createWoodland(parent,moss){
     // camera. The surrounding forest still frames the basin, while the
     // closest tree ring no longer hides the ranger, companions and route
     // changes that happen around the central watercourt.
-    if(X< -324||X>424||Z< -254||Z>374||Math.hypot(X-11,Z-5)<42)continue
+    const basinDistance=Math.hypot(X-11,Z-5)
+    if(X< -324||X>424||Z< -254||Z>374||basinDistance<58)continue
+    if(basinDistance>150&&rand()<.48)continue
     if(clearings.some(([cx,cz])=>(cx-X)**2+(cz-Z)**2<81))continue
     const idx=(Math.floor(Z*2+520)*map.width+Math.floor(X*2+660))*4
     if(i<1080&&pixels[idx]>pixels[idx+1]+7)continue
-    const h=(3+rand()**2*13)*(Z>105?1.25:1)
+    const h=(3+rand()**2*13)*(Z>105?1.25:1)*(basinDistance>150?.76:1)
     const key=Math.floor(X/64)+','+Math.floor(Z/64)
     if(!clusters.has(key))clusters.set(key,[])
     clusters.get(key).push([X,Z,h])

@@ -2044,7 +2044,9 @@ function frameCamera(battle){
    // The basin has already grown into a real valley. Keep the ranger readable,
    // but let the normal exploration frame show a little more of the next
    // route, the water edge and one distant bearing at the same time.
-   const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?39:36
+   // Keep exploration wide enough to read the valley as one connected space.
+   // Tactical framing remains close and unchanged in the battle branch above.
+   const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?54:58
   if(t){
    if(battle&&state.battle?.kind==='thunderbend')center.set(bend.x,0,bend.z)
    if(battle&&state.battle?.kind==='final')center.set(11,0,5)
