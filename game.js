@@ -2104,8 +2104,11 @@ function refreshFollowerActors(){
  })
 }
 const wildlifeIds=['brookit','voltkit','galeowl','mossback','frosthorn','emberling','brookit','voltkit','galeowl','mossback','frosthorn','emberling']
-wildActors=createWildlife(THREE,world,wildlifeIds.map(id=>creatureCatalog[id]),{positions:[
- [-1,0,11],[3,0,11],[7,0,13],[-30,0,18],[43,0,-18],[-31,0,39],
+// Wild partners are the first collection hook in the flagship. Keep their
+// interaction range unchanged, but stage the opening trio in the approach
+// meadow so their silhouettes read before the player reaches the court.
+wildActors=createWildlife(THREE,world,wildlifeIds.map(id=>creatureCatalog[id]),{scale:1.25,positions:[
+ [-1,0,15],[3,0,15],[7,0,17],[-30,0,18],[43,0,-18],[-31,0,39],
  [-270,0,-208],[348,0,-208],[-275,0,302],[366,0,302],[-296,0,82],[414,0,120]
 ]})
 wildActors.forEach((a,i)=>{a.userData.wander.radius=i<3?.6:i<6?1.25:2.1;a.userData.label=['溪角 · 喂养','闪尾 · 救助','风鸮 · 挑战','苔背 · 观察','霜角 · 观察','焰芽 · 观察','远岸溪角 · 观察','远岸闪尾 · 观察','远岸风鸮 · 观察','远岸苔背 · 观察','远岸霜角 · 观察','远岸焰芽 · 观察'][i];a.userData.id='wildlife'})
