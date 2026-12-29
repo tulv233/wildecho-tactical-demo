@@ -625,7 +625,7 @@ outerLandmarks.forEach(a=>a.visible=false)
 import {squads,encounter,formation,skillFor,waveCount,movePP,learnableMoves,moveLibrary,librarySkill,learnMove,equipMove} from './src/encounters.js'
 const $=id=>document.getElementById(id)
 const modal=$('modal'),canvas=renderer.domElement
-const player=createRanger(THREE);world.add(player)
+const player=createRanger(THREE);player.scale.setScalar(1.12);world.add(player)
 // Moonhare can join trials after the rescue, never its own rescue mission.
 const six=Object.keys(creatureCatalog).slice(0,6)
 const availableRosterIds=trial=>[...six,
@@ -2094,7 +2094,7 @@ function refreshFollowerActors(){
  releaseFollowers()
  followerActors=state.creatures.map((c,i)=>{
  record('seen',c.id)
- const a=createCreatureAvatar(THREE,c,{recruited:true,scale:state.currentLevel===5?.68:.78,position:player.position.clone().add(new THREE.Vector3((i-1)*1.3,0,1.6))})
+ const a=createCreatureAvatar(THREE,c,{recruited:true,scale:state.currentLevel===5?.88:.78,position:player.position.clone().add(new THREE.Vector3((i-1)*1.3,0,1.6))})
  setCreatureEvolution(a,c.level);world.add(a);return a
  })
 }
