@@ -2111,7 +2111,7 @@ wildActors=createWildlife(THREE,world,wildlifeIds.map(id=>creatureCatalog[id]),{
  [-1,0,15],[3,0,15],[7,0,17],[-30,0,18],[43,0,-18],[-31,0,39],
  [-270,0,-208],[348,0,-208],[-275,0,302],[366,0,302],[-296,0,82],[414,0,120]
 ]})
-wildActors.forEach((a,i)=>{a.userData.wander.radius=i<3?.6:i<6?1.25:2.1;a.userData.label=['溪角 · 喂养','闪尾 · 救助','风鸮 · 挑战','苔背 · 观察','霜角 · 观察','焰芽 · 观察','远岸溪角 · 观察','远岸闪尾 · 观察','远岸风鸮 · 观察','远岸苔背 · 观察','远岸霜角 · 观察','远岸焰芽 · 观察'][i];a.userData.id='wildlife'})
+wildActors.forEach((a,i)=>{a.userData.wander.radius=i<3?.6:i<6?1.25:2.1;a.userData.label=['溪角','闪尾','风鸮','苔背','霜角','焰芽','远岸溪角','远岸闪尾','远岸风鸮','远岸苔背','远岸霜角','远岸焰芽'][i];a.userData.id='wildlife'})
 const nesting=habitats.map(h=>{
  const c=imprint(cloneCreature(h.id),h)
  const a=createCreatureAvatar(THREE,c,{wild:true,scale:.92,position:new THREE.Vector3(h.x,0,h.z)})
