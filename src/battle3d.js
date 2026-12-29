@@ -127,8 +127,13 @@ export function createTacticalBattle({
   }
   function ring(p, color, pulse=false) {
     const geometry = shared(pulse?'pulse':'tile', () => pulse ?
-      new THREE.RingGeometry(.45,.56,24) : new THREE.RingGeometry(.38,.44,4,1,Math.PI/4));
-    const material = () => new THREE.MeshBasicMaterial({color,transparent:true,opacity:pulse ? .95 : .66,depthWrite:false,side:THREE.DoubleSide});
+      new THREE.RingGeometry(.45,.56,24) : new THREE.RingGeometry(.08,.52,4,1,Math.PI/4));
+    const material = () => new THREE.MeshBasicMaterial({
+      color,transparent:true,opacity:pulse ? .95 : .23,depthWrite:false,side:THREE.DoubleSide
+    });
+    // The old movement preview was a hairline outline. A nearly filled
+    // diamond keeps the exact cell grid while making reachable space readable
+    // against bright grass, water and fire on both desktop and mobile.
     const mesh = new THREE.Mesh(geometry, pulse ? material() : shared(color,material));
     mesh.rotation.x = -Math.PI/2;
     mesh.position.set(p.x,height(p)+(pulse ? .14 : .08),p.z);
