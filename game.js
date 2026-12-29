@@ -705,7 +705,7 @@ $('survey').onclick=()=>{
 }
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.20 · 回潮与天引</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.23 · 回潮与天引</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -1194,6 +1194,11 @@ function useFlagshipLandmark(actor){
   openFlagshipRoute(f,actor.userData.outerKind)
   player.position.y=heightAt(player.position.x,player.position.z)
   state.levelPaths.add(spec[1]);state.routeResonance=option.c.id
+  // The outer wind shelf and the local overlook are the same tactical
+  // discovery from the player's point of view. Keep the high-ground route
+  // explicit so entering the rescue encounter through the repaired shelf
+  // consistently grants the intended opening position and readable preview.
+  if(actor.userData.outerKind==='windcut')state.levelPaths.add('highwatch')
   state.fieldMilestones??=new Set()
   actor.userData.label='已回应 · '+actor.userData.baseLabel.split(' · ')[0]
   actor.userData.halo.material.opacity=.07
@@ -1809,10 +1814,27 @@ function renderBattle(){
  const cast=i=>{const s=skillFor(u,i),key=s.key||s.id,maxPP=movePP(key);return {...s,maxPP,pp:u.pp?.[key]??maxPP}}
  const plan=b.pos?tacticalBattle.check(skill,b.pos):null
  const entering=plan?.path&&bolt&&!bolt.blooms&&bolt.cells.some(p=>p.x===plan.pos.x&&p.z===plan.pos.z)
- const preview=entering?plan.text+'　⚠ 落点有雷':plan?.reaction?.blooms===2?plan.reaction.text:plan?.ok&&plan.hits?.length?
+ // Make the shared height rule legible before the player commits.  The ledge
+ // already changes positions and damage, but a player should be able to read
+ // that advantage while deciding whether to spend AP.  Keep the wording
+ // observational so a blocked shot does not promise damage that line of sight
+ // still prevents.
+ const selectedHeight=heightAt(u.mesh.position.x,u.mesh.position.z)
+ const seesLowGround=foes.some(v=>selectedHeight>heightAt(v.mesh.position.x,v.mesh.position.z)+.05)
+ const elevationCue=seesLowGround?'高地 · 远眺':''
+ // Keep the forecast grounded in the same tactical calculation that resolves
+ // the action.  Previously the hit list replaced most of plan.text, which
+ // hid high-ground, cover and matchup information exactly when the player was
+ // deciding whether a position was worth spending AP on.
+ const tacticalHints=[...new Set(String(plan?.text||'').split(' · ').filter(part=>
+  /高地|低地|掩护|效果拔群|效果减弱|正面减伤|侧后破甲|孤立|失衡|暴露|火区|断崖坠落|击退|牵引|传导/.test(part)
+ ))]
+ if(elevationCue&&!tacticalHints.includes(elevationCue))tacticalHints.push(elevationCue)
+ const tacticalHintText=tacticalHints.length?'　'+tacticalHints.join(' · '):''
+ const preview=entering?plan.text+tacticalHintText+'　⚠ 落点有雷':plan?.reaction?.blooms===2?plan.reaction.text+tacticalHintText:plan?.ok&&plan.hits?.length?
   (plan.lock?'回合末 · ':'')+plan.hits.map(h=>(h.ally?'⚠ ':'')+name(h.id)+' −'+h.damage+(h.stun?' · 控制':'')+(h.moved?' · 位移':'')).join('　')+
-  (plan.reaction?.conduction?.length?'　⚡ 传导':'')+(plan.reaction?.mist?.length?'　蒸雾':'')+(plan.text.includes('正面减伤')?'　正面减伤':'')+(plan.seals?.length?'　印记共鸣':''):
-  plan?.text||(!bs.ap?'行动点已用完':skill?'选择落点':'')
+  (plan.reaction?.conduction?.length?'　⚡ 传导':'')+(plan.reaction?.mist?.length?'　蒸雾':'')+tacticalHintText+(plan.seals?.length?'　印记共鸣':''):
+  (plan?.text||(!bs.ap?'行动点已用完':skill?'选择落点':''))+tacticalHintText
  const status=bs.ap+' / '+bs.maxAP+' AP'
  const helping=skill?.category==='支援'
  const ground=skill&&(skill.id==='dash'||skill.id==='bridge')
@@ -1826,7 +1848,8 @@ function renderBattle(){
   return `<button data-target="${v.id}" class="cmd target-cmd ${plan?.targetId===v.id?'picked':''}"><b>${v.name}</b> <span>${v.hp}${hit?.damage?' → '+Math.max(0,v.hp-hit.damage):''} HP</span>${hpBar(v,hit?.damage)}</button>`
  }).join('')}</div>`
  el.classList.remove('hidden')
- el.innerHTML=`<div class="turn"><b>${goal}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${threat||getCreatureProfile(u).passiveLabel}</span></div>
+ const combatCue=[threat,elevationCue].filter(Boolean).join('　')||getCreatureProfile(u).passiveLabel
+ el.innerHTML=`<div class="turn"><b>${goal}</b>　回合 ${bs.round}　<strong>${status}</strong><span class="danger">${combatCue}</span></div>
  <div class="dock">
  <div class="lineup">${allies.map(v=>`<button data-creature="${v.id}" class="cmd party-slot ${(helping?plan?.target===v:u===v)?'picked':''}" ${!v.hp?'disabled':''}>${portrait(v)}<span><b>${v.name}</b> Lv.${v.level||1}${v.shield?' 🛡'+v.shield:''}<small>${v.hp}/${v.maxHp} HP ${battleStatusText(v)}</small>${hpBar(v,plan?.selfDamage&&v===u?plan.selfDamage:plan?.hits?.find(h=>h.ally&&h.id===v.id)?.damage||0)}</span></button>`).join('')}</div>
  ${targetLine}
