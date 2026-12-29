@@ -1996,7 +1996,12 @@ function frameCamera(battle){
   const t=!!battle||!!fieldCast||surveying
   const overview=surveying&&!battle&&!fieldCast
   const angle=overview?0:t?Math.atan2(prior.x,prior.z):explorationYaw
-  const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?22:16
+   // Give the flagship valley a wider first-person read.  The previous
+   // framing made the walkable basin feel like a small courtyard even though
+   // the world already had long outer routes.  Keep the tactical camera tight
+   // while letting exploration show the next bend, companions and a distant
+   // bearing in one shot.
+   const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?28:23
   if(t){
    if(battle&&state.battle?.kind==='thunderbend')center.set(bend.x,0,bend.z)
    if(battle&&state.battle?.kind==='final')center.set(11,0,5)
@@ -2012,7 +2017,7 @@ function frameCamera(battle){
    center.z-=Math.sin(angle)*(portrait?.46:1.08)
    center.y+=1.22
   }
-  const pitch=overview?1.16:t?.95:.41
+  const pitch=overview?1.16:t?.95:.47
   controls.target.copy(center)
   camera.position.copy(center).add(new THREE.Vector3(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch)).multiplyScalar(d))
   controls.update();camera.updateMatrixWorld();return
