@@ -1835,6 +1835,12 @@ function processEvents(bs){
  handled.add(e)
  if(e.kind==='reaction'){state.stats.chains+=(e.chainCount||0);state.stats.fire+=(e.fireDamage||0)}
  if(e.kind==='knockback')state.stats.push++
+ if(e.kind==='charge'){
+  // A restrained impact kick gives collision weight without disturbing the
+  // tactical camera's persistent target or the player's input.
+  const strength=e.outcome==='hit'||e.outcome==='crash'?.42:.22
+  state.cameraKick=Math.max(state.cameraKick||0,strength)
+ }
  if(e.kind==='bolt'){
   state.stats.chains+=e.chainCount||0
   bendArt.flash({...e.pos,y:heightAt(e.pos.x,e.pos.z)},elapsed)
@@ -2947,7 +2953,13 @@ function animate(now=performance.now()){
   const sec=Math.floor((Date.now()-state.started)/1000)
   if(sec!==lastTimer){lastTimer=sec;$('timer').textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
   animatePortrait(modal.querySelector('.specimen'),state.portraitSubject,elapsed)
+  const kick=Math.max(0,state.cameraKick||0)
+  state.cameraKick=Math.max(0,kick-dt*2.8)
+  const shakeX=Math.sin(elapsed*86)*kick*.055
+  const shakeY=Math.cos(elapsed*73)*kick*.038
+  camera.position.x+=shakeX;camera.position.y+=shakeY
   renderer.render(scene,camera)
+  camera.position.x-=shakeX;camera.position.y-=shakeY
 }
 // The public build opens on the flagship rescue so a first-time player reaches
 // the collection, route choice, tactical battle and rescue loop immediately.
