@@ -873,9 +873,9 @@ function enter(index,continuous=false,party=null){
   for(const p of [[-68,96],[-42,82],[-19,65],[-2,47],[8,28]])f.set(p[0],p[1],'vine')
   if(stray.visible)openSpring(f)
   nodes.ruin.userData.label='遗迹守卫'
-  high.position.set(9,.22,7)
-  high.visible=true
-  ledgeSteps.visible=true
+  positionLedge(9,7)
+  high.visible=state.levelPaths.has('highwatch')
+  ledgeSteps.visible=high.visible
  }else{
   high.visible=false
   ledgeSteps.visible=false
@@ -1211,6 +1211,8 @@ function useFlagshipLandmark(actor){
  player.position.set(9,heightAt(9,7),7)
  f.set(10,6,'plank');f.set(10,7,'plank')
  state.levelPaths.add('highwatch');state.routeResonance=option.c.id
+ high.visible=true;ledgeSteps.visible=true
+ player.position.y=heightAt(player.position.x,player.position.z)
  spawnRecruitEffect(actor,option.c.color);syncTerrain();frameCamera(false);updateHUD()
  fieldGrowth('highwatch',25,'风口打开了第二条观察线')
 }
@@ -1534,22 +1536,34 @@ function cross(o){
 
 
 
-const high=box(0,.22,0,3,.44,3,'#87a563')
-high.name='Mossy Ledge'
-// Low steps make the ledge legible as terrain instead of a floating battle
-// marker. They stay with the flagship encounter and do not alter grid rules.
+// The wind route is a real, shared piece of terrain. Its irregular rock body
+// reads as a natural shelf in exploration, while the top surface stays simple
+// enough for the tactical height rules and pointer raycast.
+const high=new THREE.Mesh(new THREE.DodecahedronGeometry(1,1),new THREE.MeshStandardMaterial({color:'#536a61',roughness:.98,emissive:'#1b332c',emissiveIntensity:.08}))
+high.name='Mossy Ledge';high.scale.set(1.78,.22,1.48);high.castShadow=true;high.receiveShadow=true;world.add(high)
+// Low steps and a broken moss cap make the ledge read as terrain instead of a
+// floating battle marker. The group follows the ledge when local battles move
+// the temporary high-ground anchor.
 const ledgeSteps=new THREE.Group();ledgeSteps.name='LedgeSteps';world.add(ledgeSteps)
 for(let i=0;i<3;i++){
- const step=new THREE.Mesh(new THREE.BoxGeometry(1.15,.12+i*.08,.62),mat(i===2?'#6f8e67':'#587a62'))
- step.position.set(9,.06+i*.07,8.1+i*.46);step.castShadow=true;step.receiveShadow=true;ledgeSteps.add(step)
+ const step=new THREE.Mesh(new THREE.DodecahedronGeometry(1,0),mat(i===2?'#6f8e67':'#587a62'))
+ step.scale.set(.68,.07+i*.045,.36);step.position.set(0,.06+i*.065,1.08+i*.48);step.rotation.y=i*.7;step.castShadow=true;step.receiveShadow=true;ledgeSteps.add(step)
 }
+const cap=new THREE.Mesh(new THREE.CylinderGeometry(1.28,1.42,.075,7),new THREE.MeshStandardMaterial({color:'#88a870',roughness:.96,emissive:'#294c34',emissiveIntensity:.1}))
+cap.position.set(0,.43,.02);cap.rotation.y=.24;cap.castShadow=true;cap.receiveShadow=true;ledgeSteps.add(cap)
+function positionLedge(x,z){high.position.set(x,.22,z);ledgeSteps.position.set(x,0,z)}
+positionLedge(9,7)
 high.visible=false;ledgeSteps.visible=false
 // Raised planks are a shared piece of terrain, not a decorative bridge.
 // Exploration, followers and the in-place battle all read this same height
 // function, so crossing a repaired route creates a small but real high-ground
 // advantage and makes the route choice matter after the interaction ends.
 function heightAt(x,z){
- if(high.visible&&Math.abs(x-high.position.x)<1.5&&Math.abs(z-high.position.z)<1.5)return .44
+ if(high.visible){
+  const dx=x-high.position.x,dz=z-high.position.z
+  for(let i=0;i<3;i++)if(Math.abs(dx)<.72&&Math.abs(dz-(1.08+i*.48))<.4)return .12+i*.11
+  if(Math.abs(dx)<1.5&&Math.abs(dz)<1.5)return .44
+ }
  const tile=state.elementTerrain?.get?.(Math.round(x),Math.round(z))
  return tile==='plank'?.18:tile==='ford'?.24:0
 }
@@ -1643,9 +1657,9 @@ function startBattle(kind,flanking=false){
    }
  }
  state.battle={kind,title,logs:[],skill:null,pos:null,targetId:null}
- high.visible=state.currentLevel===5||!kind.startsWith('level1-')
- ledgeSteps.visible=state.currentLevel===5
- high.position.set(state.currentLevel===5?9:Math.round(player.position.x)-4,.22,state.currentLevel===5?7:Math.round(player.position.z)+2)
+ high.visible=state.currentLevel===5&&state.levelPaths.has('highwatch')||state.currentLevel!==5&&!kind.startsWith('level1-')
+ ledgeSteps.visible=high.visible
+ positionLedge(state.currentLevel===5?9:Math.round(player.position.x)-4,state.currentLevel===5?7:Math.round(player.position.z)+2)
  document.body.classList.add('fighting')
  state.visibleBeforeBattle=[...wildActors,...Object.values(nodes)].filter(a=>a.visible)
  for(const a of [...state.visibleBeforeBattle,...followerActors])a.visible=false
@@ -1676,10 +1690,10 @@ function finishTacticalBattle(won,bs){
   const p=state.watchFrom
   if(state.elementTerrain.walk(p.x,p.z))player.position.set(p.x,heightAt(p.x,p.z),p.z)
  }
- // Preserve the physical ledge after an encounter in the flagship space.
- // It becomes hidden only when leaving the level or entering another battle.
- high.visible=state.currentLevel===5
- ledgeSteps.visible=state.currentLevel===5
+ // Preserve the physical ledge after an encounter only when the wind route
+ // was actually opened. Leaving the level or replaying the route hides it.
+ high.visible=state.currentLevel===5&&state.levelPaths.has('highwatch')
+ ledgeSteps.visible=high.visible
  document.body.classList.remove('fighting');$('battle').classList.add('hidden');$('battle').replaceChildren()
  for(const a of followerActors)a.visible=true
  if(state.switching)return
