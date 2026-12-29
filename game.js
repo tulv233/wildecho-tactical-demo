@@ -2060,7 +2060,7 @@ function frameCamera(battle){
    center.z-=Math.sin(angle)*(portrait?.46:1.08)
    center.y+=1.22
   }
-  const pitch=overview?1.16:t?.95:.58
+  const pitch=overview?1.16:t?.95:.86
   controls.target.copy(center)
   camera.position.copy(center).add(new THREE.Vector3(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch)).multiplyScalar(d))
   controls.update();camera.updateMatrixWorld();return

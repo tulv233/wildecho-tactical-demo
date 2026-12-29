@@ -73,7 +73,11 @@ export function createWoodland(parent,moss){
    }
    for(let j=0;j<10;j++){
     const X=x+rand()*24-12,Z=z+rand()*24-12
-    if(X< -324||X>424||Z< -254||Z>374||Math.hypot(X-11,Z-5)<32)continue
+    // Keep the playable clearing readable from the elevated exploration
+    // camera. The surrounding forest still frames the basin, while the
+    // closest tree ring no longer hides the ranger, companions and route
+    // changes that happen around the central watercourt.
+    if(X< -324||X>424||Z< -254||Z>374||Math.hypot(X-11,Z-5)<42)continue
     if(clearings.some(([cx,cz])=>(cx-X)**2+(cz-Z)**2<81))continue
     const idx=(Math.floor(Z*2+520)*map.width+Math.floor(X*2+660))*4
     if(i<1080&&pixels[idx]>pixels[idx+1]+7)continue
