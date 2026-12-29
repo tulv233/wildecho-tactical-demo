@@ -426,12 +426,12 @@ export function createWildlife(THREE, world, catalog = [], options = {}) {
   });
 }
 
-export function updateWildlife(actors = [], elapsed, dt = .016, bounds = null) {
+export function updateWildlife(actors = [], elapsed, dt = .016, bounds = null, curious = null) {
   actors.forEach(actor => {
     const u = actor?.userData;
     if (!u?.wild || u.recruited || !u.wander || !actor.visible) return;
     const w = u.wander;
-    if (u.state==='idle' || u.state==='move') {
+    if (!u.trail && !curious?.has(actor) && (u.state==='idle' || u.state==='move')) {
       if (w.pause>0) {
         w.pause -= dt;
         u.state='idle';

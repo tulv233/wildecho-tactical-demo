@@ -175,3 +175,75 @@ export function courtSurge(parent,heightAt){
  }
  return {play,update,clear(){waves.length=0;update(0)}}
 }
+
+// A pair of luminous wakes follows the animal's actual turns. At the last
+// footfall the wake opens into a small spiral and then settles to fireflies.
+export function trailGlints(parent){
+ const geometry=new T.BufferGeometry()
+ const points=new T.BufferAttribute(new Float32Array(12*28*3),3)
+ const sizes=new T.BufferAttribute(new Float32Array(12*28),1)
+ geometry.setAttribute('position',points)
+ geometry.setAttribute('size',sizes)
+ const material=new T.ShaderMaterial({
+  transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+  vertexShader:`
+   attribute float size;
+   void main(){
+    vec4 p=modelViewMatrix*vec4(position,1.);
+    gl_Position=projectionMatrix*p;
+    gl_PointSize=clamp(size*445./max(1.,-p.z),1.,42.);
+   }`,
+  fragmentShader:`
+   void main(){
+    vec2 p=abs(gl_PointCoord-.5)*2.;
+    float r=length(p);
+    float glow=.44*pow(max(0.,1.-r),2.);
+    float core=1.-smoothstep(.01,.105,p.x*p.y+.08*r);
+    gl_FragColor=vec4(mix(vec3(1.,.54,.09),vec3(1.,1.,.79),core),glow+core*(1.-smoothstep(.48,1.,r)));
+   }`
+ })
+ const sparks=new T.Points(geometry,material)
+ sparks.frustumCulled=false;parent.add(sparks)
+ return (animals,time,curious)=>{
+  let n=0
+  // Before a cast, a small arch of glints connects the curious animal to
+  // the investigated spot. The actual walk follows the safe ground route.
+  if(curious)for(const [a,path] of curious){
+   const p=a.position,q=path.at(-1)
+   for(let i=0;i<12;i++){
+    const k=(time*.72+i/12)%1
+    points.setXYZ(n,p.x+(q.x-p.x)*k,1.45-1.28*k+Math.sin(k*Math.PI)*1.05,p.z+(q.z-p.z)*k)
+    sizes.setX(n,(.68+.55*Math.sin(k*Math.PI))*(i%3===0?1:.62))
+    n++
+   }
+  }
+  for(const a of animals){
+   if(curious?.has(a))continue
+   const t=a.userData.trail,p=a.position
+   const age=t.arrived==null?-1:time-t.arrived
+   const burst=age<0?0:Math.max(0,1-age/1.65)
+   if(age<0){
+    t.wake??=[]
+    if(!t.wake.length||p.distanceTo(t.wake[0])>.12)t.wake.unshift(p.clone())
+    if(t.wake.length>14)t.wake.pop()
+   }
+   const total=age<0?t.wake.length*2:burst?28:6
+   for(let i=0;i<total;i++){
+    const phase=i*2.4+time*2.2,twinkle=.5+.5*Math.sin(phase*2.5)
+    if(age<0){
+     const q=t.wake[i>>1],side=i%2?1:-1,w=.38+.12*Math.cos(phase)
+     points.setXYZ(n,q.x+side*w*Math.cos(a.rotation.y),q.y+.26+twinkle*.34,q.z-side*w*Math.sin(a.rotation.y))
+     sizes.setX(n,(1-i/28)*(.62+twinkle*.58))
+    }else{
+     const radius=1.08+(i%4)*.22*burst, rise=(time*.55+i*.618)%1
+     points.setXYZ(n,p.x+Math.cos(phase)*radius,p.y+.25+rise*(1.15+burst),p.z+Math.sin(phase)*radius)
+     sizes.setX(n,(.3+.9*twinkle)*Math.sin(Math.PI*rise)*(i<6?.74:burst))
+    }
+    n++
+   }
+  }
+  sparks.visible=n>0
+  geometry.setDrawRange(0,n)
+  if(n)points.needsUpdate=sizes.needsUpdate=true
+ }
+}

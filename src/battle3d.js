@@ -1,3 +1,4 @@
+import {tracks,matchesTrack} from './wildTracks.js';
 import {bend,strike} from './thunderBend.js';
 import {connectDial,captive} from './courtRules.js';
 import { createCreatureAvatar, updateCreatureAvatar } from './creatureWorld.js';
@@ -498,11 +499,17 @@ export function createTacticalBattle({
     }
     return out;
   }
+  const walkPlan=(u,point)=>movementPlan(u,point.path,1,true);
   function preview(u=state.selected) {
     clearVisuals();
-    const cells=canAct(u) && state.ap>=1 ? [...reachable(u).values()] : [];
-    for (const p of cells) ring(p,!p.d?'#fff2a3':p.fires?'#ff8f63':'#8ef0be');
-    state.preview={mode:'move',cells:cells.map(p=>({...p,cost:Number(p.d>0)})),skill:null,check:null};
+    const cells=[];
+    if (canAct(u)) for (const p of reachable(u).values()) {
+      const plan=p.d?walkPlan(u,p):{cost:0};
+      if (plan.cost>state.ap || (p.d && distance(plan.pos,p))) continue;
+      cells.push({...p,cost:plan.cost,track:plan.track});
+      ring(p,!p.d?'#fff2a3':p.fires?'#ff8f63':plan.track?'#ffc640':'#8ef0be');
+    }
+    state.preview={mode:'move',cells,skill:null,check:null};
     return cells;
   }
   function normalizeSkill(raw,u) {
@@ -775,7 +782,7 @@ export function createTacticalBattle({
     result.text=parts.join(' · ') || '可施放';
     return result;
   }
-  function movementPlan(u,path,cost) {
+  function movementPlan(u,path,cost,walking=false) {
     // Simulate each actual footfall, including fire before activation. A dash
     // supplies only its landing cell. Stop immediately at the final seal.
     const seals=[];
@@ -791,8 +798,14 @@ export function createTacticalBattle({
         if (matchesSeal(seal,path[i])) seals.push({...seal});
       if (seals.length && seals.length===remaining.length) { path=path.slice(0,i+1); break; }
     }
-    return {ok:true,path,pos:path.at(-1),cost,damage:0,hits:[],selfDamage:damage,seals,
-      text:'移动 '+path.length+' 格 · '+cost+' AP'+(fires?' · 穿过火区，预计受伤 '+damage:'')};
+    // Only ordinary movement gets a free step. Check the actual endpoint
+    // after resolving lethal fire and seals, never the requested destination.
+    const pos=path.at(-1);
+    const track=walking && u.track && !u.used.has('track') && matchesTrack(u.track,field,pos)
+      ? tracks[u.track].name : undefined;
+    if (track) cost=0;
+    return {ok:true,path,pos,cost,track,damage:0,hits:[],selfDamage:damage,seals,
+      text:(track?track+' · ':'')+'移动 '+path.length+' 格 · '+cost+' AP'+(fires?' · 穿过火区，预计受伤 '+damage:'')};
   }
   function check(rawSkill,pos) {
     const u=state.selected;
@@ -800,8 +813,8 @@ export function createTacticalBattle({
     if (!canAct(u)) result=no('没有可行动的伙伴');
     else if (!rawSkill) {
       const point=pos && reachable(u).get(key(cell(pos)));
-      if (state.ap<1) result=no('行动点不足');
-      else result=point?.d ? movementPlan(u,point.path,1) : no('超出移动范围或地形不可通行');
+      result=point?.d ? walkPlan(u,point) : no('超出移动范围或地形不可通行');
+      if (result.cost>state.ap) result=no('行动点不足');
     } else {
       const s=normalizeSkill(rawSkill,u);
       result=planSkill(u,s,targetFor(s,pos,u));
@@ -852,8 +865,13 @@ export function createTacticalBattle({
     const u=state.selected, result=check(null,pos);
     if (!result.ok) return false;
     state.ap-=result.cost;
+    if (result.track) {
+      u.used.add('track');
+      for (const step of result.path) terrainPulse(step,'#ffda69');
+      spellBurst(result.pos,{element:u.type},'#ffe595',.8);
+    }
     travel(u,result.path);
-    if (u.hp>0) log(u.name+' 移动 '+result.path.length+' 格');
+    if (u.hp>0) log(u.name+' '+result.text);
     resolveAction(result);
     return true;
   }

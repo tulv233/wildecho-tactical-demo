@@ -1,9 +1,10 @@
+import {tracks,trackText,trackPreview,trailToCast,safeStep,matchesTrack} from './src/wildTracks.js'
 import {makeMill,millFed,turnMill,inlet} from './src/tideMill.js'
 import {bend,atBend,bendPositions} from './src/thunderBend.js'
 import {createBendScenery} from './src/bendScenery.js'
 import {habitats,copper,escapePath,imprint} from './src/habitats.js'
 import {createCourt} from './src/watercourt.js'
-import {courtPlacement,courtSpray,courtSurge,footprint,reactionOverlay} from './src/courtPresence.js'
+import {courtPlacement,courtSpray,trailGlints,courtSurge,footprint,reactionOverlay} from './src/courtPresence.js'
 import {spring,openSpring,springApproach,springExit,castInCourt,prepareCourt,reconcileCourt,guards,captive,courtBounds,basinBounds,courtPath,guardedAt,flankFormation} from './src/courtRules.js'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
@@ -650,10 +651,17 @@ const bonds={
 }
 // Recruitment records also unlock styles for players returning from earlier versions.
 const unlockedStyles=id=>Object.keys(bonds).filter(m=>records.routes.includes('初遇 · '+m+' · '+creatureCatalog[id].name))
-function applyBond(c,method){
+function applyBond(c,method,resonance=false){
  const b=bonds[method]
- if(b)Object.assign(c,{bond:b.start,bondMethod:method,bondStory:b.story,recruitTrait:b.trait,bonuses:{...c.bonuses,...b.bonus}})
- return c
+ if(!b)return c
+ // A second encounter replaces only the previous temperament. Training
+ // and the local habitat imprint are independent of this bonus.
+ const bonuses={...c.bonuses}
+ for(const [key,value] of Object.entries(c.bondBonus||{}))bonuses[key]=(bonuses[key]||0)-value
+ const bondBonus={...b.bonus}
+ if(resonance)bondBonus.supportPower=(bondBonus.supportPower||0)+2
+ for(const [key,value] of Object.entries(bondBonus))bonuses[key]=(bonuses[key]||0)+value
+ return Object.assign(c,{bond:b.start,bondMethod:method,bondStory:b.story,recruitTrait:b.trait,bonuses,bondBonus})
 }
 function knownMark(id){
  return habitats.find(h=>h.id===id&&records.routes.includes('花信 · '+h.mark))
@@ -705,7 +713,7 @@ $('survey').onclick=()=>{
 }
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.39 · 冰风回廊</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.40 · 循迹而来</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -733,7 +741,7 @@ function pickTeam(initial,done,cancel,trial=false){
  const paint=()=>{
  const tip=trial?'试炼从 Lv.1 开始。'+(records.seen.includes('moonhare')?'月茸保留最近一次营救获得的倾向。':'在遗迹救出月茸后即可邀请它参战。'):'换下的伙伴在本次冒险中保留成长。'
  menu.innerHTML=`<div class="level-card"><div class="level-kicker">FORMATION　 /　 ${ids.length} / 3</div><h1>选择出战伙伴</h1><p class="level-intro">点击已选伙伴可移出队伍。${tip}</p><div class="presets">${squads.map((s,i)=>button('squad'+i,s.name+'队')).join('')}</div>
- <div class="team-grid">${availableRosterIds(trial).map(id=>{const c=trial?trialPartner(id,styles):state.creatures.find(v=>v.id===id)||state.reserve[id]||creatureCatalog[id];return `<button data-member="${id}" class="upgrade-choice ${ids.includes(id)?'picked':''}"><b>${portrait(c)}${c.name} ${ids.includes(id)?'✓':''}</b><small>${c.recruitTrait||getCreatureProfile(c).passiveLabel+' · '+c.explore}</small>${c.mark?`<small>✿ ${c.mark} · ${c.markTrait}</small>`:''}${c.bond?`<small class="bond-line">${bondHearts(c)} · ${bondGift(c)}</small>`:''}</button>`}).join('')}</div>
+ <div class="team-grid">${availableRosterIds(trial).map(id=>{const c=trial?trialPartner(id,styles):state.creatures.find(v=>v.id===id)||state.reserve[id]||creatureCatalog[id];return `<button data-member="${id}" class="upgrade-choice ${ids.includes(id)?'picked':''}"><b>${portrait(c)}${c.name} ${ids.includes(id)?'✓':''}</b><small>${c.recruitTrait||getCreatureProfile(c).passiveLabel+' · '+c.explore}</small>${c.track?`<small>${trackText(c.track)}</small>`:''}${c.mark?`<small>✿ ${c.mark} · ${c.markTrait}</small>`:''}${c.bond?`<small class="bond-line">${bondHearts(c)} · ${bondGift(c)}</small>`:''}</button>`}).join('')}</div>
  ${trial?ids.filter(id=>styles[id]).map(id=>`<div class="presets"><b>${creatureCatalog[id].name}</b>${unlockedStyles(id).map(m=>button('style-'+id+m,m,styles[id]===m?'gold':'secondary')).join('')}</div>`).join(''):''}
  <p>${squads.find(s=>s.ids.every(id=>ids.includes(id)))?.tip||'选满三只伙伴即可出发'}</p><div class="modal-actions">${button('cancelParty','返回','secondary')}${button('confirmParty','出发','gold')}</div></div>`
  menu.classList.remove('hidden')
@@ -892,6 +900,9 @@ function enter(index,continuous=false,party=null){
  // in-world so the outer shelves have creatures to watch and approach.
  for(const a of wildActors){
   const u=a.userData
+  if(u.wander){
+   u.spawn??=u.home.clone();u.home.copy(u.spawn);a.position.copy(u.home);u.trail=null;u.attuned=false;u.state='idle';u.happyTime=0
+  }
   a.visible=index===5||index===1&&!u.habitat&&!u.storm
   if(u.habitat){
    a.position.copy(u.home);a.rotation.y=0;u.state='idle';u.met=false;u.waiting=false;u.path=null;u.free=false;u.version=-1
@@ -1099,13 +1110,15 @@ function targetCast(target){
  $('castText').textContent=reaction?.landing?'乘风飞渡':!reaction?'距离过远':
   reaction.roll?(reaction.roll.bridge?'落石为桥':'滚石移位'):
   reaction.mist?.length?(fieldCast.option.type==='风'?'移雾':'蒸雾 · 遮蔽视线'):
-  count?count+' 格'+(reaction.cells.some(c=>c.value==='plank')?' · 断桥升起':''):reaction.text
+  count?count+' 格'+(reaction.cells?.some(c=>c.value==='plank')?' · 断桥升起':''):reaction.text
  const {type}=fieldCast.option
  const enemies=guards.filter(g=>[target,...(reaction?.conduction||[])].some(p=>g.x===p.x&&g.z===p.z))
  // Offensive casts enter initiative with a real skill preview. Costs and
  // damage are resolved once by combat, never by the exploration UI.
  fieldCast.initiate=!!reaction&&!state.released&&!state.truce&&enemies.length>0&&
   (type==='风'||(type==='雷'&&!count))
+ fieldCast.curious=count&&!fieldCast.initiate&&!reaction.landing
+  ? interestedWildlife(trackPreview(state.elementTerrain,reaction),target,reaction):null
  $('applyCast').textContent=fieldCast.initiate?'迎战':'施放'
  if(fieldCast.initiate)$('castText').textContent=type==='雷'?'传导 · '+enemies.length+' 个目标':'风刃 · 击退'
  else if(reaction?.blooms)$('castText').textContent=reaction.text
@@ -1123,7 +1136,13 @@ function useFieldOption(option,target){
   const {x,z}=reaction.landing
   state.glide={a:player.position.clone(),b:new THREE.Vector3(x,heightAt(x,z),z),t:0}
   player.rotation.y=Math.atan2(x-player.position.x,z-player.position.z)
- }else castInCourt(f,option,player.position,target)
+ }else{
+  const changed=castInCourt(f,option,player.position,target)
+  if(state.currentLevel===5)for(const [a,path] of interestedWildlife(f,target,changed)){
+   a.userData.trail={path,version:f.version}
+   callCreature(creatureCatalog[a.userData.creatureId])
+  }
+ }
  syncTerrain()
  if(reaction.roll)court.roll(reaction.roll,heightAt)
  else surge.play(target,reaction)
@@ -1289,7 +1308,8 @@ function meetStray(){
   const current=state.creatures.find(v=>v.id===c.id)
   const story=method==='喂养'?'它咬住果子，呼出的寒气在泉面凝成冰花。':'它踩着你开出的路上了岸，轻轻碰了碰你的手。'
   const slots=state.creatures.map((v,i)=>button('rest'+i,'换下'+v.name)).join('')
-  dialog('西岸冷泉　 /　 '+method,'霜角愿意与你同行',`<p>${story}</p><p class="bond-line">${bonds[method].trait}</p>`,
+  const gift=(method==='喂养'||matchesTrack(c.id,f,spring))?trackText(c.id):''
+  dialog('西岸冷泉　 /　 '+method,'霜角愿意与你同行',`<p>${story}</p><p class="bond-line">${bonds[method].trait}</p>${gift?'<p>'+gift+'</p>':''}`,
     current||state.creatures.length<3?button('bringSpring','一起走','gold'):button('reserveSpring','留在后备','secondary')+slots)
   function join(slot){
    close()
@@ -1304,12 +1324,8 @@ function meetStray(){
    applyBond(member,method)
    member.bond=Math.max(hearts,member.bond)
    member.springBond=true;member.bondStory=story
-   if(h){
-  imprint(c,h);record('routes','花信 · '+h.mark)
-  state.elementTerrain.clearedNests.add(h.id)
-  c.bondStory=a.userData.free?'它记得你为它打开的归路。':'它记得你挡在追兵面前。'
- }
- record('routes','初遇 · '+method+' · '+creatureCatalog[id].name);record('seen',c.id)
+   if(matchesTrack(c.id,f,spring))member.track=c.id
+   record('routes','初遇 · '+method+' · '+c.name);record('seen',c.id)
    state.reserve[c.id]=member
    if(slot>=0){
     const resting=state.creatures[slot]
@@ -1349,11 +1365,54 @@ function meetNest(a){
   $('aid').onclick=()=>{close();state.wild=a;startBattle('level1-aid')}
  }
 }
+function interestedWildlife(field,target,reaction){
+ const found=new Map()
+ const occupied=new Set([player,...wildActors.filter(a=>a.visible&&a.userData.attuned)].map(a=>Math.round(a.position.x)+','+Math.round(a.position.z)))
+ for(const a of wildActors){
+  const u=a.userData
+  if(!a.visible||!u.wander||u.attuned)continue
+  const path=trailToCast(u.creatureId,field,a.position,target,reaction,occupied)
+  if(!path)continue
+  const end=path.at(-1)
+  occupied.add(end.x+','+end.z)
+  found.set(a,path)
+ }
+ return found
+}
+function followTracks(dt){
+ const f=state.elementTerrain
+ for(const a of wildActors){
+  const u=a.userData,t=u.trail
+  if(!a.visible||!t)continue
+  const p=a.position,c=creatureCatalog[u.creatureId]
+  if(t.path.length&&t.version!==f.version){
+   t.version=f.version
+   if(!matchesTrack(c.id,f,t.path.at(-1))||t.path.some(q=>!safeStep(f,q.x,q.z))){
+    u.trail=null;u.state='idle';u.home.copy(p);continue
+   }
+  }
+  if(!t.path.length){
+   a.rotation.y=Math.atan2(player.position.x-p.x,player.position.z-p.z)
+   continue
+  }
+  const q=t.path[0],dx=q.x-p.x,dz=q.z-p.z,d=Math.hypot(dx,dz)
+  const k=d?Math.min(1,dt*5.6/d):1
+  if(d>.01)a.rotation.y=Math.atan2(dx,dz)
+  p.x+=k*dx;p.z+=k*dz;p.y=heightAt(p.x,p.z);u.state='move'
+  if(k<1)continue
+  t.path.shift()
+  if(!t.path.length){
+   t.arrived=elapsed;u.attuned=true;u.state='happy';u.happyTime=0
+   spawnRecruitEffect(a,c.color);callCreature(c)
+  }
+ }
+}
 function showWildChoice(a){
  if(a.userData.habitat)return meetNest(a)
  const c=creatureCatalog[a.userData.creatureId],p=getCreatureProfile(c)
  callCreature(c)
  const lead=active(),resonance=lead?.type===c.type
+ const track=state.currentLevel===5&&tracks[c.id],gift=a.userData.attuned&&trackText(c.id)
  const recommended=({brookit:'喂养',voltkit:'救助',galeowl:'挑战',mossback:'救助',frosthorn:'喂养',emberling:'挑战'})[c.id]
  const methodText={
   喂养:'分享清凉果，先建立亲和关系。',
@@ -1362,9 +1421,9 @@ function showWildChoice(a){
  }
  const methodButtons=['喂养','救助','挑战'].map(method=>`<button class="btn ${method===recommended?'gold':'secondary'}" data-recruit-method="${method}">${method}${method===recommended?' · 推荐':''}</button>`).join('')
  const resonanceText=resonance?`<p class="bond-line">${lead.icon} ${lead.name} 感知到同属性回响，结伴时默契会额外提升。</p>`:''
- dialog('林间相遇',c.icon+' '+c.name,showcase(c,methodText[recommended])+`<p>特性　${p.passive} · ${p.passiveLabel}</p><p>喂养能在回合末治疗邻伴，救助能保护邻伴，挑战能强化贴身攻击。</p>${resonanceText}`,button('leave','离开','secondary')+button('observeWild','观察')+methodButtons)
+ dialog('林间相遇',c.icon+' '+c.name,showcase(c,gift||(track?track.hint:methodText[recommended]))+`<p>特性　${p.passive} · ${p.passiveLabel}</p><p>喂养能在回合末治疗邻伴，救助能保护邻伴，挑战能强化贴身攻击。</p>${resonanceText}`,button('leave','离开','secondary')+button('observeWild','观察')+methodButtons)
  $('leave').onclick=close
- $('observeWild').onclick=()=>modal.querySelector('[data-wild-readout]').textContent=c.desc+' '+p.guide.approach
+ $('observeWild').onclick=()=>modal.querySelector('[data-wild-readout]').textContent=gift||c.desc+' '+(track?track.hint:p.guide.approach)
  modal.querySelectorAll('[data-recruit-method]').forEach(choice=>choice.onclick=()=>{
   const method=choice.dataset.recruitMethod
   close();state.wild=a
@@ -1401,9 +1460,10 @@ function recruit(method){
  const h=a.userData.habitat
  const previousBond=bondValue(c)
  const lead=active(),resonance=lead?.type===c.type
- applyBond(c,method)
+ applyBond(c,method,resonance)
+ if(a.userData.attuned)c.track=id
  c.bond=Math.min(5,c.bond+Number(resonance))
- if(resonance){c.recruitTrait+=' · 元素共鸣';c.bonuses.supportPower=(c.bonuses.supportPower||0)+2;state.levelPaths.add('resonance')}
+ if(resonance){c.recruitTrait+=' · 元素共鸣';state.levelPaths.add('resonance')}
  if(h){
   imprint(c,h);record('routes','花信 · '+h.mark)
   state.elementTerrain.clearedNests.add(h.id)
@@ -1430,7 +1490,7 @@ function recruit(method){
    callCreature(c);fieldGrowth('encounter-'+a.uuid,a===stag?85:h?60:method==='喂养'?15:30,c.name+' · '+method)
    updateHUD()
   }
-  dialog(h?h.name+'　 /　 ✿ '+h.mark:'林间相遇　 /　 '+method,c.name+(member?'与你更加默契':'愿意与你同行'),showcase(c,c.bondStory+' '+(h?h.trait:c.recruitTrait)),
+  dialog(h?h.name+'　 /　 ✿ '+h.mark:'林间相遇　 /　 '+method,c.name+(member?'与你更加默契':'愿意与你同行'),showcase(c,(c.track?trackText(c.track):c.bondStory)+' '+(h?h.trait:c.recruitTrait)),
     member?button('keepWild','继续探索','gold'):button('keepWild','留在后备','secondary')+state.creatures.map((v,i)=>button('swapWild'+i,'换下'+v.name)).join(''))
   $('keepWild').onclick=()=>finish(-1)
   if(!member)state.creatures.forEach((v,i)=>$('swapWild'+i).onclick=()=>finish(i))
@@ -1840,10 +1900,11 @@ function renderBattle(){
  if(impact)tacticalHints.push(impact.kind==='enemy'?'相撞 · 双方失衡':impact.breaks?'撞碎掩体':'撞墙 · 失衡')
  if(elevationCue&&!tacticalHints.includes(elevationCue))tacticalHints.push(elevationCue)
  const tacticalHintText=tacticalHints.length?'　'+tacticalHints.join(' · '):''
+ const stride=!skill&&bs.preview.cells.find(p=>p.track)
  const preview=entering?plan.text+tacticalHintText+'　⚠ 落点有雷':plan?.reaction?.blooms===2?plan.reaction.text+tacticalHintText:plan?.ok&&plan.hits?.length?
   (plan.lock?'回合末 · ':'')+plan.hits.map(h=>(h.ally?'⚠ ':'')+name(h.id)+' −'+h.damage+(h.stun?' · 控制':'')+(h.moved&&!h.fall?' · '+(skill?.id==='gustpull'?'牵引':'击退')+(Math.abs(h.x-h.from.x)+Math.abs(h.z-h.from.z))+' 格':'')).join('　')+
   (plan.reaction?.conduction?.length?'　⚡ 传导':'')+(plan.reaction?.mist?.length?'　蒸雾':'')+tacticalHintText+(plan.seals?.length?'　印记共鸣':''):
-  (plan?.text||(!bs.ap?'行动点已用完':skill?'选择落点':''))+tacticalHintText
+  (plan?.text||(stride?stride.track+' · 金色区域 0 AP':!bs.ap?'行动点已用完':skill?'选择落点':''))+tacticalHintText
  const status=bs.ap+' / '+bs.maxAP+' AP'
  const helping=skill?.category==='支援'
  const ground=groundAim(skill)
@@ -1931,6 +1992,7 @@ const updateGrove=decorateGrove(THREE,world)
 legacyScenery.push(...world.children.slice(legacyStart))
 const court=createCourt(world,high,ledgeSteps)
 const spray=courtSpray(court.group)
+const glints=trailGlints(court.group)
 const surge=courtSurge(court.group,heightAt)
 const goldRim=new THREE.DirectionalLight('#ffe0a4',1.55)
 goldRim.position.set(9,6,3);court.group.add(goldRim)
@@ -2180,7 +2242,7 @@ function near(){
   if(state.released)return moon
   if(state.truce&&!fireSites.some(v=>v.visible)&&p.distanceTo(nodes.ruin.position)<7.5)return nodes.ruin
   if(p.distanceTo(moon.position)<1.98&&p.z<2.5)return moon
-  const choices=interactablesNow().filter(a=>!sentries.includes(a)&&p.distanceTo(a.position)<(a===stag?6.5:a.userData.habitat?(a.userData.free?9:6.5):a===moon?1.95:a===nodes.ruin?3:a.userData.id==='outer-landmark'?2.8:2.2))
+  const choices=interactablesNow().filter(a=>!sentries.includes(a)&&p.distanceTo(a.position)<(a===stag?6.5:a.userData.attuned?3:a.userData.habitat?(a.userData.free?9:6.5):a===moon?1.95:a===nodes.ruin?3:a.userData.id==='outer-landmark'?2.8:2.2))
   return choices.sort((a,b)=>p.distanceTo(a.position)-p.distanceTo(b.position))[0]
  }
  return interactablesNow().filter(a=>p.distanceTo(a.position)<5).sort((a,b)=>p.distanceTo(a.position)-p.distanceTo(b.position))[0]
@@ -2287,7 +2349,7 @@ function drawLabels(){
   if(player.position.distanceTo(a.position)<130)a.userData.revealed=true
   return a.userData.revealed
  }):[]
- const list=paused()||fieldCast?[]:scouting?[homeSite,...revealedLandmarks,...blooms,...(stag.visible?[stag]:[])]:bs?[...bs.units.filter(u=>u.hp&&(u.team==='enemy'||u===bs.selected)),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<(a.userData.habitat||a===stag?9:5))
+ const list=paused()||fieldCast?[]:scouting?[homeSite,...revealedLandmarks,...blooms,...(stag.visible?[stag]:[])]:bs?[...bs.units.filter(u=>u.hp&&(u.team==='enemy'||u===bs.selected)),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<(a.userData.habitat||a===stag||a.userData.attuned?9:5))
  const taken=[]
  const aimPos=b?.hover||b?.pos
  const plan=bs&&aimPos&&!paused()?bs.preview.check:null
@@ -2314,10 +2376,10 @@ function drawLabels(){
  const h=a.userData?.habitat
  const hit=enemy&&plan?.hits?.find(v=>v.id===a.id)
  const forecast=hit?(hit.fall?'坠崖':hit.lethal?'击倒':Math.max(0,a.hp-hit.damage)+(hit.stun?' · 控':hit.impactDamage?' ✦':'')):''
- const txt=!scouting&&a===stag&&state.elementTerrain.bend?.freed?'霆枝鹿 · 伸出手':scouting&&a===stag?'⚡ '+bend.name:scouting&&h?'✿ '+h.name:scouting?(a.userData.label.startsWith('已回应')?'✓ ':'◇ ')+(a.userData.baseLabel||a.userData.label).split(' · ')[0].replace('远端',''):seal?(a.active?'✓ ':'◇ ')+a.element+'印':bs?(enemy?a.name+' '+a.hp+(hit?' → '+forecast:battleStatusText(a)?' · '+battleStatusText(a):''):a.name):a.userData.label
+ const txt=!scouting&&a===stag&&state.elementTerrain.bend?.freed?'霆枝鹿 · 伸出手':scouting&&a===stag?'⚡ '+bend.name:scouting&&h?'✿ '+h.name:scouting?(a.userData.label.startsWith('已回应')?'✓ ':'◇ ')+(a.userData.baseLabel||a.userData.label).split(' · ')[0].replace('远端',''):seal?(a.active?'✓ ':'◇ ')+a.element+'印':bs?(enemy?a.name+' '+a.hp+(hit?' → '+forecast:battleStatusText(a)?' · '+battleStatusText(a):''):a.name):(a.userData.attuned?'✦ ':'')+a.userData.label
  if(txt!==el.textContent)el.textContent=txt
  el.className='tag'+(enemy?' foe':'')+(locked?' locked':'')
- if(a===stag)el.style.color=el.style.borderColor='#ffe489'
+ if(a===stag||a.userData?.attuned)el.style.color=el.style.borderColor='#ffe489'
  if(h){
   el.style.color=h.hue;el.style.borderColor=h.hue
   el.style.boxShadow='0 0 14px '+h.hue+'66'
@@ -2393,14 +2455,14 @@ function drawLabels(){
   tag.style.pointerEvents=seal.active?'none':'auto'
   svg+=`<ellipse cx="${p.x}" cy="${p.y}" rx="18" ry="12" stroke="${color}" stroke-width="3" fill="${color}" fill-opacity=".35"/>`
  }
- if(bs&&!paused()&&bs.ap>0&&state.currentLevel===5){
+ if(bs&&!paused()&&state.currentLevel===5){
   // On sunlit water a pale tile fill alone disappears. Trace the exterior
   // of the actual reachable cells and leave the centre open for targeting.
   const range=bs.preview
   const color=range.mode==='move'?'#47fbc2':'#ffe491'
   const key=[innerWidth,innerHeight,!!aimPos,...camera.matrixWorld.elements].join(',')
   if(rangeShape?.cells!==range.cells||key!==rangeShape.key)
-   rangeShape={cells:range.cells,key,svg:footprint(range.cells,project,color,aimPos?.035:.085)}
+   rangeShape={cells:range.cells,key,svg:footprint(range.cells,project,color,aimPos?.035:.085)+footprint(range.cells.filter(p=>p.track),project,'#ffda62',.36)}
   svg+=rangeShape.svg
  }
  if(plan){
@@ -2811,7 +2873,7 @@ function animate(now=performance.now()){
   // Wildlife can roam the newly enlarged basin instead of snapping back to
   // the old core rectangle. The bounds intentionally leave a small rim so
   // the outer silhouettes remain a destination rather than a hard wall.
-  if(state.currentLevel===5&&!paused()&&!state.battle&&!fieldCast)updateNests(dt)
+  if(state.currentLevel===5&&!paused()&&!state.battle&&!fieldCast){updateNests(dt);followTracks(dt)}
   if(tideMill.root.visible)tideMill.update(dt,elapsed,player.position.distanceTo(tideMill.root.position)<88,state.elementTerrain.millMode,wheelFed)
   const inBend=state.currentLevel===5&&player.position.distanceTo(stag.position)<105
   const anchor=stag.visible?stag.position:tacticalBattle?.state.units.find(u=>u.storm)?.mesh.position
@@ -2820,7 +2882,7 @@ function animate(now=performance.now()){
    stag.rotation.y=Math.atan2(player.position.x-bend.x,player.position.z-bend.z)
    updateCreatureAvatar(stag,elapsed,dt)
   }
-  updateWildlife(wildActors,elapsed,dt,{minX:-320,maxX:420,minZ:-250,maxZ:370})
+  updateWildlife(wildActors,elapsed,dt,{minX:-320,maxX:420,minZ:-250,maxZ:370},fieldCast?.curious)
   controls.update();camera.updateMatrixWorld()
   if(state.currentLevel===5){
    const distance=camera.position.distanceTo(controls.target)
@@ -2837,9 +2899,18 @@ function animate(now=performance.now()){
    }
    const subjects=[player,moon,stray,...followerActors,...sentries,...(tacticalBattle?.state.units.map(u=>u.mesh)||[])].filter(a=>a.visible)
    surge.update(dt)
-   spray(state.elementTerrain,subjects,dt)
+   const following=wildActors.filter(a=>a.visible&&a.userData.trail)
+   const curious=fieldCast?.curious
+   if(curious?.size)for(const [a,path] of curious){
+    const end=path.at(-1),p=a.position
+    const angle=Math.atan2(end.x-p.x,end.z-p.z)-a.rotation.y
+    a.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*Math.min(1,dt*9)
+   }
+   glints(following,elapsed,curious)
+   const shadowCasters=subjects.concat(following)
+   spray(state.elementTerrain,shadowCasters,dt)
    shades.forEach((m,i)=>{
-    const a=subjects[i];m.visible=!!a
+    const a=shadowCasters[i];m.visible=!!a
     if(a)m.position.set(a.position.x,heightAt(a.position.x,a.position.z)+.052,a.position.z)
    })
    for(const a of [...sentries,moon])if(a.visible)updateCreatureAvatar(a,elapsed,dt)
