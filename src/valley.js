@@ -107,9 +107,17 @@ export function createValley(parent,moss,woodland){
   return g
  }
  const trees=[]
- for(let i=0;i<245;i++){
+ // Keep the forest ring dramatic without turning the first approach into a
+ // wall of crowns.  The valley is large enough that a slightly lighter ring
+ // reads as depth, while the route from the southern spawn to the watercourt
+ // remains visible from the elevated exploration camera.
+ for(let i=0;i<196;i++){
   const a=rand()*tau,r=22+rand()*20,x=r*sin(a),z=-r*cos(a)
   if(z<0&&x>-11&&x<7&&r<23)continue
+  // A broken south-facing window gives the player a sightline to the
+  // waterfall and ruin.  It is deliberately irregular rather than a straight
+  // corridor, so the forest still feels grown-in when the camera turns.
+  if(z>0&&r<34&&Math.abs(x+z-8)<8&&Math.sin(a*7.0)>-.25)continue
   trees.push([x,z,4+rand()*8,-.08])
  }
  trees.push([-12,-9,12,0],[-10.8,-10,8,0],[2,-17,10,0],[11.8,-8,12,0],[12,-6,9,0])
