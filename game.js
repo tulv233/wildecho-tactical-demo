@@ -2220,7 +2220,14 @@ function drawLabels(){
  // for the contextual interaction card, while combat keeps unit labels.
  const scouting=surveying&&!bs&&!fieldCast&&state.currentLevel===5
  const blooms=scouting?nesting.filter(a=>a.visible&&(a.userData.met||player.position.distanceTo(a.position)<116)):[]
- const list=paused()||fieldCast?[]:scouting?[homeSite,...outerLandmarks,...blooms,...(stag.visible?[stag]:[])]:bs?[...bs.units.filter(u=>u.hp&&(u.team==='enemy'||u===bs.selected)),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<(a.userData.habitat||a===stag?9:5))
+ // Keep the basin large and quiet. A landmark earns a label only after the
+ // ranger has come close enough to read its silhouette. Once discovered it
+ // stays in the survey view, so returning players can plan a different route.
+ const revealedLandmarks=scouting?outerLandmarks.filter(a=>{
+  if(player.position.distanceTo(a.position)<130)a.userData.revealed=true
+  return a.userData.revealed
+ }):[]
+ const list=paused()||fieldCast?[]:scouting?[homeSite,...revealedLandmarks,...blooms,...(stag.visible?[stag]:[])]:bs?[...bs.units.filter(u=>u.hp&&(u.team==='enemy'||u===bs.selected)),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<(a.userData.habitat||a===stag?9:5))
  const taken=[]
  // Reserve the actual controls, including the roster that switches corners
  // on touch devices. Map destinations may share the same screen edge.
