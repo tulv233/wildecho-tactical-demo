@@ -705,7 +705,7 @@ $('survey').onclick=()=>{
 }
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.36 · 移动反馈</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.37 · 悬停战术预览</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -1661,7 +1661,7 @@ function startBattle(kind,flanking=false){
      for(let i=x-1;i<=x+1;i++)if(!field.get(i,bank))field.set(i,bank,'water')
    }
  }
- state.battle={kind,title,logs:[],skill:null,pos:null,targetId:null}
+ state.battle={kind,title,logs:[],skill:null,pos:null,hover:null,targetId:null}
  high.visible=state.currentLevel===5&&state.levelPaths.has('highwatch')||state.currentLevel!==5&&!kind.startsWith('level1-')
  ledgeSteps.visible=high.visible
  positionLedge(state.currentLevel===5?9:Math.round(player.position.x)-4,state.currentLevel===5?7:Math.round(player.position.z)+2)
@@ -1812,7 +1812,11 @@ function renderBattle(){
  // but the HUD should not announce the alternate solution up front.
  const goal=bs.seals.length?'沉眠水庭 · 遗迹营救':b.title
  const cast=i=>{const s=skillFor(u,i),key=s.key||s.id,maxPP=movePP(key);return {...s,maxPP,pp:u.pp?.[key]??maxPP}}
- const plan=b.pos?tacticalBattle.check(skill,b.pos):null
+ // `pos` is the committed click target. `hover` is a read-only tactical
+ // preview, so moving the mouse can teach the player without spending AP or
+ // accidentally changing the action that is ready to commit.
+ const previewPos=b.hover||b.pos
+ const plan=previewPos?tacticalBattle.check(skill,previewPos):null
  const entering=plan?.path&&bolt&&!bolt.blooms&&bolt.cells.some(p=>p.x===plan.pos.x&&p.z===plan.pos.z)
  // Make the shared height rule legible before the player commits.  The ledge
  // already changes positions and damage, but a player should be able to read
@@ -1861,7 +1865,14 @@ function renderBattle(){
  <div title="${plan?.text||''}" class="forecast ${plan&&!plan.ok?'danger':''}">${helping?'选择接受支援的伙伴 · ':''}${preview}</div>
  <div class="orders"><details class="notice"><summary>${b.logs[0]||'战斗记录'}</summary><div class="battle-log">${b.logs.map(line=>`<div>${line}</div>`).join('')||'暂无行动'}</div></details>
  ${button('retreat','撤退','secondary')}${button('move',helping?'取消':'移动')}${button('endTurn','结束回合',!bs.ap?'gold':'')}${button('commit',skill?'施放':'前往','gold')}</div></div>`
- $('commit').disabled=!plan?.ok
+ // A hover preview never commits by itself. The player must click the cell,
+ // which clears `hover` and writes the formal target to `pos`.
+ // `check` also refreshes the shared world preview used by the SVG overlay.
+ // Do not run a second check while hovering, otherwise the HUD would describe
+ // the hovered cell while the world line silently snapped back to the old
+ // committed target.
+ const committedPlan=b.hover?null:plan
+ $('commit').disabled=!!b.hover||!committedPlan?.ok
  el.querySelectorAll('[data-creature]').forEach(x=>x.onclick=()=>{
   if(!helping)return selectUnit(x.dataset.creature)
   b.pos=locate(allies.find(v=>v.id===x.dataset.creature));renderBattle()
@@ -1870,13 +1881,13 @@ function renderBattle(){
   const targetUnit=foes.find(v=>v.id===x.dataset.target)
   if(!targetUnit)return
   b.targetId=targetUnit.id
-  if(skill)b.pos=locate(targetUnit)
+  if(skill){b.pos=locate(targetUnit);b.hover=null}
   renderBattle()
  })
  el.querySelectorAll('[data-skill]').forEach(x=>x.onclick=()=>{
  const s=cast(+x.dataset.skill)
  if(s.key===skill?.key){resetAim();return}
- b.skill=s;tacticalBattle.previewSkill(s)
+ b.skill=s;b.hover=null;tacticalBattle.previewSkill(s)
  const target=foes.find(v=>v.id===b.targetId)
  b.pos=['heal','shield','tideguard','stoneguard','moonheal'].includes(s.id)?locate(u):s.id==='dash'||s.id==='bridge'||(s.element==='岩'&&s.id==='cast')?null:locate(target)
  renderBattle()
@@ -1894,9 +1905,10 @@ function renderBattle(){
  updateHUD()
 }
 function selectUnit(id){if(tacticalBattle.select(id))resetAim()}
-function resetAim(){state.battle.skill=null;state.battle.pos=null;tacticalBattle.preview();renderBattle()}
+function resetAim(){state.battle.skill=null;state.battle.pos=null;state.battle.hover=null;tacticalBattle.preview();renderBattle()}
 function aim(pos,unit){
  const b=state.battle;if(!b||paused())return
+ b.hover=null
  if(unit?.team==='player'&&b.skill?.id!=='skybolt'&&!['heal','shield','tideguard','stoneguard','moonheal'].includes(b.skill?.id))return selectUnit(unit.id)
  if(unit?.team==='enemy'){
   b.targetId=unit.id
@@ -2371,7 +2383,8 @@ function drawLabels(){
   tag.style.pointerEvents=seal.active?'none':'auto'
   svg+=`<ellipse cx="${p.x}" cy="${p.y}" rx="18" ry="12" stroke="${color}" stroke-width="3" fill="${color}" fill-opacity=".35"/>`
  }
- if(bs&&b.pos&&!paused()){
+ const aimPos=b?.hover||b?.pos
+ if(bs&&aimPos&&!paused()){
  const plan=bs.preview.check
  if(plan?.lock)svg+=footprint(plan.reaction.cells,project,plan.hits.some(h=>h.ally)?'#ff7955':'#ffdc54',.38)
  svg+=reactionOverlay(plan?.reaction,project)
@@ -2390,13 +2403,13 @@ function drawLabels(){
   for(const step of plan.path){svg+=line(from,step,'#ffea89');from=step}
  }else{
   const from=locate(bs.selected)
-  const obstruction=!plan?.ok&&b.skill&&state.elementTerrain.blocker(from,b.pos)
+  const obstruction=!plan?.ok&&b.skill&&state.elementTerrain.blocker(from,aimPos)
   if(obstruction){
    const [x,z]=obstruction.split(',').map(Number)
    svg+=line(from,{x,z},'#ff8070')+footprint([{x,z}],project,'#ff8070',.28)
-  }else svg+=line(bs.selected.mesh.position,b.pos,plan?.ok?'#ffea89':'#ff655b')
+  }else svg+=line(bs.selected.mesh.position,aimPos,plan?.ok?'#ffea89':'#ff655b')
  }
- for(const hit of plan?.hits||[])if(hit.moved)svg+=line(hit.from,hit,'white');else if(!plan.lock&&plan.hits.length>1&&!plan.reaction?.conduction?.length)svg+=line(b.pos,hit,'#9df5ff')
+ for(const hit of plan?.hits||[])if(hit.moved)svg+=line(hit.from,hit,'white');else if(!plan.lock&&plan.hits.length>1&&!plan.reaction?.conduction?.length)svg+=line(aimPos,hit,'#9df5ff')
  }
  if(aimSvg._last!==svg){aimSvg.innerHTML=svg;aimSvg._last=svg}
 }
@@ -2468,9 +2481,28 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false)
 window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);frameCamera(!!state.battle)})
 const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0)
-canvas.addEventListener('pointerleave',()=>hoverRoute=null)
+function clearBattleHover(){
+ if(!state.battle?.hover)return
+ state.battle.hover=null
+ renderBattle()
+}
+function updateBattleHover(e){
+ const b=state.battle
+ if(!b||!tacticalBattle||e.pointerType!=='mouse'||e.buttons||paused())return
+ camera.updateMatrixWorld();high.updateMatrixWorld()
+ ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera)
+ const p=ray.intersectObject(high)[0]?.point||ray.ray.intersectPlane(plane,new THREE.Vector3())
+ if(!p)return clearBattleHover()
+ const x=Math.round(p.x),z=Math.round(p.z),bounds=tacticalBattle.state.bounds
+ if(bounds&&(x<bounds.minX||x>bounds.maxX||z<bounds.minZ||z>bounds.maxZ))return clearBattleHover()
+ if(b.hover?.x===x&&b.hover?.z===z)return
+ b.hover={x,z}
+ renderBattle()
+}
+canvas.addEventListener('pointerleave',()=>{hoverRoute=null;clearBattleHover()})
 canvas.addEventListener('pointermove',e=>{
  hoverRoute=null
+ if(state.battle){updateBattleHover(e);return}
  if(e.pointerType!=='mouse'||e.buttons||paused()||state.battle||state.currentLevel!==5||(!fieldCast&&!surveying))return
  if(fieldCast?.locked)return
  ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera)
