@@ -2001,7 +2001,10 @@ function frameCamera(battle){
    // the world already had long outer routes.  Keep the tactical camera tight
    // while letting exploration show the next bend, companions and a distant
    // bearing in one shot.
-   const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?28:23
+   // The basin is authored as a long valley, so its default exploration read
+   // needs enough distance to show a bank, a route bend and one far bearing at
+   // the same time. Keep the tactical and field-cast distances unchanged.
+   const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?36:30
   if(t){
    if(battle&&state.battle?.kind==='thunderbend')center.set(bend.x,0,bend.z)
    if(battle&&state.battle?.kind==='final')center.set(11,0,5)
@@ -2017,7 +2020,7 @@ function frameCamera(battle){
    center.z-=Math.sin(angle)*(portrait?.46:1.08)
    center.y+=1.22
   }
-  const pitch=overview?1.16:t?.95:.47
+  const pitch=overview?1.16:t?.95:.5
   controls.target.copy(center)
   camera.position.copy(center).add(new THREE.Vector3(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch)).multiplyScalar(d))
   controls.update();camera.updateMatrixWorld();return
