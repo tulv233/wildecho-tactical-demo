@@ -392,7 +392,8 @@ export function createCourt(world, high, steps) {
    if(bank.a>.41 && bank.a+n*.39>.50){
     float coal=texture2D(moss,p*.62+vec2(.08,-.17)*t).r;
     float glow=smoothstep(.12,.35,coal+n*.38)*bank.a;
-    gl_FragColor=vec4(mix(vec3(.045,.012,.007),vec3(.86,.13,.012),glow),1.);
+    float ember=(1.-smoothstep(.41,.74,bank.a))*(.6+.4*sin(t*6.+p.x*3.+n*8.));
+    gl_FragColor=vec4(mix(vec3(.045,.012,.007),vec3(.86,.13,.012),glow)+vec3(1.,.36,.04)*ember,1.);
    }else if(bank.b>.47){gl_FragColor=vec4(vec3(.011,.026,.034)*(.1+n*4.+(1.-bank.b)*3.),1.);}
    else{
     if(edge<.51)discard;
@@ -409,9 +410,11 @@ export function createCourt(world, high, steps) {
     water+=vec3(.44,.79,.83)*sparkle;
     water+=vec3(1.,.72,.34)*exp(-stripe*stripe*.52)*(.06+1.55*sparkle);
     water+=vec3(.08,.22,.21)*(1.-smoothstep(.02,.19,caustic));
-    water+=vec3(.24,.52,.48)*(1.-smoothstep(.51,.64,edge));
+    float foam=1.-smoothstep(.51,.68,edge);
+    water+=vec3(.28,.58,.55)*foam*(.86+.24*wave);
     vec3 ice=vec3(.16,.58,.79)+.25*n;
     if(bank.g>.25){
+     ice+=vec3(.46,.56,.58)*(1.-smoothstep(.46,.78,bank.g))*(.85+.15*sin(t*2.+p.x+p.y));
      float cut=fissure(p*1.43+.043*n);
      float grain=1.-smoothstep(.003,.032,cut);
      ice+=grain*vec3(.54,.59,.65)+.26*refl+.12*(1.-smoothstep(.12,.44,cut));
@@ -449,51 +452,10 @@ export function createCourt(world, high, steps) {
  blades.setAttribute('position',new T.Float32BufferAttribute(grass,3));blades.setAttribute('color',new T.Float32BufferAttribute(bladeColors,3));blades.computeVertexNormals()
  const straw=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
  const patch=new T.Group();group.add(patch)
- // Small ground-level marks make changed terrain legible from the normal
- // tactical camera. They deliberately stay quieter than spell effects so a
- // player can discover the rule from the space itself.
- const terrainFrameGeo=new T.BufferGeometry()
- terrainFrameGeo.setAttribute('position',new T.Float32BufferAttribute([
-  -.43,0,-.43, .43,0,-.43, .43,0,-.43, .43,0,.43,
-  .43,0,.43, -.43,0,.43, -.43,0,.43, -.43,0,-.43
- ],3))
- const terrainCrossGeo=new T.BufferGeometry()
- terrainCrossGeo.setAttribute('position',new T.Float32BufferAttribute([
-  -.34,0,-.34, .34,0,.34, .34,0,-.34, -.34,0,.34
- ],3))
- const terrainRingGeo=new T.RingGeometry(.27,.31,16)
- const terrainMarkItems=[]
- const terrainMarkStyle={
-  water:{frame:'#79e7ff',ring:'#b6f7ff',opacity:.32},
-  ice:{frame:'#d5fbff',ring:'#9be7ff',opacity:.38},
-  fire:{frame:'#ffb34e',ring:'#ff6b32',opacity:.40},
-  rock:{frame:'#e1bf83',ring:'#f2d59f',opacity:.34}
- }
- function terrainMark(x,y,z,type){
-  const style=terrainMarkStyle[type]
-  if(!style)return
-  const holder=new T.Group();holder.position.set(x,y+.055,z)
-  const frame=new T.LineSegments(terrainFrameGeo,new T.LineBasicMaterial({
-   color:style.frame,transparent:true,opacity:style.opacity,depthWrite:false
-  }))
-  const ring=new T.Mesh(terrainRingGeo,new T.MeshBasicMaterial({
-   color:style.ring,transparent:true,opacity:style.opacity*.58,depthWrite:false,side:T.DoubleSide
-  }))
-  ring.rotation.x=-Math.PI/2
-  holder.add(frame,ring)
-  if(type==='ice'){
-   const cross=new T.LineSegments(terrainCrossGeo,new T.LineBasicMaterial({
-    color:'#ffffff',transparent:true,opacity:.19,depthWrite:false
-   }))
-   holder.add(cross)
-  }
-  if(type==='rock'){
-   frame.rotation.z=Math.PI/4
-   ring.scale.setScalar(1.12)
-  }
-  holder.userData={terrainMark:type,phase:(x*17.3+z*9.1)%6.28,baseOpacity:style.opacity}
-  patch.add(holder);terrainMarkItems.push(holder)
- }
+ // A single instanced brass rim identifies movable rocks. The pool shader
+ // draws the actual wet, frozen and smouldering boundaries from the field mask.
+ const stoneRim=new T.RingGeometry(.622,.652,32).rotateX(-Math.PI/2)
+ const rimMaterial=new T.MeshBasicMaterial({color:'#ffdd94',transparent:true,opacity:.42,depthWrite:false})
  // Anchor each tuft at its own world-space base, then turn the plume
  // towards the eye. Scorched soil still marks the live footprint from above.
  const flame=new T.ShaderMaterial({
@@ -597,8 +559,8 @@ export function createCourt(world, high, steps) {
  }),17*13*2)
  steam.frustumCulled=false;steam.count=0;group.add(steam)
  function sync(f,heightAt){
-  const boards=[],flames=[]
-  data.fill(0);patch.clear();terrainMarkItems.length=0
+  const boards=[],flames=[],rims=[]
+  data.fill(0);patch.clear()
   steam.count=0
   for(const [key,turns] of f.mistTurns){
    const [x,z]=key.split(',').map(Number),y=heightAt(x,z)
@@ -615,11 +577,9 @@ export function createCourt(world, high, steps) {
    if(x<COURT_MIN_X||x>=COURT_MIN_X+COURT_W||z<COURT_MIN_Z||z>=COURT_MIN_Z+COURT_H)continue
    const y=heightAt(x,z)
    if(['water','river','ice','gap'].includes(t))data[((z-COURT_MIN_Z)*COURT_W+x-COURT_MIN_X)*4+(t==='ice'?1:t==='gap'?2:0)]=255
-   if(t==='water'||t==='river')terrainMark(x,y,z,'water')
-   if(t==='ice')terrainMark(x,y,z,'ice')
    if(t==='rock'){
+    rims.push([x,y+.068,z,0])
     const o=mesh(rubble,rock,x,y+.32,z,patch);o.scale.set(.62,.73,.63);o.castShadow=true
-    terrainMark(x,y,z,'rock')
    }
    if(t==='ford'){
     const o=mesh(rubble,step,x,y-.23,z,patch)
@@ -634,14 +594,13 @@ export function createCourt(world, high, steps) {
    if(t==='vegetation')mesh(blades,straw,x,y,z,patch)
    if(t==='fire'){
     data[((z-COURT_MIN_Z)*COURT_W+x-COURT_MIN_X)*4+3]=255
-    terrainMark(x,y,z,'fire')
     for(let i=0;i<3;i++){
      const a=i*2.094+x*7.28+z*3.41
      flames.push([x+.31*Math.cos(a),y+.09,z+.31*Math.sin(a),0])
     }
    }
   }
-  batch(plank,bark,boards);batch(fire,flame,flames)
+  batch(stoneRim,rimMaterial,rims);batch(plank,bark,boards);batch(fire,flame,flames)
   mask.needsUpdate=true
  }
  // Inlaid bronze and a luminous helix echo the carved gate across the pool.
@@ -669,11 +628,6 @@ export function createCourt(world, high, steps) {
   },update(time,focusDistance=0){
    pool.uniforms.time.value=time;updateBlooms(time);updateValley(time,focusDistance);updateRoll(time)
    pollen.position.set(.22*Math.sin(time*.28),.18*Math.cos(time*.43),.16*Math.sin(time*.57))
-   for(const mark of terrainMarkItems){
-    const d=mark.userData, wave=.5+.5*Math.sin(time*2.1+d.phase)
-    mark.position.y=.055+.012*wave
-    mark.children[0].material.opacity=d.baseOpacity*(.72+.28*wave)
-    mark.children[1].material.opacity=d.baseOpacity*.58*(.66+.34*wave)
-   }
+   rimMaterial.opacity=.36+.1*Math.sin(time*2.1)
   }}
 }

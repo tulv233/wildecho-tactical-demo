@@ -705,7 +705,7 @@ $('survey').onclick=()=>{
 }
 function showLevelSelect(){
  clearCast();resetInput()
- menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.38 · 环境状态反馈</div><h1>野境回响</h1>
+ menu.innerHTML=`<div class="level-card"><div class="level-kicker">WILDECHO　 /　 V1.39 · 冰风回廊</div><h1>野境回响</h1>
  <div class="modal-actions">${button('resume','返回游戏')}${records.checkpoint?button('load','续玩第 '+records.checkpoint.index+' 关','gold'):''}${button('dex','伙伴图鉴','secondary')}</div>
  <div class="level-grid"><button class="level-choice survival-choice" data-survival><span class="level-number">✧</span><span><b>回响生存挑战</b><small>自由编队 · 五波守林 · 波间强化</small></span><em>最高 ${records.best}/5 波</em></button>
  ${LEVELS.map(l=>`<button class="level-choice ${records.done[l.id]?'done':''}" data-level="${l.id}"><span class="level-number">${l.id}</span><span><b>${l.title}</b><small>${l.subtitle}</small></span><em>${records.done[l.id]?'已完成':'独立挑战'}</em></button>`).join('')}</div>
@@ -1798,6 +1798,8 @@ const battleStatusText=u=>{
  const seen=new Set();
  return Object.entries(u?.statuses||{}).filter(([id,v])=>v?.turns&&!(id==='paralyzed'&&u.statuses?.stunned?.turns)&&!(id==='stunned'&&u.statuses?.frozen?.turns)).map(([id,v])=>{if(seen.has(id))return '';seen.add(id);return (labels[id]||id)+(v.turns>1?v.turns:'')}).filter(Boolean).join(' · ');
 }
+// Ground casts must still reach cells hidden behind an enemy label or model.
+const groundAim=s=>s&&(s.id==='dash'||s.id==='bridge'||(s.element==='岩'&&s.id==='cast'))
 function renderBattle(){
  if(!tacticalBattle)return
  const bs=tacticalBattle.state,b=state.battle,el=$('battle'),u=bs.selected
@@ -1830,18 +1832,21 @@ function renderBattle(){
  // the action.  Previously the hit list replaced most of plan.text, which
  // hid high-ground, cover and matchup information exactly when the player was
  // deciding whether a position was worth spending AP on.
- const tacticalHints=[...new Set(String(plan?.text||'').split(' · ').filter(part=>
-  /高地|低地|掩护|效果拔群|效果减弱|正面减伤|侧后破甲|孤立|失衡|暴露|火区|断崖坠落|击退|牵引|传导/.test(part)
+ const tacticalHints=[...new Set(String(plan?.text||'').replace(plan?.reaction?.text||'','').split(' · ').filter(part=>
+  /高地|低地|掩护|效果拔群|效果减弱|正面减伤|侧后破甲|孤立|失衡|暴露|火区|断崖坠落|传导/.test(part)
  ))]
+ const impact=plan?.reaction?.impact
+ if(plan?.reaction?.slide)tacticalHints.push('冰滑 +'+plan.reaction.slide+' 格')
+ if(impact)tacticalHints.push(impact.kind==='enemy'?'相撞 · 双方失衡':impact.breaks?'撞碎掩体':'撞墙 · 失衡')
  if(elevationCue&&!tacticalHints.includes(elevationCue))tacticalHints.push(elevationCue)
  const tacticalHintText=tacticalHints.length?'　'+tacticalHints.join(' · '):''
  const preview=entering?plan.text+tacticalHintText+'　⚠ 落点有雷':plan?.reaction?.blooms===2?plan.reaction.text+tacticalHintText:plan?.ok&&plan.hits?.length?
-  (plan.lock?'回合末 · ':'')+plan.hits.map(h=>(h.ally?'⚠ ':'')+name(h.id)+' −'+h.damage+(h.stun?' · 控制':'')+(h.moved?' · 位移':'')).join('　')+
+  (plan.lock?'回合末 · ':'')+plan.hits.map(h=>(h.ally?'⚠ ':'')+name(h.id)+' −'+h.damage+(h.stun?' · 控制':'')+(h.moved&&!h.fall?' · '+(skill?.id==='gustpull'?'牵引':'击退')+(Math.abs(h.x-h.from.x)+Math.abs(h.z-h.from.z))+' 格':'')).join('　')+
   (plan.reaction?.conduction?.length?'　⚡ 传导':'')+(plan.reaction?.mist?.length?'　蒸雾':'')+tacticalHintText+(plan.seals?.length?'　印记共鸣':''):
   (plan?.text||(!bs.ap?'行动点已用完':skill?'选择落点':''))+tacticalHintText
  const status=bs.ap+' / '+bs.maxAP+' AP'
  const helping=skill?.category==='支援'
- const ground=skill&&(skill.id==='dash'||skill.id==='bridge')
+ const ground=groundAim(skill)
  const hpBar=(v,loss=0)=>{
   const after=Math.max(0,v.hp-loss)
   return `<span class="health"><i style="width:${after/v.maxHp*100}%;background:${after<v.maxHp*.2?'#ff856b':after<v.maxHp*.5?'#ffcf66':'#74eab2'}"></i><i style="width:${(v.hp-after)/v.maxHp*100}%"></i></span>`
@@ -1889,7 +1894,7 @@ function renderBattle(){
  if(s.key===skill?.key){resetAim();return}
  b.skill=s;b.hover=null;tacticalBattle.previewSkill(s)
  const target=foes.find(v=>v.id===b.targetId)
- b.pos=['heal','shield','tideguard','stoneguard','moonheal'].includes(s.id)?locate(u):s.id==='dash'||s.id==='bridge'||(s.element==='岩'&&s.id==='cast')?null:locate(target)
+ b.pos=['heal','shield','tideguard','stoneguard','moonheal'].includes(s.id)?locate(u):groundAim(s)?null:locate(target)
  renderBattle()
  })
  $('commit').onclick=()=>{
@@ -2045,25 +2050,8 @@ function frameCamera(battle){
   const t=!!battle||!!fieldCast||surveying
   const overview=surveying&&!battle&&!fieldCast
   const angle=overview?0:t?Math.atan2(prior.x,prior.z):explorationYaw
-   // Give the flagship valley a wider first-person read.  The previous
-   // framing made the walkable basin feel like a small courtyard even though
-   // the world already had long outer routes.  Keep the tactical camera tight
-   // while letting exploration show the next bend, companions and a distant
-   // bearing in one shot.
-   // The basin is authored as a long valley, so its default exploration read
-   // needs enough distance to show a bank, a route bend and one far bearing at
-   // the same time. Keep the tactical and field-cast distances unchanged.
-   // The basin has already grown into a real valley. Keep the ranger readable,
-   // but let the normal exploration frame show a little more of the next
-   // route, the water edge and one distant bearing at the same time.
-   // Keep exploration wide enough to read the valley as one connected space.
-   // Tactical framing remains close and unchanged in the battle branch above.
-   // The flagship is authored as a broad basin.  A closer default made the
-   // same space read like a tiny clearing, especially on the compact browser
-   // viewport used for the first visit.  Pull the exploration frame back one
-   // measured step so the next bank, route bend and a distant landmark share
-   // the first composition.  Tactical and field-cast views stay unchanged.
-   const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?66:74
+  // Keep the team legible at walking distance. Survey mode owns the wide view.
+  const d=overview?(portrait?180:248):t?Math.max(fieldCast?20:18,10/Math.min(1,innerWidth/innerHeight)):portrait?26:22
   if(t){
    if(battle&&state.battle?.kind==='thunderbend')center.set(bend.x,0,bend.z)
    if(battle&&state.battle?.kind==='final')center.set(11,0,5)
@@ -2075,11 +2063,11 @@ function frameCamera(battle){
    }
   }
   else {
-   center.x+=Math.cos(angle)*(portrait?.46:1.08)
-   center.z-=Math.sin(angle)*(portrait?.46:1.08)
+   center.x-=Math.sin(angle)*3
+   center.z-=Math.cos(angle)*3
    center.y+=1.22
   }
-  const pitch=overview?1.16:t?.95:.86
+  const pitch=overview?1.16:t?.95:portrait?.65:.55
   controls.target.copy(center)
   camera.position.copy(center).add(new THREE.Vector3(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch)).multiplyScalar(d))
   controls.update();camera.updateMatrixWorld();return
@@ -2278,13 +2266,15 @@ const project=(p,dy=0)=>{
  return {x:(v.x+1)*innerWidth/2,y:(1-v.y)*innerHeight/2}
 }
 const labels=new Map()
+let rangeShape=null
 const aimSvg=document.createElementNS('http://www.w3.org/2000/svg','svg')
 $('world-labels').append(aimSvg)
 function drawLabels(){
  const bs=tacticalBattle?.state,b=state.battle
  // Show nearby landmarks so the player can read the terrain around them. Far
  // landmarks remain unlabelled until discovered by walking closer.
- const nearbySeals=bs?.selected?[...bs.seals].filter(s=>Math.hypot(s.x-bs.selected.mesh.position.x,s.z-bs.selected.mesh.position.z)<4):[]
+ const resonant=s=>b?.skill?.element===s.element&&b.skill.category!=='支援'&&!groundAim(b.skill)
+ const nearbySeals=bs?.selected?bs.seals.filter(s=>s.active||resonant(s)||Math.hypot(s.x-bs.selected.mesh.position.x,s.z-bs.selected.mesh.position.z)<4):[]
  // Exploration should be read from silhouettes and movement first. Keep only
  // a nearby wild creature discoverable in-world. Landmark names are reserved
  // for the contextual interaction card, while combat keeps unit labels.
@@ -2299,6 +2289,11 @@ function drawLabels(){
  }):[]
  const list=paused()||fieldCast?[]:scouting?[homeSite,...revealedLandmarks,...blooms,...(stag.visible?[stag]:[])]:bs?[...bs.units.filter(u=>u.hp&&(u.team==='enemy'||u===bs.selected)),...nearbySeals]:interactablesNow().filter(a=>a.userData.id==='wildlife'&&player.position.distanceTo(a.position)<(a.userData.habitat||a===stag?9:5))
  const taken=[]
+ const aimPos=b?.hover||b?.pos
+ const plan=bs&&aimPos&&!paused()?bs.preview.check:null
+ // Keep projected landings visible, especially for a push away from the camera.
+ for(const hit of plan?.hits||[])if(hit.moved)taken.push({...project(hit,.2),w:38})
+ if(plan?.reaction?.impact)taken.push({...project(plan.reaction.impact,.42),w:32})
  // Reserve the actual controls, including the roster that switches corners
  // on touch devices. Map destinations may share the same screen edge.
  const avoid=scouting?['roster','joystick','mobile-interact','interaction'].map(id=>$(id).getBoundingClientRect()).filter(r=>r.width&&r.height):[]
@@ -2312,11 +2307,14 @@ function drawLabels(){
  if(seal)el.dataset.seal=a.element
  if(bs&&a.team==='player'){el.style.pointerEvents='none';el.tabIndex=-1}
  }
- const p=seal?project(a,.65):project(bs?a.mesh.position:a.position,a.storm?2.95:a===stag?3.3:bs?1.65:1.93)
+ const p=seal?project(a,.1):project(bs?a.mesh.position:a.position,a.storm?2.95:a===stag?3.3:bs?1.65:1.93)
  const enemy=bs&&a.team==='enemy'
+ if(enemy)el.style.pointerEvents=groundAim(b.skill)?'none':''
  const locked=bs&&(enemy?a.id===b.targetId:a===bs.selected)
  const h=a.userData?.habitat
- const txt=!scouting&&a===stag&&state.elementTerrain.bend?.freed?'霆枝鹿 · 伸出手':scouting&&a===stag?'⚡ '+bend.name:scouting&&h?'✿ '+h.name:scouting?(a.userData.label.startsWith('已回应')?'✓ ':'◇ ')+(a.userData.baseLabel||a.userData.label).split(' · ')[0].replace('远端',''):seal?(a.active?'✓ ':'◇ ')+a.element+'印':bs?(enemy?a.name+' '+a.hp+(battleStatusText(a)?' · '+battleStatusText(a):''):a.name):a.userData.label
+ const hit=enemy&&plan?.hits?.find(v=>v.id===a.id)
+ const forecast=hit?(hit.fall?'坠崖':hit.lethal?'击倒':Math.max(0,a.hp-hit.damage)+(hit.stun?' · 控':hit.impactDamage?' ✦':'')):''
+ const txt=!scouting&&a===stag&&state.elementTerrain.bend?.freed?'霆枝鹿 · 伸出手':scouting&&a===stag?'⚡ '+bend.name:scouting&&h?'✿ '+h.name:scouting?(a.userData.label.startsWith('已回应')?'✓ ':'◇ ')+(a.userData.baseLabel||a.userData.label).split(' · ')[0].replace('远端',''):seal?(a.active?'✓ ':'◇ ')+a.element+'印':bs?(enemy?a.name+' '+a.hp+(hit?' → '+forecast:battleStatusText(a)?' · '+battleStatusText(a):''):a.name):a.userData.label
  if(txt!==el.textContent)el.textContent=txt
  el.className='tag'+(enemy?' foe':'')+(locked?' locked':'')
  if(a===stag)el.style.color=el.style.borderColor='#ffe489'
@@ -2336,7 +2334,15 @@ function drawLabels(){
    if(room(y+d)){y+=d;break}
    if(room(y-d)){y-=d;break}
   }
- }else while(overlaps(y))y-=gap
+ }else{
+  // When the upper row is full, use the next free row below the unit.
+  const origin=y
+  while(y>=25&&overlaps(y))y-=gap
+  if(y<25){
+   y=origin
+   while(overlaps(y))y+=gap
+  }
+ }
  taken.push({x,y,w})
  el.style.transform=`translate(${Math.round(x-w/2)}px,${Math.round(y-20)}px)`
  }
@@ -2378,14 +2384,26 @@ function drawLabels(){
  if(bs&&!paused())for(const seal of bs.seals){
   const p=project(seal,.18),color=seal.active?'#8ef0be':seal.element==='火'?'#ff9364':'#ffe272'
   const tag=labels.get(seal)
-  if(!tag)continue
+  if(!tag){
+   // A quiet inlay remains visible before the team discovers the rune.
+   svg+=`<g transform="translate(${p.x} ${p.y}) scale(1 .76)" stroke="${color}" stroke-width="2"><circle r="12" fill="#122d30" fill-opacity=".72"/><path d="M0 -8L6 0L0 8L-6 0Z" fill="none"/></g>`
+   continue
+  }
   tag.style.color=tag.style.borderColor=color
   tag.style.pointerEvents=seal.active?'none':'auto'
   svg+=`<ellipse cx="${p.x}" cy="${p.y}" rx="18" ry="12" stroke="${color}" stroke-width="3" fill="${color}" fill-opacity=".35"/>`
  }
- const aimPos=b?.hover||b?.pos
- if(bs&&aimPos&&!paused()){
- const plan=bs.preview.check
+ if(bs&&!paused()&&bs.ap>0&&state.currentLevel===5){
+  // On sunlit water a pale tile fill alone disappears. Trace the exterior
+  // of the actual reachable cells and leave the centre open for targeting.
+  const range=bs.preview
+  const color=range.mode==='move'?'#47fbc2':'#ffe491'
+  const key=[innerWidth,innerHeight,!!aimPos,...camera.matrixWorld.elements].join(',')
+  if(rangeShape?.cells!==range.cells||key!==rangeShape.key)
+   rangeShape={cells:range.cells,key,svg:footprint(range.cells,project,color,aimPos?.035:.085)}
+  svg+=rangeShape.svg
+ }
+ if(plan){
  if(plan?.lock)svg+=footprint(plan.reaction.cells,project,plan.hits.some(h=>h.ally)?'#ff7955':'#ffdc54',.38)
  svg+=reactionOverlay(plan?.reaction,project)
  const line=(p,q,col)=>{const a=project(p,.2),v=project(q,.2)
@@ -2409,7 +2427,26 @@ function drawLabels(){
    svg+=line(from,{x,z},'#ff8070')+footprint([{x,z}],project,'#ff8070',.28)
   }else svg+=line(bs.selected.mesh.position,aimPos,plan?.ok?'#ffea89':'#ff655b')
  }
- for(const hit of plan?.hits||[])if(hit.moved)svg+=line(hit.from,hit,'white');else if(!plan.lock&&plan.hits.length>1&&!plan.reaction?.conduction?.length)svg+=line(aimPos,hit,'#9df5ff')
+ const impact=plan?.reaction?.impact
+ if(impact){
+  const end=plan.hits.find(h=>h.direct)
+  if(end)svg+=line(end,impact,'#ffa162')
+  const {x,y}=project(impact,.42)
+  svg+=`<path d="M${x-8} ${y-8}l16 16m-16 0l16 -16" stroke="#ffbe68" stroke-linecap="round" stroke-width="4"/>`
+ }
+ for(const hit of plan.hits||[]){
+  if(hit.moved){
+   const p=project(hit.from,.2),q=project(hit,.2)
+   const tint=hit.fall?'#ff7553':plan.reaction?.slide?'#81faff':'#fff2b6'
+   const angle=Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI
+   svg+=`<path d="M${p.x} ${p.y}L${q.x} ${q.y}" stroke="#12363a" stroke-width="7" opacity=".8"/>
+   <path d="M${p.x} ${p.y}L${q.x} ${q.y}" stroke="${tint}" stroke-width="3.5" stroke-linecap="round"/>
+   <g transform="translate(${q.x} ${q.y}) rotate(${angle})">
+    <circle r="13" fill="#16383f" stroke="${tint}" stroke-width="2"/>
+    <path d="M8 0L-6 -8L-3 0L-6 8Z" fill="${tint}"/>
+   </g>`
+  }else if(!plan.lock&&!impact&&plan.hits.length>1&&!plan.reaction?.conduction?.length)svg+=line(aimPos,hit,'#9df5ff')
+ }
  }
  if(aimSvg._last!==svg){aimSvg.innerHTML=svg;aimSvg._last=svg}
 }
@@ -2481,6 +2518,9 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false)
 window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);frameCamera(!!state.battle)})
 const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0)
+function groundPoint(){
+ return (high.visible&&ray.intersectObject(high)[0]?.point)||ray.ray.intersectPlane(plane,new THREE.Vector3())
+}
 function clearBattleHover(){
  if(!state.battle?.hover)return
  state.battle.hover=null
@@ -2491,7 +2531,7 @@ function updateBattleHover(e){
  if(!b||!tacticalBattle||e.pointerType!=='mouse'||e.buttons||paused())return
  camera.updateMatrixWorld();high.updateMatrixWorld()
  ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera)
- const p=ray.intersectObject(high)[0]?.point||ray.ray.intersectPlane(plane,new THREE.Vector3())
+ const p=groundPoint()
  if(!p)return clearBattleHover()
  const x=Math.round(p.x),z=Math.round(p.z),bounds=tacticalBattle.state.bounds
  if(bounds&&(x<bounds.minX||x>bounds.maxX||z<bounds.minZ||z>bounds.maxZ))return clearBattleHover()
@@ -2506,7 +2546,7 @@ canvas.addEventListener('pointermove',e=>{
  if(e.pointerType!=='mouse'||e.buttons||paused()||state.battle||state.currentLevel!==5||(!fieldCast&&!surveying))return
  if(fieldCast?.locked)return
  ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera)
- const p=ray.intersectObject(high)[0]?.point||ray.ray.intersectPlane(plane,new THREE.Vector3())
+ const p=groundPoint()
  if(!p)return
  const x=Math.round(p.x),z=Math.round(p.z)
  if(fieldCast){
@@ -2527,7 +2567,7 @@ canvas.addEventListener('pointerup',e=>{
  camera.updateMatrixWorld();high.updateMatrixWorld()
  ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera)
  if(fieldCast){
-  const p=ray.intersectObject(high)[0]?.point||ray.ray.intersectPlane(plane,new THREE.Vector3())
+  const p=groundPoint()
   if(p){fieldCast.locked=true;targetCast({x:Math.round(p.x),z:Math.round(p.z)})}
   return
  }
@@ -2538,7 +2578,7 @@ canvas.addEventListener('pointerup',e=>{
  if(!units&&state.currentLevel===5){
   state.walkOrder=null
   if(!hit){
-   const ground=ray.intersectObject(high)[0]?.point||ray.ray.intersectPlane(plane,new THREE.Vector3())
+   const ground=groundPoint()
    if(!ground)return
    const x=Math.round(ground.x),z=Math.round(ground.z)
    if(x===12&&z===4&&rootGateActor.visible)return interact(rootGateActor)
@@ -2548,17 +2588,24 @@ canvas.addEventListener('pointerup',e=>{
    return
   }
  }
+ if(units&&state.battle.skill&&tacticalBattle.state.seals.length){
+  // A model can obscure a matching floor rune. Honor the actual tile
+  // if the shared forecast says the cast activates it.
+  const p=groundPoint()
+  const seal=p&&tacticalBattle.state.seals.find(s=>s.x===Math.round(p.x)&&s.z===Math.round(p.z))
+  if(seal&&tacticalBattle.check(state.battle.skill,seal).seals.length)return aim({x:seal.x,z:seal.z})
+ }
  if(hit){
  if(!units)return interact(hit)
  const u=units.find(v=>v.mesh===hit),skill=state.battle.skill
  // A tail or horn can overlap the centre of a different, usable tile.
  // Keep body clicks for switching allies and give the grid its centre back.
- const ground=high.visible&&ray.intersectObject(high)[0]?.point||ray.ray.intersectPlane(plane,new THREE.Vector3())
- if(ground&&(!skill||u.team==='player'&&skill.category!=='支援')){
+ const ground=groundPoint()
+ if(ground&&(!skill||groundAim(skill)||u.team==='player'&&skill.category!=='支援')){
   const cell={x:Math.round(ground.x),z:Math.round(ground.z)}
   const pick=project(cell),body=project(u.mesh.position,.58)
   const dist=p=>Math.hypot(p.x-e.clientX,p.y-e.clientY)
-  if(dist(pick)<dist(body)&&tacticalBattle.check(skill,cell).ok)return aim(cell)
+  if((groundAim(skill)||dist(pick)<dist(body))&&tacticalBattle.check(skill,cell).ok)return aim(cell)
  }
  return aim(locate(u),u)
  }

@@ -334,13 +334,26 @@ export function createTacticalBattle({
       for (const hit of reaction.hits) spellBurst(cell(hit), s, color, .88);
     } else if (s?.element === '风') {
       for (const hit of reaction.hits) spellBeam(cell(origin), cell(hit), s, color);
-    } else if (['水','火','冰','岩'].includes(s?.element)) {
+      const impact=reaction.impact;
+      if (impact) {
+        const wall=impact.kind==='wall';
+        const first=pulses.length;
+        const delay=distance(origin,reaction.hits[0])/12;
+        spellBurst(impact,{element:'岩'},wall?'#ffc16a':'#ff8861',impact.breaks?1.4:.86);
+        terrainPulse(impact,'#fff3c0',1.18);
+        for (const effect of pulses.slice(first)) {
+          effect.userData.life=-delay;
+          effect.visible=!delay;
+        }
+      }
+    }
+    if (['水','火','冰','岩','风'].includes(s?.element)) {
       // The field returns the exact footprint that was written. Limit the
       // cue count for wide-area skills while preserving the actual changed
       // cells at the front of the reaction result.
       for (const changed of (reaction.cells || []).slice(0,14)) {
         const p=cell(changed);
-        terrainPulse(p,color,s.element==='岩' ? .92 : .66);
+        terrainPulse(p,changed.value==='fire'?colors.火:color,s.element==='岩' ? .92 : .66);
       }
       for (const cloud of (reaction.mist || []).slice(0,8)) terrainPulse(cell(cloud),'#d8f7ff',.52);
     }
@@ -431,6 +444,8 @@ export function createTacticalBattle({
     for (let i=pulses.length-1;i>=0;i--) {
       const m=pulses[i], data=m.userData||{};
       data.life=(data.life||0)+dt;
+      if (data.life<0) continue;
+      m.visible=true;
       const progress=Math.min(1,data.life/(data.maxLife||.42));
       m.material.opacity=Math.max(0,.92*(1-progress));
       if(data.kind==='circuit') m.material.opacity*=.8+.2*Math.cos(progress*36);
@@ -747,6 +762,7 @@ export function createTacticalBattle({
         lethal:damage>=t.hp,
         statuses:s.element==='冰' ? ['frozen'] : s.element==='雷' ? ['paralyzed'] : []};
       if (extra?.fall) hitRecord.fall=true;
+      if (extra?.impactDamage) hitRecord.impactDamage=extra.impactDamage;
       result.hits.push(hitRecord);
       result.damage+=damage;
     }
@@ -884,7 +900,7 @@ export function createTacticalBattle({
         reactionVisual(s,p,reaction);
         const hits=reaction.hits||[];
         const chainCount=s.element==='雷'?hits.length:0;
-        const fireDamage=s.element==='风'?hits.reduce((sum,h)=>sum+h.damage-(h.dropDamage||0),0):0;
+        const fireDamage=s.element==='风'?hits.reduce((sum,h)=>sum+h.damage-(h.dropDamage||0)-(h.impactDamage||0),0):0;
         feedback({kind:'reaction',element:s.element,reaction:s.element,text:reaction.text,
           hits,chainCount,fireDamage,pos:p,color:colors[s.element]});
         log(reaction.text);
@@ -897,7 +913,15 @@ export function createTacticalBattle({
         const t=state.units.find(x=>x.id===hit.id);
         // Falling into a gap removes a unit regardless of its HP or shield.
         // One damage event matches the same lethal total shown in the plan.
-        if (hit.moved && !hit.fall) reposition(t,[cell(hit)]);
+        if (hit.moved && !hit.fall) {
+          // A slide crosses real cells. Animate each one instead of covering
+          // any distance in a single frame-length step.
+          const dx=hit.x-hit.from.x,dz=hit.z-hit.from.z;
+          const steps=Math.max(Math.abs(dx),Math.abs(dz));
+          reposition(t,Array.from({length:steps},(_,i)=>({
+            x:hit.from.x+dx*(i+1)/steps,z:hit.from.z+dz*(i+1)/steps
+          })));
+        }
         if (hit.fall) {
           applyHit(t,t.hp,'坠入断崖',0,true);
           log(t.name+' 被风推下断崖');
@@ -912,7 +936,7 @@ export function createTacticalBattle({
           if (s.element==='雷') setStatus(t,'paralyzed',hit.stun,{source:'雷'});
         }
         if (t.hp && s.element==='冰' && hit.stun) setStatus(t,'frozen',hit.stun,{source:'冰'});
-        if (t.hp && s.element==='风' && hit.moved) setStatus(t,'offBalance',1,{source:'风'});
+        if (t.hp && s.element==='风' && (hit.moved || hit.impactDamage)) setStatus(t,'offBalance',1,{source:'风'});
         refreshTerrainStatuses(t);
         if (hit.moved) feedback({kind:'knockback',text:t.name+' 被推到 ('+hit.x+', '+hit.z+')',
           unitId:t.id,pos:cell(hit),from:hit.from,color:colors.风});

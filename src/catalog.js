@@ -30,7 +30,7 @@ export const creatureCatalog = {
     ['石甲守护','🛡️',2,'为队友提供厚重护盾','stoneguard','support','shield'] ],
     skillPool:[{name:'裂地护环',icon:'⬟',cost:2,range:4,desc:'震开中心 2 格内的敌人，向外推 1 格，可推入火区',id:'quake',key:'faultring'}]},
   galeowl:{id:'galeowl',name:'风鸮',type:'风',icon:'🪽',color:'#b5f4df',hp:86,atk:24,explore:'跨越沟壑',desc:'羽翼间夹着永不停歇的风。',skills:[
-    ['风刃','🪽',1,'远程攻击并击退','cast'],
+    ['风刃','🪽',1,'击退目标，冰上滑得更远，撞击造成额外伤害','cast'],
     ['疾行','➤',1,'越过地面障碍并快速移动','dash'],
     ['普攻','✧',1,'近距攻击，可重复使用','basic'],
     ['旋风牵引','≋',2,'把敌人拉向自己，沿途可引燃火线','gustpull'] ],

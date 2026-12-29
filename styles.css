@@ -144,6 +144,21 @@ button{color:inherit}
  .cmd{padding:4px}.skill-cmd{padding-left:7px}.target-cmd span{font-size:9px}
  .roster{left:14px;top:61px;bottom:auto;transform:none;width:auto}
 }
+/* V1.39 tactical dock compression. Keep every command visible while giving
+   the shared 3D battlefield a larger uninterrupted read on desktop. */
+@media(min-width:801px) and (min-height:561px){
+ .dock{bottom:9px;padding:7px 9px;width:min(670px,calc(100vw - 24px));border-radius:15px}
+ .party-slot{padding:4px 7px;gap:7px;border-radius:11px}
+ .party-slot .portrait{width:34px}
+ .party-slot b{font-size:12px}
+ .party-slot small{font-size:9px}
+ .skill-cmd{padding:6px 7px 5px 10px;border-radius:10px}
+ .skill-cmd b{font-size:12px}
+ .skill-cmd small{font-size:9px}
+ .skill-detail,.forecast{font-size:10px;min-height:14px;margin:3px 4px 1px}
+ .orders{margin-top:3px}
+ .orders .btn{padding:7px 11px}
+}
 .target-cmd .health{display:flex}
 .notice summary{list-style:none}
 .creature-top b{font-size:12px;line-height:1.2}

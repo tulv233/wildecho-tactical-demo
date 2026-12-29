@@ -198,7 +198,7 @@ export function createField(seed = {}) {
     };
     const affected = (cells, damage) => enemies.filter(u => cells.has(key(u.x, u.z)))
       .map(u => ({ ...u, damage, stun: true }));
-    let hits = [], text = '';
+    let hits = [], text = '', impact, slide = 0;
     const mist = new Map();
     // A direct fire strike on a pool boils its surface. Dousing existing
     // flames also raises a smaller bank of steam at every extinguished cell.
@@ -312,8 +312,12 @@ export function createField(seed = {}) {
       const path = [origin];
       let { x, z } = target;
       let fall = false, dropDamage = 0;
+      let struck;
       if (victim) {
-        for (let step = 0; step < power; step++) {
+        // Entering ice carries the body up to two more cells, but only
+        // while the last footfall is frozen. Stop at the first obstruction.
+        for (let step = 0; step < power + 2; step++) {
+          if (step >= power && field.get(x,z) !== 'ice') break;
           const nx = x + sx, nz = z + sz;
           // Only a visible gap is fatal. The edge of the camera's encounter
           // rectangle must never act as an invisible cliff.
@@ -325,7 +329,17 @@ export function createField(seed = {}) {
             path.push(key(x, z));
             break;
           }
-          if (!field.walk(nx, nz) || taken.has(key(nx, nz))) break;
+          const next = key(nx,nz);
+          if (!field.walk(nx,nz) || taken.has(next)) {
+            struck = enemies.find(u=>u.x===nx && u.z===nz);
+            if (struck || ['rock','block'].includes(terrain(next))) {
+              const wall = field.covers.get(next);
+              impact = {x:nx,z:nz,kind:struck?'enemy':'wall',breaks:wall?.charges===1};
+              // Apply wear only on commit. Rock must still block fire
+              // spread this cast, even if this is its final charge.
+            }
+            break;
+          }
           if (options.heightAt) {
             const drop = options.heightAt(x,z) - options.heightAt(nx,nz);
             if (drop >= .3) dropDamage += Math.round(drop * 40);
@@ -336,6 +350,7 @@ export function createField(seed = {}) {
         }
       }
 
+      slide = Math.max(0,path.length-1-power);
       // Compute the entire flame trail before writing it. A pushed enemy can
       // cross several burning tiles, but receives a single burst per gust.
       const flames = new Set();
@@ -360,15 +375,39 @@ export function createField(seed = {}) {
           stun: false };
         if (fall) hit.fall = true;
         else if (dropDamage) hit.dropDamage = dropDamage;
+        if (impact) {
+          hit.impactDamage = struck ? 12 : 18;
+          hit.damage += hit.impactDamage;
+        }
         hits.push(hit);
       }
       for (const enemy of enemies) {
-        if (enemy !== victim && flames.has(key(enemy.x, enemy.z))) hits.push({ ...enemy, damage: 35, stun: false });
+        if (enemy === victim) continue;
+        const burning = flames.has(key(enemy.x, enemy.z));
+        if (!burning && enemy !== struck) continue;
+        const hit = {...enemy,damage:burning ? 35 : 0,stun:false};
+        if (enemy === struck) {
+          hit.impactDamage = 12;
+          hit.damage += hit.impactDamage;
+        }
+        hits.push(hit);
       }
       for (const cell of flames) write(cell, 'fire');
-      if (victim) text = path.length > 1 ? `${pull?'拉近':'击退'} ${path.length - 1} 格。` : '目标无法继续移动。';
+      if (victim) text = path.length > 1 ? `${pull?'拉近':'击退'} ${path.length - 1} 格。` : impact?'':'目标无法继续移动。';
+      if (slide) text += `冰面滑行 ${slide} 格。`;
+      if (impact) {
+        text += struck ? '相撞，双方各 +12。' : '撞墙 +18。';
+        const cell=key(impact.x,impact.z), wall=field.covers.get(cell);
+        if (impact.breaks) {
+          write(cell,wall.base);
+          text += '掩体碎裂。';
+        } else if (wall && !preview) {
+          wall.charges--;
+          field.version++;
+        }
+      }
       if (dropDamage && !fall) text += `跌落 +${dropDamage}。`;
-      if (flames.size) text += `火势顺风蔓延，波及 ${hits.filter(h => h.damage > (h.dropDamage || 0)).length} 个敌人。`;
+      if (flames.size) text += `火势顺风蔓延，波及 ${hits.filter(h => h.damage > (h.dropDamage || 0)+(h.impactDamage || 0)).length} 个敌人。`;
       if (!text) text = '风向上没有敌人或火源。';
     } else if (element === '岩' && options.skillId === 'quake') {
       if (move === 'faultring') {
@@ -398,6 +437,8 @@ export function createField(seed = {}) {
       } else text = '这里无法建立掩体。';
     } else text = '没有发生元素反应。';
     const result={hits,text,cells:footprint,conduction};
+    if (impact) result.impact=impact;
+    if (slide) result.slide=slide;
     if (mist.size) {
       result.mist=[];
       for (const [cell,turns] of mist) {
